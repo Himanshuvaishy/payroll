@@ -1,0 +1,24 @@
+defmodule Payroll.Documents.Document do
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  schema "documents" do
+    field :owner_type, :string
+    field :owner_id, :integer
+    field :kind, :string
+    field :title, :string
+    field :path, :string
+    field :mime, :string
+    field :size_bytes, :integer
+    field :company_id, :id
+
+    timestamps(type: :utc_datetime)
+  end
+
+  @doc false
+  def changeset(document, attrs) do
+    document
+    |> cast(attrs, [:owner_type, :owner_id, :kind, :title, :path, :mime, :size_bytes])
+    |> validate_required([:owner_type, :owner_id, :kind, :title, :path, :mime, :size_bytes])
+  end
+end
