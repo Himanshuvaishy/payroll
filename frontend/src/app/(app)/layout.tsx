@@ -1,0 +1,713 @@
+"use client";
+
+import { ReactNode, useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useAuth } from "@/lib/auth";
+import { api, setCompanySlug } from "@/lib/api";
+import { LanguageSwitcher, useT } from "@/lib/i18n";
+import { NotificationBell } from "@/components/notifications";
+
+type ApprovalsSummary = {
+  total: number;
+  leaves: number;
+  late_reviews: number;
+  reimbursements: number;
+};
+
+const navItems = [
+  { href: "/dashboard", labelKey: "nav_dashboard", icon: "▦" },
+  { href: "/my-pay", labelKey: "nav_my_pay", icon: "₹" },
+  { href: "/attendance", labelKey: "nav_attendance", icon: "🕒" },
+  { href: "/reimbursements", labelKey: "nav_reimbursements", icon: "🧾" },
+  { href: "/tax", labelKey: "nav_tax", icon: "%" },
+  { href: "/compliance", labelKey: "nav_compliance", icon: "⚖" },
+  { href: "/documents", labelKey: "nav_documents", icon: "📄" },
+];
+
+const adminItems = [
+  { href: "/admin/employees", labelKey: "nav_employees", icon: "👥" },
+  { href: "/admin/attendance", labelKey: "nav_daily_attendance", icon: "✓" },
+  { href: "/admin/pay-runs", labelKey: "nav_pay_runs", icon: "💸" },
+];
+
+export default function AppLayout({ children }: { children: ReactNode }) {
+  const { loading, me, logout } = useAuth();
+  const { t } = useT();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+
+  // Persist collapsed state across reloads
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("sidebar_collapsed");
+      if (saved === "1") setCollapsed(true);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem("sidebar_collapsed", collapsed ? "1" : "0");
+    } catch {}
+  }, [collapsed]);
+
+  const isAdmin = me?.role === "admin" || me?.role === "owner";
+  const isOwner = me?.role === "owner";
+
+  // Approvals badge counts for the sidebar — poll every 30s like the bell.
+  const [approvals, setApprovals] = useState<ApprovalsSummary | null>(null);
+  useEffect(() => {
+    if (!isAdmin) return;
+
+    async function load() {
+      try {
+        const r = await api<{ data: ApprovalsSummary }>("/approvals/summary");
+        setApprovals(r.data);
+      } catch {
+        /* keep last known value */
+      }
+    }
+    void load();
+    const id = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 30_000);
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [isAdmin, pathname]);
+
+  const dailyAttendanceBadge =
+    (approvals?.late_reviews ?? 0) + (approvals?.leaves ?? 0);
+  const reimbursementsBadge = approvals?.reimbursements ?? 0;
+
+  useEffect(() => {
+    if (loading) return;
+    if (!me) {
+      router.replace("/login");
+      return;
+    }
+    if (pathname.startsWith("/admin") && !isAdmin) {
+      router.replace("/dashboard");
+    }
+  }, [loading, me, isAdmin, pathname, router]);
+
+  // close drawer on route change
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [pathname]);
+
+  // lock body scroll when drawer open on mobile
+  useEffect(() => {
+    if (drawerOpen) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [drawerOpen]);
+
+  if (loading || !me) {
+    return <div className="flex min-h-screen items-center justify-center text-slate-500">Loading…</div>;
+  }
+
+  if (pathname.startsWith("/admin") && !isAdmin) {
+    return <div className="flex min-h-screen items-center justify-center text-slate-500">Redirecting…</div>;
+  }
+
+  const sidebar = (mode: "drawer" | "desktop") => (
+    <>
+      <div
+        className={`px-4 py-5 ${
+          mode === "desktop" && collapsed ? "px-2" : ""
+        }`}
+      >
+        {/* Top row: icon + full app name (no language switcher
+            sharing the row, so the name has room to breathe) +
+            optional drawer close button. */}
+        <div
+          className={`flex items-center gap-2 ${
+            mode === "desktop" && collapsed
+              ? "justify-center"
+              : "justify-between"
+          }`}
+        >
+          <Link href="/dashboard" className="flex items-center gap-2 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 font-bold text-indigo-600">
+              ₹
+            </div>
+            {!(mode === "desktop" && collapsed) && (
+              <span className="text-base font-semibold tracking-tight whitespace-nowrap">
+                {t("appName")}
+              </span>
+            )}
+          </Link>
+
+          {mode === "drawer" && (
+            <button
+              type="button"
+              aria-label="Close menu"
+              onClick={() => setDrawerOpen(false)}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+
+        {/* Language switcher gets its own row below the title so the
+            name "Amigo's PayRoll" never truncates. Hidden on the
+            collapsed desktop sidebar. */}
+        {!(mode === "desktop" && collapsed) && (
+          <div className="mt-3">
+            <LanguageSwitcher variant="compact" />
+          </div>
+        )}
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-3 py-2">
+        {isOwner ? (
+          // Owners only get the management views — no self-service items.
+          <>
+            {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_admin_section")}</SectionLabel>}
+            <NavLink href="/dashboard" label={t("nav_dashboard")} icon="▦" active={pathname === "/dashboard"} collapsed={mode === "desktop" && collapsed} />
+            {adminItems.map((it) => (
+              <NavLink
+                key={it.href}
+                href={it.href}
+                label={t(it.labelKey)}
+                icon={it.icon}
+                active={pathname.startsWith(it.href)}
+                collapsed={mode === "desktop" && collapsed}
+                badge={it.href === "/admin/attendance" ? dailyAttendanceBadge : undefined}
+              />
+            ))}
+            <NavLink href="/tax" label={t("nav_tax")} icon="%" active={pathname === "/tax"} collapsed={mode === "desktop" && collapsed} />
+            <NavLink
+              href="/reimbursements"
+              label={t("nav_reimbursements")}
+              icon="🧾"
+              active={pathname === "/reimbursements"}
+              collapsed={mode === "desktop" && collapsed}
+              badge={reimbursementsBadge}
+            />
+            <NavLink href="/compliance" label={t("nav_compliance")} icon="⚖" active={pathname === "/compliance"} collapsed={mode === "desktop" && collapsed} />
+          </>
+        ) : (
+          <>
+            {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
+            {navItems.map((it) => (
+              <NavLink
+                key={it.href}
+                href={it.href}
+                label={t(it.labelKey)}
+                icon={it.icon}
+                active={pathname === it.href}
+                badge={
+                  isAdmin && it.href === "/reimbursements" ? reimbursementsBadge : undefined
+                }
+              />
+            ))}
+
+            {isAdmin && (
+              <>
+                {!(mode === "desktop" && collapsed) && (
+                  <SectionLabel className="mt-6">{t("nav_admin_section")}</SectionLabel>
+                )}
+                {adminItems.map((it) => (
+                  <NavLink
+                    key={it.href}
+                    href={it.href}
+                    label={t(it.labelKey)}
+                    icon={it.icon}
+                    active={pathname.startsWith(it.href)}
+                    badge={it.href === "/admin/attendance" ? dailyAttendanceBadge : undefined}
+                  />
+                ))}
+              </>
+            )}
+          </>
+        )}
+      </nav>
+
+      <div className="border-t border-slate-200 px-4 py-4 text-xs text-slate-600">
+        {mode === "desktop" && collapsed ? (
+          <div className="flex flex-col items-center gap-2">
+            <Link
+              href="/profile"
+              title={`${me.user.name} — edit profile`}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-800 hover:bg-slate-300"
+            >
+              {me.user.name.charAt(0).toUpperCase()}
+            </Link>
+            <button
+              onClick={logout}
+              aria-label={t("sign_out")}
+              title={t("sign_out")}
+              className="text-slate-600 transition hover:text-rose-700"
+            >
+              ⎋
+            </button>
+          </div>
+        ) : (
+          <>
+            <Link
+              href="/profile"
+              className="block rounded-md -mx-1 px-1 py-0.5 hover:bg-slate-100"
+            >
+              <div className="font-medium text-slate-800">{me.user.name}</div>
+              <div className="truncate text-[11px]">
+                {me.user.email || me.user.phone || "Edit profile"}
+              </div>
+            </Link>
+            <div className="mt-1 flex items-center justify-between">
+              <span
+                className={`rounded px-2 py-0.5 text-[10px] uppercase tracking-wide ${
+                  me.role === "owner"
+                    ? "bg-indigo-100 text-indigo-700"
+                    : "bg-slate-100 text-slate-400"
+                }`}
+              >
+                {me.role === "owner" ? "Owner" : me.role}
+              </span>
+              <button
+                onClick={logout}
+                className="text-[11px] text-slate-600 transition hover:text-rose-700"
+              >
+                {t("sign_out")}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-slate-50">
+      {/* Desktop sidebar — only on lg (≥1024px). Below that, use the drawer. */}
+      <aside
+        className={`hidden lg:flex flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ${
+          collapsed ? "w-16" : "w-64"
+        }`}
+      >
+        {sidebar("desktop")}
+      </aside>
+
+      {/* Mobile + tablet drawer + backdrop */}
+      {drawerOpen && (
+        <button
+          aria-label="Close menu"
+          onClick={() => setDrawerOpen(false)}
+          className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm lg:hidden"
+        />
+      )}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-slate-200 bg-white transition-transform duration-200 lg:hidden ${
+          drawerOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        {sidebar("drawer")}
+      </aside>
+
+      <main className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
+        <div className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:px-8 lg:py-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              {/* Mobile / tablet: open drawer */}
+              <button
+                aria-label="Open menu"
+                onClick={() => setDrawerOpen(true)}
+                className="lg:hidden -ml-1 inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
+                  <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </button>
+
+              {/* Desktop: collapse / expand sidebar */}
+              <button
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                onClick={() => setCollapsed((v) => !v)}
+                className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+              >
+                {collapsed ? "→" : "←"}
+              </button>
+
+              <CompanySwitcher />
+
+              {/* Current page title — visible on mobile only */}
+              <span className="lg:hidden text-sm font-medium text-slate-800 truncate">
+                {pageTitleFor(pathname, t)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <NotificationBell />
+              <UserMenu />
+            </div>
+          </div>
+        </div>
+        <div className="flex-1 p-4 sm:p-6 md:p-8">{children}</div>
+      </main>
+    </div>
+  );
+}
+
+// Avatar in the top header. Click → dropdown opens with a large picture
+// preview. Click the picture inside the dropdown → opens the OS file picker
+// to upload a new avatar (uploaded immediately).
+function UserMenu() {
+  const { me, logout, refresh } = useAuth();
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadErr, setUploadErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onClick(e: MouseEvent) {
+      const target = e.target as HTMLElement;
+      if (!target.closest("[data-user-menu]")) setOpen(false);
+    }
+    function onEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("click", onClick);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [open]);
+
+  if (!me) return null;
+
+  const initials = me.user.name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w.charAt(0))
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+
+  const isAdmin = me.role === "admin" || me.role === "owner";
+  const avatarUrl = me.user.avatar_url ?? null;
+
+  async function onPickFile(file: File) {
+    setUploading(true);
+    setUploadErr(null);
+    try {
+      const fd = new FormData();
+      fd.append("avatar", file, file.name);
+      await api("/me/avatar", { method: "POST", body: fd });
+      await refresh();
+    } catch (e) {
+      setUploadErr(e instanceof Error ? e.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <div className="relative" data-user-menu>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Account menu"
+        title={me.user.name}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className="inline-flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700 ring-1 ring-slate-200 transition hover:bg-indigo-200"
+      >
+        {avatarUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={avatarUrl}
+            alt={me.user.name}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <span>{initials || "?"}</span>
+        )}
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 z-40 mt-2 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
+        >
+          {/* Large avatar preview at the top — click to upload a new picture */}
+          <div className="flex flex-col items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-5">
+            <label
+              className="group relative h-24 w-24 cursor-pointer overflow-hidden rounded-full ring-2 ring-white shadow-sm"
+              title="Click to change your profile picture"
+            >
+              {avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={avatarUrl}
+                  alt={me.user.name}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-indigo-100 text-2xl font-semibold text-indigo-700">
+                  {initials || "?"}
+                </div>
+              )}
+
+              {/* Edit overlay — visible on hover, like GitHub */}
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-0 flex items-end justify-center bg-black/40 pb-2 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                {uploading ? "Uploading…" : "✎ Edit"}
+              </span>
+
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={uploading}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void onPickFile(f);
+                  e.target.value = ""; // allow re-selecting same file
+                }}
+              />
+            </label>
+
+            <div className="min-w-0 text-center">
+              <div className="truncate text-sm font-semibold text-slate-900">
+                {me.user.name}
+              </div>
+              <div className="truncate text-[11px] text-slate-600">
+                {me.user.email || me.user.phone || "—"}
+              </div>
+              <div className="mt-1.5 flex items-center justify-center gap-2">
+                <span
+                  className={`rounded px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                    me.role === "owner"
+                      ? "bg-indigo-100 text-indigo-700"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {me.role === "owner" ? "Owner" : me.role}
+                </span>
+                {me.company?.name && (
+                  <span className="truncate text-[11px] text-slate-500">
+                    · {me.company.name}
+                  </span>
+                )}
+              </div>
+              {uploadErr && (
+                <div className="mt-2 text-[11px] text-rose-600">{uploadErr}</div>
+              )}
+            </div>
+          </div>
+
+          {/* Menu items */}
+          <nav className="py-1 text-sm">
+            <Link
+              href="/profile"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-3 px-4 py-2 text-slate-700 hover:bg-slate-100"
+              role="menuitem"
+            >
+              <span aria-hidden>👤</span> Your profile
+            </Link>
+            {isAdmin && (
+              <Link
+                href="/admin/company"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-3 px-4 py-2 text-slate-700 hover:bg-slate-100"
+                role="menuitem"
+              >
+                <span aria-hidden>🏢</span> Company settings
+              </Link>
+            )}
+            <Link
+              href="/my-pay"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-3 px-4 py-2 text-slate-700 hover:bg-slate-100"
+              role="menuitem"
+            >
+              <span aria-hidden>₹</span> My pay
+            </Link>
+            <Link
+              href="/documents"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-3 px-4 py-2 text-slate-700 hover:bg-slate-100"
+              role="menuitem"
+            >
+              <span aria-hidden>📄</span> Documents
+            </Link>
+          </nav>
+
+          <div className="border-t border-slate-200 py-1">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                logout();
+              }}
+              className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm text-rose-600 hover:bg-rose-50"
+              role="menuitem"
+            >
+              <span aria-hidden>⎋</span> {t("sign_out")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NavLink({
+  href,
+  label,
+  icon,
+  active,
+  collapsed,
+  badge,
+}: {
+  href: string;
+  label: string;
+  icon: string;
+  active: boolean;
+  collapsed?: boolean;
+  badge?: number;
+}) {
+  const showBadge = typeof badge === "number" && badge > 0;
+  const badgeText = showBadge ? (badge! > 99 ? "99+" : String(badge)) : "";
+
+  return (
+    <Link
+      href={href}
+      title={collapsed ? `${label}${showBadge ? ` (${badgeText})` : ""}` : undefined}
+      className={`relative mb-1 flex items-center gap-3 rounded-lg text-sm transition ${
+        collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2"
+      } ${
+        active
+          ? "bg-indigo-100 text-indigo-700"
+          : "text-slate-400 hover:bg-slate-100 hover:text-slate-900"
+      }`}
+    >
+      <span className="relative w-5 text-center text-xs">
+        {icon}
+        {collapsed && showBadge && (
+          <span
+            aria-label={`${badgeText} pending`}
+            className="absolute -right-2 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold leading-none text-white"
+          >
+            {badgeText}
+          </span>
+        )}
+      </span>
+      {!collapsed && (
+        <>
+          <span className="truncate">{label}</span>
+          {showBadge && (
+            <span className="ml-auto inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-semibold leading-none text-white">
+              {badgeText}
+            </span>
+          )}
+        </>
+      )}
+    </Link>
+  );
+}
+
+function pageTitleFor(pathname: string, t: (k: string) => string): string {
+  if (pathname === "/dashboard") return t("nav_dashboard");
+  if (pathname.startsWith("/my-pay")) return t("nav_my_pay");
+  if (pathname.startsWith("/admin/employees")) return t("nav_employees");
+  if (pathname.startsWith("/admin/attendance")) return t("nav_daily_attendance");
+  if (pathname.startsWith("/admin/pay-runs")) return t("nav_pay_runs");
+  if (pathname.startsWith("/attendance")) return t("nav_attendance");
+  if (pathname.startsWith("/reimbursements")) return t("nav_reimbursements");
+  if (pathname.startsWith("/tax")) return t("nav_tax");
+  if (pathname.startsWith("/compliance")) return t("nav_compliance");
+  if (pathname.startsWith("/documents")) return t("nav_documents");
+  return "";
+}
+
+function CompanySwitcher() {
+  const { me, refresh } = useAuth();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+
+  if (!me) return null;
+  const memberships = me.memberships || [];
+  const multi = memberships.length > 1;
+
+  async function pick(slug: string) {
+    setCompanySlug(slug);
+    setOpen(false);
+    await refresh();
+    router.refresh();
+  }
+
+  return (
+    <div className="relative min-w-0">
+      <button
+        onClick={() => multi && setOpen((v) => !v)}
+        className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition min-w-0 ${
+          multi ? "hover:bg-slate-100" : "cursor-default"
+        }`}
+      >
+        <span className="font-medium text-slate-800 truncate max-w-[40vw] sm:max-w-none">{me.company.name}</span>
+        <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-400 shrink-0">
+          {me.company.currency}
+        </span>
+        {multi && <span className="text-slate-500 shrink-0">▾</span>}
+      </button>
+
+      {open && multi && (
+        <div className="absolute left-0 top-full z-10 mt-1 w-72 max-w-[85vw] rounded-lg border border-slate-300 bg-white shadow-xl">
+          <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-slate-500">
+            Switch company
+          </div>
+          {memberships.map((m) => (
+            <button
+              key={m.company.id}
+              onClick={() => pick(m.company.slug)}
+              className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm transition hover:bg-slate-100 ${
+                m.company.id === me.company.id ? "bg-white" : ""
+              }`}
+            >
+              <span className="min-w-0">
+                <div className="text-slate-800 truncate">{m.company.name}</div>
+                <div className="text-xs text-slate-500 truncate">{m.company.slug}</div>
+              </span>
+              <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 shrink-0 ml-2">
+                {m.role}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SectionLabel({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 ${className}`}>
+      {children}
+    </div>
+  );
+}

@@ -6,15 +6,16 @@ defmodule Payroll.Attendance.LeaveType do
     field :name, :string
     field :code, :string
     field :annual_quota, :decimal
-    field :company_id, :id
+    field :monthly_quota, :decimal
+
+    belongs_to :company, Payroll.Accounts.Company
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
-  def changeset(leave_type, attrs) do
-    leave_type
-    |> cast(attrs, [:name, :code, :annual_quota])
-    |> validate_required([:name, :code, :annual_quota])
+  def changeset(t, attrs) do
+    t
+    |> cast(attrs, [:company_id, :name, :code, :annual_quota, :monthly_quota])
+    |> validate_required([:company_id, :name, :code])
   end
 end

@@ -7,16 +7,17 @@ defmodule Payroll.Payroll.PayComponent do
     field :label, :string
     field :kind, :string
     field :amount, :decimal
-    field :taxable, :boolean, default: false
-    field :salary_structure_id, :id
+    field :taxable, :boolean, default: true
+
+    belongs_to :salary_structure, Payroll.Payroll.SalaryStructure
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
-  def changeset(pay_component, attrs) do
-    pay_component
-    |> cast(attrs, [:code, :label, :kind, :amount, :taxable])
-    |> validate_required([:code, :label, :kind, :amount, :taxable])
+  def changeset(component, attrs) do
+    component
+    |> cast(attrs, [:salary_structure_id, :code, :label, :kind, :amount, :taxable])
+    |> validate_required([:salary_structure_id, :code, :label, :kind, :amount])
+    |> validate_inclusion(:kind, ~w(earning deduction))
   end
 end

@@ -5,15 +5,16 @@ defmodule Payroll.HR.Department do
   schema "departments" do
     field :name, :string
     field :code, :string
-    field :company_id, :id
+
+    belongs_to :company, Payroll.Accounts.Company
+    has_many :employees, Payroll.HR.Employee
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
   def changeset(department, attrs) do
     department
-    |> cast(attrs, [:name, :code])
-    |> validate_required([:name, :code])
+    |> cast(attrs, [:name, :code, :company_id])
+    |> validate_required([:name, :company_id])
   end
 end

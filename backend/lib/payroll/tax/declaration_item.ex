@@ -7,15 +7,15 @@ defmodule Payroll.Tax.DeclarationItem do
     field :label, :string
     field :amount, :decimal
     field :proof_path, :string
-    field :it_declaration_id, :id
+
+    belongs_to :it_declaration, Payroll.Tax.ITDeclaration
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
-  def changeset(declaration_item, attrs) do
-    declaration_item
-    |> cast(attrs, [:section, :label, :amount, :proof_path])
-    |> validate_required([:section, :label, :amount, :proof_path])
+  def changeset(item, attrs) do
+    item
+    |> cast(attrs, [:it_declaration_id, :section, :label, :amount, :proof_path])
+    |> validate_required([:it_declaration_id, :section, :label, :amount])
   end
 end

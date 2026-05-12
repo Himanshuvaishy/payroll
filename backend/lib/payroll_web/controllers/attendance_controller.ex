@@ -1,0 +1,482 @@
+defmodule PayrollWeb.AttendanceController do
+  use PayrollWeb, :controller
+  require Logger
+
+  alias Payroll.{Attendance, HR, Notifications, Repo, Scope}
+
+  @uploads_root System.get_env("UPLOADS_ROOT") || "/opt/payroll/uploads"
+  @max_selfie_bytes 2 * 1024 * 1024
+  @public_path_prefix "/uploads"
+
+  def status(%{assigns: %{scope: scope, current_user: user}} = conn, _params) do
+    case HR.ensure_employee_for_user(scope, user) do
+      {:ok, nil} ->
+        # Owner — not on payroll, no attendance log
+        json(conn, %{
+          data: %{
+            owner: true,
+            active: nil,
+            recent: []
+          }
+        })
+
+      {:ok, emp} ->
+        active = Attendance.active_log(emp.id)
+        recent = Attendance.list_logs(scope, employee_id: emp.id, limit: 10)
+
+        json(conn, %{
+          data: %{active: active && render_log(active), recent: Enum.map(recent, &render_log/1)}
+        })
+
+      {:error, cs} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+    end
+  end
+
+  def check_in(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
+    case HR.ensure_employee_for_user(scope, user) do
+      {:ok, nil} ->
+        conn |> put_status(:forbidden) |> json(%{error: "owners_dont_check_in"})
+
+      {:ok, emp} ->
+        with {:ok, attrs} <- attendance_attrs(params, emp.id, :in),
+             {:ok, log} <- Attendance.check_in(emp.id, attrs) do
+          # If the check-in was flagged for review (late / outside window) or
+          # carries a late_reason, notify admins so they can act AND surface
+          # admin contact info to the employee so they know who to ping.
+          needs_review? =
+            log.review_status == "pending" or
+              (is_binary(log.late_reason) and log.late_reason != "")
+
+          if needs_review? do
+            spawn_notify_late_checkin(scope, emp, log)
+          end
+
+          conn
+          |> put_status(:created)
+          |> json(%{
+            data: render_log(log),
+            needs_review: needs_review?,
+            admins: if(needs_review?, do: list_admin_contacts(scope), else: nil)
+          })
+        else
+          {:error, {:already_checked_in, log}} ->
+            conn |> put_status(:conflict) |> json(%{error: "already_checked_in", data: render_log(log)})
+
+          {:error, {:too_early, start_str}} ->
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{
+              error: "too_early",
+              message:
+                "Attendance window not open yet. Your shift starts at #{format_time(start_str)} — please come back then."
+            })
+
+          {:error, {:window_closed, start_str, late_str}} ->
+            # Employee didn't supply a reason yet; tell client to collect one.
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{
+              error: "window_closed",
+              message:
+                "Window was #{format_time(start_str)}–#{format_time(late_str)}. " <>
+                  "You can still mark attendance — please add a reason and your admin will review it."
+            })
+
+          {:error, :needs_reason} ->
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{
+              error: "needs_reason",
+              message: "Please add a reason — your admin will review your late check-in."
+            })
+
+          {:error, %{kind: :validation, message: msg}} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
+
+          {:error, cs} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+        end
+
+      {:error, cs} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+    end
+  end
+
+  def check_out(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
+    case HR.ensure_employee_for_user(scope, user) do
+      {:ok, nil} ->
+        conn |> put_status(:forbidden) |> json(%{error: "owners_dont_check_in"})
+
+      {:ok, emp} ->
+        with {:ok, attrs} <- attendance_attrs(params, emp.id, :out),
+             {:ok, log} <- Attendance.check_out(emp.id, attrs) do
+          json(conn, %{data: render_log(log)})
+        else
+          {:error, :not_checked_in} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{error: "not_checked_in"})
+
+          {:error, %{kind: :validation, message: msg}} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
+
+          {:error, cs} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+        end
+
+      {:error, cs} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+    end
+  end
+
+  @doc """
+  Admin-only "daily roll call" — list all employees with their attendance
+  status for a given date.
+  GET /api/v1/admin/attendance/roll-call?date=2026-05-07
+  """
+  def roll_call(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      date =
+        case params["date"] do
+          d when is_binary(d) and d != "" ->
+            case Date.from_iso8601(d) do
+              {:ok, parsed} -> parsed
+              _ -> Date.utc_today()
+            end
+
+          _ ->
+            Date.utc_today()
+        end
+
+      json(conn, %{data: %{date: date, entries: Attendance.daily_roll_call(scope, date)}})
+    end
+  end
+
+  @doc """
+  Admin-only "mark daily attendance" — bulk mark Present / Half / Absent.
+  POST /api/v1/admin/attendance/mark
+  Body: %{ "date" => "2026-05-07", "entries" => [%{"employee_id" => 1, "status" => "absent", "reason" => "Sick"}] }
+  """
+  def mark_daily(%{assigns: %{scope: scope, current_user: user}} = conn, %{"date" => d, "entries" => entries}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      with {:ok, date} <- Date.from_iso8601(d) do
+        marker = HR.get_employee_for_user(scope, user.id)
+        marker_id = marker && marker.id
+
+        results =
+          Enum.map(entries, fn entry ->
+            emp_id = parse_int(entry["employee_id"])
+            status = entry["status"] |> to_string()
+            reason = entry["reason"]
+
+            cond do
+              is_nil(emp_id) ->
+                %{ok: false, error: "missing_id"}
+
+              status not in ~w(present absent half_day) ->
+                %{ok: false, error: "bad_status"}
+
+              true ->
+                case Attendance.mark_daily(scope, emp_id, date, status, reason, marker_id) do
+                  {:ok, _} -> %{ok: true, employee_id: emp_id, status: status}
+                  {:error, reason} -> %{ok: false, employee_id: emp_id, error: inspect(reason)}
+                end
+            end
+          end)
+
+        ok_count = Enum.count(results, & &1.ok)
+        json(conn, %{ok: true, total: length(results), saved: ok_count, results: results})
+      else
+        _ ->
+          conn |> put_status(:bad_request) |> json(%{error: "invalid_date"})
+      end
+    end
+  end
+
+  def mark_daily(conn, _),
+    do: conn |> put_status(:bad_request) |> json(%{error: "date and entries required"})
+
+  defp parse_int(n) when is_integer(n), do: n
+
+  defp parse_int(s) when is_binary(s) do
+    case Integer.parse(s) do
+      {n, _} -> n
+      :error -> nil
+    end
+  end
+
+  defp parse_int(_), do: nil
+
+  def pending_reviews(%{assigns: %{scope: scope}} = conn, _params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      logs = Attendance.list_pending_reviews(scope)
+      json(conn, %{data: Enum.map(logs, &render_pending_review/1)})
+    end
+  end
+
+  def review(%{assigns: %{scope: scope, current_user: user}} = conn, %{
+        "id" => id,
+        "decision" => decision
+      } = params) do
+    cond do
+      not Scope.admin?(scope) ->
+        conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+
+      decision not in ~w(approved half_day absent) ->
+        conn
+        |> put_status(:bad_request)
+        |> json(%{error: "decision must be approved | half_day | absent"})
+
+      true ->
+        case Attendance.review_late_check_in(scope, id, decision, user.id, params["note"]) do
+          {:ok, log} ->
+            # Best-effort SMS to the employee.
+            _ = notify_review_outcome(log, decision)
+            json(conn, %{data: render_pending_review(log)})
+
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+          {:error, :not_pending} ->
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{error: "already_reviewed"})
+
+          {:error, reason} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
+        end
+    end
+  end
+
+  defp notify_review_outcome(%{employee: %{user: %{phone: phone, name: name}}}, decision)
+       when is_binary(phone) and phone != "" do
+    msg =
+      case decision do
+        "approved" -> "Hi #{name}, your late check-in was approved by admin. Have a good day!"
+        "half_day" -> "Hi #{name}, your late check-in was marked as half day by admin."
+        "absent" -> "Hi #{name}, your late check-in was marked as absent by admin. Please follow up if needed."
+      end
+
+    Payroll.SMS.send(phone, msg)
+  end
+
+  defp notify_review_outcome(_, _), do: :ok
+
+  defp render_pending_review(l) do
+    %{
+      id: l.id,
+      employee_id: l.employee_id,
+      employee_name: l.employee && l.employee.user && l.employee.user.name,
+      employee_code: l.employee && l.employee.employee_code,
+      shift: l.employee && l.employee.shift,
+      check_in_at: l.check_in_at,
+      work_date: l.work_date,
+      late_reason: l.late_reason,
+      review_status: l.review_status,
+      review_note: l.review_note,
+      reviewed_at: l.reviewed_at,
+      selfie_url: l.check_in_selfie_path,
+      latitude: l.check_in_latitude,
+      longitude: l.check_in_longitude
+    }
+  end
+
+  def admin_index(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      opts = []
+      opts = if params["employee_id"], do: Keyword.put(opts, :employee_id, params["employee_id"]), else: opts
+
+      logs = Attendance.list_logs(scope, opts)
+      json(conn, %{data: Enum.map(logs, &render_log/1)})
+    end
+  end
+
+  # ----- private helpers -----
+
+  defp attendance_attrs(params, employee_id, kind) do
+    with {:ok, lat} <- parse_float(params["latitude"], "latitude"),
+         {:ok, lng} <- parse_float(params["longitude"], "longitude"),
+         {:ok, accuracy} <- parse_optional_float(params["accuracy"]),
+         {:ok, selfie_path} <- save_selfie(params["selfie"], employee_id, kind) do
+      base = %{"note" => params["note"]}
+
+      attrs =
+        case kind do
+          :in ->
+            Map.merge(base, %{
+              "check_in_selfie_path" => selfie_path,
+              "check_in_latitude" => lat,
+              "check_in_longitude" => lng,
+              "check_in_location_accuracy" => accuracy,
+              "late_reason" => params["late_reason"]
+            })
+
+          :out ->
+            Map.merge(base, %{
+              "check_out_selfie_path" => selfie_path,
+              "check_out_latitude" => lat,
+              "check_out_longitude" => lng,
+              "check_out_location_accuracy" => accuracy
+            })
+        end
+
+      {:ok, attrs}
+    end
+  end
+
+  defp parse_float(nil, name), do: {:error, %{kind: :validation, message: "#{name} is required — enable location to check in/out"}}
+  defp parse_float("", name), do: parse_float(nil, name)
+
+  defp parse_float(v, name) when is_binary(v) do
+    case Float.parse(v) do
+      {f, _} -> {:ok, f}
+      :error -> {:error, %{kind: :validation, message: "#{name} is not a valid number"}}
+    end
+  end
+
+  defp parse_float(v, _name) when is_float(v), do: {:ok, v}
+  defp parse_float(v, _name) when is_integer(v), do: {:ok, v / 1.0}
+  defp parse_float(_, name), do: {:error, %{kind: :validation, message: "#{name} is not a valid number"}}
+
+  defp parse_optional_float(nil), do: {:ok, nil}
+  defp parse_optional_float(""), do: {:ok, nil}
+  defp parse_optional_float(v), do: parse_float(v, "accuracy")
+
+  defp save_selfie(%Plug.Upload{path: tmp_path, content_type: ct}, employee_id, kind) do
+    cond do
+      not String.starts_with?(to_string(ct), "image/") ->
+        {:error, %{kind: :validation, message: "selfie must be an image"}}
+
+      File.stat!(tmp_path).size > @max_selfie_bytes ->
+        {:error, %{kind: :validation, message: "selfie is too large (max 2 MB)"}}
+
+      true ->
+        ext = ext_for(ct)
+        kind_str = if kind == :in, do: "in", else: "out"
+        ts = DateTime.utc_now() |> DateTime.to_unix(:millisecond)
+        rand = :crypto.strong_rand_bytes(6) |> Base.url_encode64(padding: false)
+        rel = "selfies/#{employee_id}/#{ts}-#{kind_str}-#{rand}.#{ext}"
+        full = Path.join(@uploads_root, rel)
+        File.mkdir_p!(Path.dirname(full))
+        File.cp!(tmp_path, full)
+        {:ok, "#{@public_path_prefix}/#{rel}"}
+    end
+  end
+
+  defp save_selfie(_, _, _),
+    do: {:error, %{kind: :validation, message: "selfie is required — enable camera to check in/out"}}
+
+  defp ext_for("image/jpeg"), do: "jpg"
+  defp ext_for("image/png"), do: "png"
+  defp ext_for("image/webp"), do: "webp"
+  defp ext_for(_), do: "jpg"
+
+  defp render_log(l) do
+    %{
+      id: l.id,
+      check_in_at: l.check_in_at,
+      check_out_at: l.check_out_at,
+      work_date: l.work_date,
+      note: l.note,
+      late_reason: l.late_reason,
+      review_status: l.review_status,
+      review_note: l.review_note,
+      check_in_selfie_url: l.check_in_selfie_path,
+      check_in_latitude: l.check_in_latitude,
+      check_in_longitude: l.check_in_longitude,
+      check_in_location_accuracy: l.check_in_location_accuracy,
+      check_out_selfie_url: l.check_out_selfie_path,
+      check_out_latitude: l.check_out_latitude,
+      check_out_longitude: l.check_out_longitude,
+      check_out_location_accuracy: l.check_out_location_accuracy,
+      hours:
+        if(l.check_out_at,
+          do: Float.round(DateTime.diff(l.check_out_at, l.check_in_at) / 3600.0, 2),
+          else: nil
+        ),
+      employee:
+        if(Ecto.assoc_loaded?(l.employee) and l.employee,
+          do: %{id: l.employee.id, employee_code: l.employee.employee_code}
+        )
+    }
+  end
+
+  defp format_time(s) when is_binary(s) do
+    case String.split(s, ":") do
+      [h, m | _] ->
+        with {hh, _} <- Integer.parse(h),
+             {mm, _} <- Integer.parse(m) do
+          {h12, period} =
+            cond do
+              hh == 0 -> {12, "AM"}
+              hh < 12 -> {hh, "AM"}
+              hh == 12 -> {12, "PM"}
+              true -> {hh - 12, "PM"}
+            end
+
+          mm_str = if mm == 0, do: "", else: ":#{String.pad_leading(Integer.to_string(mm), 2, "0")}"
+          "#{h12}#{mm_str} #{period}"
+        else
+          _ -> s
+        end
+
+      _ ->
+        s
+    end
+  end
+
+  defp format_time(s), do: to_string(s)
+
+  defp list_admin_contacts(scope) do
+    import Ecto.Query
+    company_id = Scope.company_id(scope)
+
+    from(m in Payroll.Accounts.Membership,
+      join: u in Payroll.Accounts.User,
+      on: m.user_id == u.id,
+      where:
+        m.company_id == ^company_id and m.active == true and
+          m.role in ["owner", "admin"],
+      select: %{name: u.name, phone: u.phone, email: u.email}
+    )
+    |> Repo.all()
+    |> Enum.filter(fn a -> a.name && a.name != "" end)
+  end
+
+  defp spawn_notify_late_checkin(scope, emp, log) do
+    company_id = Scope.company_id(scope)
+    # Preload the user once so the background task doesn't hit DB again
+    emp_with_user = Repo.preload(emp, :user)
+    employee_name = emp_with_user.user && emp_with_user.user.name
+
+    Task.start(fn ->
+      try do
+        Notifications.late_checkin_submitted(company_id, %{
+          log_id: log.id,
+          employee_id: emp.id,
+          employee_name: employee_name,
+          employee_code: emp.employee_code,
+          work_date: log.work_date,
+          late_reason: log.late_reason,
+          check_in_at: log.check_in_at
+        })
+      rescue
+        e ->
+          Logger.error("[Late check-in notify] #{Exception.message(e)}")
+      end
+    end)
+  end
+
+  defp errors(cs) do
+    Ecto.Changeset.traverse_errors(cs, fn {msg, opts} ->
+      Enum.reduce(opts, msg, fn {k, v}, acc -> String.replace(acc, "%{#{k}}", to_string(v)) end)
+    end)
+  end
+end

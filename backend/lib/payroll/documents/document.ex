@@ -18,7 +18,8 @@ defmodule Payroll.Documents.Document do
   @doc false
   def changeset(document, attrs) do
     document
-    |> cast(attrs, [:owner_type, :owner_id, :kind, :title, :path, :mime, :size_bytes])
-    |> validate_required([:owner_type, :owner_id, :kind, :title, :path, :mime, :size_bytes])
+    |> cast(attrs, [:owner_type, :owner_id, :kind, :title, :path, :mime, :size_bytes, :company_id])
+    |> validate_required([:owner_type, :owner_id, :kind, :title, :path, :mime, :size_bytes, :company_id])
+    |> validate_inclusion(:kind, ~w(pan aadhaar bank offer salary id_proof other))
   end
 end

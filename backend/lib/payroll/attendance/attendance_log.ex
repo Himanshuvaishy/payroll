@@ -1,0 +1,80 @@
+defmodule Payroll.Attendance.AttendanceLog do
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  schema "attendance_logs" do
+    field :check_in_at, :utc_datetime
+    field :check_out_at, :utc_datetime
+    field :work_date, :date
+    field :note, :string
+
+    field :check_in_selfie_path, :string
+    field :check_in_latitude, :float
+    field :check_in_longitude, :float
+    field :check_in_location_accuracy, :float
+
+    field :check_out_selfie_path, :string
+    field :check_out_latitude, :float
+    field :check_out_longitude, :float
+    field :check_out_location_accuracy, :float
+
+    # Review flow for late check-ins (outside the company shift window).
+    # "approved" → within window OR admin-approved (counts as full day)
+    # "pending"  → outside window with reason, admin not yet decided
+    # "half_day" → admin marked as half day
+    # "absent"   → admin marked as absent (check-in voided in payroll)
+    field :review_status, :string, default: "approved"
+    field :late_reason, :string
+    field :reviewed_at, :utc_datetime
+    field :review_note, :string
+
+    belongs_to :employee, Payroll.HR.Employee
+    belongs_to :reviewed_by, Payroll.Accounts.User, foreign_key: :reviewed_by_user_id
+
+    timestamps(type: :utc_datetime)
+  end
+
+  @check_in_fields [
+    :employee_id,
+    :check_in_at,
+    :work_date,
+    :note,
+    :check_in_selfie_path,
+    :check_in_latitude,
+    :check_in_longitude,
+    :check_in_location_accuracy,
+    :review_status,
+    :late_reason
+  ]
+
+  @check_out_fields [
+    :check_out_at,
+    :note,
+    :check_out_selfie_path,
+    :check_out_latitude,
+    :check_out_longitude,
+    :check_out_location_accuracy
+  ]
+
+  def check_in_changeset(log, attrs) do
+    log
+    |> cast(attrs, @check_in_fields)
+    |> validate_required([:employee_id, :check_in_at, :work_date])
+    |> validate_required([
+      :check_in_selfie_path,
+      :check_in_latitude,
+      :check_in_longitude
+    ], message: "is required — enable camera and location to check in")
+  end
+
+  def check_out_changeset(log, attrs) do
+    log
+    |> cast(attrs, @check_out_fields)
+    |> validate_required([:check_out_at])
+    |> validate_required([
+      :check_out_selfie_path,
+      :check_out_latitude,
+      :check_out_longitude
+    ], message: "is required — enable camera and location to check out")
+  end
+end

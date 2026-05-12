@@ -1,0 +1,1174 @@
+"use client";
+
+import { useEffect, useState, use } from "react";
+import Link from "next/link";
+import {
+  api,
+  type Employee,
+  type Payslip,
+  type SalaryStructure,
+  type PayComponent,
+  type LeaveRequest,
+  type LeaveUsage,
+} from "@/lib/api";
+import { LeavesSection } from "./leaves-section";
+
+type AttendanceLog = {
+  id: number;
+  check_in_at: string;
+  check_out_at: string | null;
+  work_date: string;
+  hours: number | null;
+  check_in_selfie_url?: string | null;
+  check_in_latitude?: number | null;
+  check_in_longitude?: number | null;
+  late_reason?: string | null;
+  review_status?: string | null;
+};
+
+type LifetimeStats = {
+  date_of_joining: string;
+  total_days_worked: number;
+  total_half_days: number;
+  total_leaves_taken: string;
+  total_late_days: number;
+  late_reasons: { date: string; reason: string }[];
+};
+
+export default function EmployeeDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const [emp, setEmp] = useState<Employee | null>(null);
+  const [payslips, setPayslips] = useState<Payslip[]>([]);
+  const [logs, setLogs] = useState<AttendanceLog[]>([]);
+  const [salary, setSalary] = useState<SalaryStructure | null>(null);
+  const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
+  const [leaveUsage, setLeaveUsage] = useState<LeaveUsage[]>([]);
+  const [lifetime, setLifetime] = useState<LifetimeStats | null>(null);
+  const [expanded, setExpanded] = useState<"leaves" | "late" | null>(null);
+  const [editingPersonal, setEditingPersonal] = useState(false);
+  const [savingPersonal, setSavingPersonal] = useState(false);
+  const [personalErr, setPersonalErr] = useState<string | null>(null);
+  const [form, setForm] = useState<{
+    name: string;
+    email: string;
+    phone: string;
+    employee_code: string;
+    date_of_joining: string;
+    pan: string;
+    status: string;
+    department_name: string;
+    designation_title: string;
+  }>({
+    name: "",
+    email: "",
+    phone: "",
+    employee_code: "",
+    date_of_joining: "",
+    pan: "",
+    status: "active",
+    department_name: "",
+    designation_title: "",
+  });
+  const [err, setErr] = useState<string | null>(null);
+
+  function normalizeIndianPhone(raw: string): string {
+    const v = (raw || "").trim().replace(/[\s\-()]/g, "");
+    if (!v) return v;
+    if (v.startsWith("+")) return v;
+    if (/^[6-9]\d{9}$/.test(v)) return "+91" + v;
+    if (/^91[6-9]\d{9}$/.test(v)) return "+" + v;
+    if (/^0[6-9]\d{9}$/.test(v)) return "+91" + v.slice(1);
+    return v;
+  }
+
+  function startEdit() {
+    if (!emp) return;
+    setForm({
+      name: emp.user?.name || "",
+      email: emp.user?.email || "",
+      phone: emp.user?.phone || "",
+      employee_code: emp.employee_code || "",
+      date_of_joining: emp.date_of_joining || "",
+      pan: emp.pan || "",
+      status: emp.status || "active",
+      department_name: emp.department?.name || "",
+      designation_title: emp.designation?.title || "",
+    });
+    setPersonalErr(null);
+    setEditingPersonal(true);
+  }
+
+  async function savePersonal() {
+    setSavingPersonal(true);
+    setPersonalErr(null);
+    try {
+      const payload: Record<string, string | null> = {
+        name: form.name.trim() || null,
+        email: form.email.trim() || null,
+        phone: form.phone.trim() ? normalizeIndianPhone(form.phone) : null,
+        employee_code: form.employee_code.trim(),
+        date_of_joining: form.date_of_joining,
+        pan: form.pan.trim() || null,
+        status: form.status,
+        department_name: form.department_name.trim(),
+        designation_title: form.designation_title.trim(),
+      };
+      const r = await api<{ data: Employee }>(`/employees/${id}`, {
+        method: "PATCH",
+        body: payload,
+      });
+      setEmp(r.data);
+      setEditingPersonal(false);
+    } catch (e) {
+      setPersonalErr(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSavingPersonal(false);
+    }
+  }
+
+  async function loadSalary() {
+    try {
+      const r = await api<{ data: SalaryStructure | null }>(`/employees/${id}/salary`);
+      setSalary(r.data);
+    } catch {
+      setSalary(null);
+    }
+  }
+
+  useEffect(() => {
+    void api<{ data: Employee }>(`/employees/${id}`)
+      .then((r) => setEmp(r.data))
+      .catch((e: Error) => setErr(e.message || "Could not load employee"));
+
+    void api<{ data: Payslip[] }>(`/payslips?employee_id=${id}`)
+      .then((r) => setPayslips(r.data))
+      .catch(() => {});
+
+    void api<{ data: AttendanceLog[] }>(`/attendance/logs?employee_id=${id}`)
+      .then((r) => setLogs(r.data))
+      .catch(() => {});
+
+    void api<{ data: LeaveRequest[] }>(`/leave/requests?employee_id=${id}`)
+      .then((r) => setLeaves(r.data))
+      .catch(() => {});
+
+    void api<{ data: LeaveUsage[] }>(`/leave/usage/${id}`)
+      .then((r) => setLeaveUsage(r.data))
+      .catch(() => {});
+
+    // Fetch the rich profile bundle for lifetime stats (uses current month by default).
+    void api<{ data: { lifetime: LifetimeStats } }>(`/employees/${id}/profile`)
+      .then((r) => setLifetime(r.data.lifetime))
+      .catch(() => setLifetime(null));
+
+    void loadSalary();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  if (err) {
+    return (
+      <div className="space-y-4">
+        <Link href="/admin/employees" className="text-sm text-indigo-600 hover:underline">
+          ← Back to employees
+        </Link>
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
+          {err}
+        </div>
+      </div>
+    );
+  }
+
+  if (!emp) return <div className="text-sm text-slate-600">Loading…</div>;
+
+  const fields: [string, string | undefined | null][] = [
+    ["Full name", emp.user?.name],
+    ["Email", emp.user?.email],
+    ["Phone", emp.user?.phone],
+    ["Employee code", emp.employee_code],
+    ["Department", emp.department?.name],
+    ["Designation", emp.designation?.title],
+    ["Date of joining", emp.date_of_joining],
+    ["PAN", emp.pan],
+    ["Status", emp.status],
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link href="/admin/employees" className="text-sm text-indigo-600 hover:underline">
+          ← Back to employees
+        </Link>
+      </div>
+
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-3 flex-wrap">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {emp.user?.name || emp.employee_code}
+            </h1>
+            {emp.date_of_joining && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
+                Joined {emp.date_of_joining}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-sm text-slate-600">
+            {[
+              emp.designation?.title,
+              emp.department?.name,
+              emp.employee_code,
+            ]
+              .filter(Boolean)
+              .join(" · ") || emp.employee_code}
+          </p>
+        </div>
+        <Link
+          href="/admin/employees"
+          className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 shrink-0"
+        >
+          ← Back to list
+        </Link>
+      </div>
+
+      {lifetime && (
+        <section className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-white p-6 shadow-sm">
+          <div className="mb-4 flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold tracking-tight text-indigo-700">
+              Lifetime summary
+            </h2>
+            <span className="text-[11px] text-slate-500">
+              Joined {lifetime.date_of_joining}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Tile
+              label="Days worked"
+              value={lifetime.total_days_worked}
+              tone="emerald"
+            />
+            <Tile
+              label="Leaves taken"
+              value={`${Number(lifetime.total_leaves_taken)} days`}
+              tone="indigo"
+              onClick={
+                leaves.length > 0
+                  ? () => setExpanded(expanded === "leaves" ? null : "leaves")
+                  : undefined
+              }
+              active={expanded === "leaves"}
+            />
+            <Tile
+              label="Half-days"
+              value={lifetime.total_half_days}
+              tone="amber"
+            />
+            <Tile
+              label="Late marks"
+              value={lifetime.total_late_days}
+              tone={lifetime.total_late_days > 0 ? "rose" : "slate"}
+              onClick={
+                lifetime.late_reasons.length > 0
+                  ? () => setExpanded(expanded === "late" ? null : "late")
+                  : undefined
+              }
+              active={expanded === "late"}
+            />
+          </div>
+
+          {/* Expanded: Leaves taken details */}
+          {expanded === "leaves" && leaves.length > 0 && (
+            <div className="mt-4 rounded-xl border border-indigo-200 bg-white p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-700">
+                  All leave records ({leaves.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setExpanded(null)}
+                  className="text-[11px] text-slate-500 hover:text-slate-800"
+                >
+                  Close ✕
+                </button>
+              </div>
+              <div className="-mx-4 overflow-x-auto px-4">
+                <table className="w-full text-xs min-w-[640px]">
+                  <thead className="border-b border-slate-200 text-left text-[10px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="pb-2 pr-3">Dates</th>
+                      <th className="pb-2 pr-3">Type</th>
+                      <th className="pb-2 pr-3 text-right">Days</th>
+                      <th className="pb-2 pr-3">Status</th>
+                      <th className="pb-2">Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {leaves
+                      .slice()
+                      .sort((a, b) => (a.start_date < b.start_date ? 1 : -1))
+                      .map((l) => (
+                        <tr key={l.id} className="border-b border-slate-200/60 align-top">
+                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                            {l.start_date}
+                            {l.start_date !== l.end_date ? ` → ${l.end_date}` : ""}
+                          </td>
+                          <td className="py-2 pr-3">{l.leave_type?.name || "—"}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">
+                            {l.days}
+                            {l.lop_days && Number(l.lop_days) > 0 ? (
+                              <span className="ml-1 text-[10px] text-rose-700">
+                                ({l.lop_days} LOP)
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="py-2 pr-3">
+                            <StatusBadge status={l.status} />
+                          </td>
+                          <td className="py-2 text-slate-700">
+                            {l.reason || (
+                              <span className="text-slate-400 italic">no reason given</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Expanded: Late marks details */}
+          {expanded === "late" && lifetime.late_reasons.length > 0 && (
+            <div className="mt-4 rounded-xl border border-rose-200 bg-white p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-rose-700">
+                  All late check-ins ({lifetime.late_reasons.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setExpanded(null)}
+                  className="text-[11px] text-slate-500 hover:text-slate-800"
+                >
+                  Close ✕
+                </button>
+              </div>
+              <div className="-mx-4 overflow-x-auto px-4">
+                <table className="w-full text-xs min-w-[480px]">
+                  <thead className="border-b border-slate-200 text-left text-[10px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="pb-2 pr-3">Date</th>
+                      <th className="pb-2">Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lifetime.late_reasons.map((lr, i) => (
+                      <tr key={i} className="border-b border-slate-200/60 align-top">
+                        <td className="py-2 pr-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                          {lr.date}
+                        </td>
+                        <td className="py-2 text-slate-700">{lr.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Collapsed inline preview: only if nothing is expanded */}
+          {!expanded && lifetime.late_reasons.length > 0 && (
+            <div className="mt-4">
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[11px] uppercase tracking-wider text-slate-500">
+                  Recent late-coming reasons
+                </span>
+                {lifetime.late_reasons.length > 3 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded("late")}
+                    className="text-[11px] text-indigo-600 hover:text-indigo-700"
+                  >
+                    View all {lifetime.late_reasons.length} →
+                  </button>
+                )}
+              </div>
+              <ul className="space-y-1 text-xs text-slate-700">
+                {lifetime.late_reasons.slice(0, 3).map((lr, i) => (
+                  <li key={i} className="flex items-center justify-between border-b border-slate-200/60 pb-1 last:border-0">
+                    <span className="font-mono text-slate-500">{lr.date}</span>
+                    <span className="ml-3 flex-1 truncate text-right">{lr.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold tracking-tight">
+            Personal &amp; employment
+          </h2>
+          {!editingPersonal && (
+            <button
+              type="button"
+              onClick={startEdit}
+              className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+            >
+              ✏️ Edit
+            </button>
+          )}
+        </div>
+
+        {editingPersonal ? (
+          <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <EditField
+                label="Full name"
+                value={form.name}
+                onChange={(v) => setForm({ ...form, name: v })}
+                placeholder="e.g. Priya Sharma"
+              />
+              <EditField
+                label="Email"
+                type="email"
+                value={form.email}
+                onChange={(v) => setForm({ ...form, email: v })}
+                placeholder="name@company.com"
+                hint="Used for sign-in + payslip delivery"
+              />
+              <EditField
+                label="Phone"
+                type="tel"
+                value={form.phone}
+                onChange={(v) => setForm({ ...form, phone: v })}
+                placeholder="98XXXXXXXX or +91 98XXXXXXXX"
+                hint="Indian 10-digit numbers auto-prefix with +91"
+              />
+              <EditField
+                label="Employee code"
+                value={form.employee_code}
+                onChange={(v) => setForm({ ...form, employee_code: v })}
+                placeholder="TSH-XXX"
+              />
+              <EditField
+                label="Date of joining"
+                type="date"
+                value={form.date_of_joining}
+                onChange={(v) => setForm({ ...form, date_of_joining: v })}
+              />
+              <EditField
+                label="PAN"
+                value={form.pan}
+                onChange={(v) =>
+                  setForm({ ...form, pan: v.toUpperCase().slice(0, 10) })
+                }
+                placeholder="ABCDE1234F"
+              />
+              <EditField
+                label="Department"
+                value={form.department_name}
+                onChange={(v) => setForm({ ...form, department_name: v })}
+                placeholder="e.g. Kitchen, Service, Tech"
+                hint="Type any name — if new, it's created automatically"
+              />
+              <EditField
+                label="Designation"
+                value={form.designation_title}
+                onChange={(v) => setForm({ ...form, designation_title: v })}
+                placeholder="e.g. Chef, Server, Shift Head"
+                hint="Type any title — if new, it's created automatically"
+              />
+              <div>
+                <label className="text-xs uppercase tracking-wider text-slate-500">
+                  Status
+                </label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                  <option value="resigned">Resigned</option>
+                  <option value="terminated">Terminated</option>
+                </select>
+              </div>
+            </div>
+
+            {personalErr && (
+              <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                {personalErr}
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPersonal(false);
+                  setPersonalErr(null);
+                }}
+                disabled={savingPersonal}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={savePersonal}
+                disabled={savingPersonal}
+                className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+              >
+                {savingPersonal ? "Saving…" : "Save changes"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {fields.map(([k, v]) => (
+              <div key={k}>
+                <dt className="text-xs uppercase tracking-wider text-slate-500">
+                  {k}
+                </dt>
+                <dd className="mt-1 text-sm text-slate-900">{v || "—"}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </section>
+
+      <SalarySection
+        employeeId={Number(id)}
+        salary={salary}
+        onSaved={() => void loadSalary()}
+      />
+
+      <LeavesSection
+        leaves={leaves}
+        usage={leaveUsage}
+        onChanged={() => {
+          void api<{ data: LeaveRequest[] }>(`/leave/requests?employee_id=${id}`)
+            .then((r) => setLeaves(r.data))
+            .catch(() => {});
+        }}
+      />
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <h2 className="mb-4 text-sm font-semibold tracking-tight">Recent payslips</h2>
+        {payslips.length === 0 ? (
+          <p className="text-sm text-slate-600">No payslips yet.</p>
+        ) : (
+          <div className="overflow-x-auto -mx-6 px-6"><table className="w-full text-sm min-w-[520px]">
+            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="pb-2">Period</th>
+                <th className="pb-2 text-right">Gross</th>
+                <th className="pb-2 text-right">Deductions</th>
+                <th className="pb-2 text-right">Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              {payslips.map((p) => (
+                <tr key={p.id} className="border-b border-slate-200/50">
+                  <td className="py-2">
+                    {p.snapshot?.period_start} → {p.snapshot?.period_end}
+                  </td>
+                  <td className="py-2 text-right">
+                    ₹{Number(p.gross).toLocaleString("en-IN")}
+                  </td>
+                  <td className="py-2 text-right">
+                    ₹{Number(p.deductions).toLocaleString("en-IN")}
+                  </td>
+                  <td className="py-2 text-right font-semibold">
+                    ₹{Number(p.net).toLocaleString("en-IN")}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <h2 className="mb-4 text-sm font-semibold tracking-tight">Recent attendance</h2>
+        {logs.length === 0 ? (
+          <p className="text-sm text-slate-600">No attendance logs yet.</p>
+        ) : (
+          <div className="overflow-x-auto -mx-6 px-6"><table className="w-full text-sm min-w-[760px]">
+            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="pb-2">Selfie</th>
+                <th className="pb-2">Date</th>
+                <th className="pb-2">In</th>
+                <th className="pb-2">Out</th>
+                <th className="pb-2 text-right">Hours</th>
+                <th className="pb-2">Location</th>
+                <th className="pb-2">Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((l) => (
+                <tr key={l.id} className="border-b border-slate-200/50 align-top">
+                  <td className="py-2 pr-2">
+                    {l.check_in_selfie_url ? (
+                      <a
+                        href={l.check_in_selfie_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open full size"
+                      >
+                        <img
+                          src={l.check_in_selfie_url}
+                          alt={`Selfie ${l.work_date}`}
+                          className="h-10 w-10 rounded-md object-cover ring-1 ring-slate-200"
+                        />
+                      </a>
+                    ) : (
+                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-[10px] text-slate-400">
+                        —
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2 pr-2 whitespace-nowrap">{l.work_date}</td>
+                  <td className="py-2 pr-2 text-slate-700 whitespace-nowrap">
+                    {new Date(l.check_in_at).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </td>
+                  <td className="py-2 pr-2 text-slate-700 whitespace-nowrap">
+                    {l.check_out_at
+                      ? new Date(l.check_out_at).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : "—"}
+                  </td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{l.hours ?? "—"}</td>
+                  <td className="py-2 pr-2">
+                    {l.check_in_latitude != null && l.check_in_longitude != null ? (
+                      <a
+                        href={`https://www.google.com/maps?q=${l.check_in_latitude},${l.check_in_longitude}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline whitespace-nowrap"
+                        title={`${l.check_in_latitude.toFixed(5)}, ${l.check_in_longitude.toFixed(5)}`}
+                      >
+                        📍 map
+                      </a>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
+                  </td>
+                  <td className="py-2 text-xs text-slate-600">
+                    {l.late_reason ? (
+                      <span title={l.late_reason}>
+                        {l.review_status === "pending" && (
+                          <span className="mr-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700">
+                            review
+                          </span>
+                        )}
+                        {l.late_reason.length > 30
+                          ? l.late_reason.slice(0, 30) + "…"
+                          : l.late_reason}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// -------------------- Salary section --------------------
+
+function SalarySection({
+  employeeId,
+  salary,
+  onSaved,
+}: {
+  employeeId: number;
+  salary: SalaryStructure | null;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+
+  const totalEarnings =
+    salary?.components
+      .filter((c) => c.kind === "earning")
+      .reduce((s, c) => s + Number(c.amount || 0), 0) ?? 0;
+  const totalDeductions =
+    salary?.components
+      .filter((c) => c.kind === "deduction")
+      .reduce((s, c) => s + Number(c.amount || 0), 0) ?? 0;
+  const net = totalEarnings - totalDeductions;
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold tracking-tight">Salary structure</h2>
+          <p className="text-xs text-slate-500">
+            Monthly breakdown — used when generating payslips.
+          </p>
+        </div>
+        <button
+          onClick={() => setEditing(true)}
+          className="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-400"
+        >
+          {salary ? "Edit salary" : "Set salary"}
+        </button>
+      </div>
+
+      {!salary ? (
+        <p className="text-sm text-slate-600">
+          No salary set yet. Click <span className="text-indigo-600">Set salary</span> to define
+          basic, HRA, deductions, etc.
+        </p>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <Metric
+              label="CTC (annual)"
+              value={`₹${Number(salary.ctc_annual).toLocaleString("en-IN")}`}
+            />
+            <Metric label="Earnings (m)" value={`₹${totalEarnings.toLocaleString("en-IN")}`} />
+            <Metric label="Deductions (m)" value={`₹${totalDeductions.toLocaleString("en-IN")}`} />
+            <Metric
+              label="Net (m)"
+              value={`₹${net.toLocaleString("en-IN")}`}
+              highlight
+            />
+          </div>
+
+          <div className="overflow-x-auto -mx-6 px-6">
+            <table className="w-full text-sm min-w-[480px]">
+              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="pb-2">Code</th>
+                  <th className="pb-2">Component</th>
+                  <th className="pb-2">Type</th>
+                  <th className="pb-2 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {salary.components.map((c, i) => (
+                  <tr key={i} className="border-b border-slate-200/50">
+                    <td className="py-2 font-mono text-xs">{c.code}</td>
+                    <td className="py-2">{c.label}</td>
+                    <td className="py-2">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                          c.kind === "earning"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-rose-100 text-rose-700"
+                        }`}
+                      >
+                        {c.kind}
+                      </span>
+                    </td>
+                    <td className="py-2 text-right">
+                      ₹{Number(c.amount).toLocaleString("en-IN")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="text-xs text-slate-500">
+            Effective from {salary.effective_from}
+          </div>
+        </div>
+      )}
+
+      {editing && (
+        <SalaryEditor
+          employeeId={employeeId}
+          initial={salary}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            onSaved();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  highlight,
+}: {
+  label: string;
+  value: string;
+  highlight?: boolean;
+}) {
+  return (
+    <div>
+      <div className="text-xs text-slate-600">{label}</div>
+      <div className={`mt-1 font-semibold ${highlight ? "text-indigo-700" : "text-slate-900"}`}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function EditField({
+  label,
+  value,
+  onChange,
+  type = "text",
+  placeholder,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  placeholder?: string;
+  hint?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="text-xs uppercase tracking-wider text-slate-500">
+        {label}
+      </span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+      />
+      {hint && (
+        <span className="mt-1 block text-[10px] text-slate-500">{hint}</span>
+      )}
+    </label>
+  );
+}
+
+function Tile({
+  label,
+  value,
+  tone,
+  onClick,
+  active,
+}: {
+  label: string;
+  value: number | string;
+  tone: "indigo" | "emerald" | "amber" | "rose" | "slate";
+  onClick?: () => void;
+  active?: boolean;
+}) {
+  const palette =
+    tone === "emerald"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : tone === "indigo"
+        ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+        : tone === "amber"
+          ? "border-amber-200 bg-amber-50 text-amber-700"
+          : tone === "rose"
+            ? "border-rose-200 bg-rose-50 text-rose-700"
+            : "border-slate-200 bg-white text-slate-700";
+
+  const ring = active
+    ? tone === "rose"
+      ? "ring-2 ring-rose-400"
+      : "ring-2 ring-indigo-400"
+    : "";
+
+  const interactive = onClick
+    ? "cursor-pointer hover:brightness-95 hover:shadow-sm transition relative"
+    : "";
+
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-[10px] uppercase tracking-wider opacity-80">{label}</div>
+        {onClick && (
+          <span aria-hidden className="text-[10px] opacity-60">
+            {active ? "▾" : "▸"}
+          </span>
+        )}
+      </div>
+      <div className="mt-1 text-lg sm:text-xl font-semibold">{value}</div>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`text-left rounded-xl border p-3 ${palette} ${ring} ${interactive}`}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return <div className={`rounded-xl border p-3 ${palette}`}>{content}</div>;
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const palette =
+    status === "approved"
+      ? "bg-emerald-100 text-emerald-700"
+      : status === "pending"
+        ? "bg-amber-100 text-amber-700"
+        : status === "rejected"
+          ? "bg-rose-100 text-rose-700"
+          : "bg-slate-100 text-slate-600";
+  return (
+    <span
+      className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${palette}`}
+    >
+      {status}
+    </span>
+  );
+}
+
+function SalaryEditor({
+  employeeId,
+  initial,
+  onClose,
+  onSaved,
+}: {
+  employeeId: number;
+  initial: SalaryStructure | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [ctc, setCtc] = useState<string>(initial?.ctc_annual ?? "");
+  const [effectiveFrom, setEffectiveFrom] = useState<string>(
+    initial?.effective_from ?? new Date().toISOString().slice(0, 10)
+  );
+  const [components, setComponents] = useState<PayComponent[]>(
+    initial?.components ?? []
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function autofill() {
+    if (!ctc || isNaN(Number(ctc))) {
+      setErr("Enter a valid annual CTC first.");
+      return;
+    }
+    setErr(null);
+    try {
+      const r = await api<{ data: PayComponent[] }>(`/salary/suggest?ctc=${ctc}`);
+      setComponents(r.data);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not load template");
+    }
+  }
+
+  function updateComponent(i: number, patch: Partial<PayComponent>) {
+    setComponents((prev) => prev.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
+  }
+
+  function removeComponent(i: number) {
+    setComponents((prev) => prev.filter((_, idx) => idx !== i));
+  }
+
+  function addComponent() {
+    setComponents((prev) => [
+      ...prev,
+      { code: "CUSTOM", label: "", kind: "earning", amount: 0, taxable: true },
+    ]);
+  }
+
+  async function save() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`/employees/${employeeId}/salary`, {
+        method: "PUT",
+        body: {
+          effective_from: effectiveFrom,
+          ctc_annual: Number(ctc),
+          components: components.map((c) => ({
+            code: c.code,
+            label: c.label,
+            kind: c.kind,
+            amount: Number(c.amount),
+            taxable: c.taxable ?? true,
+          })),
+        },
+      });
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/70 p-2 sm:p-8">
+      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xl">
+        <div className="mb-5 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-semibold tracking-tight">Salary structure</h3>
+            <p className="text-xs text-slate-500">
+              Define monthly earnings and deductions. Use Autofill for an Indian-style default.
+            </p>
+          </div>
+          <button onClick={onClose} className="text-sm text-slate-600 hover:text-slate-800">
+            ✕
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <label className="block sm:col-span-2">
+            <span className="text-xs text-slate-600">Annual CTC (₹) *</span>
+            <input
+              type="number"
+              value={ctc}
+              onChange={(e) => setCtc(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+              placeholder="e.g. 600000"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-600">Effective from *</span>
+            <input
+              type="date"
+              value={effectiveFrom}
+              onChange={(e) => setEffectiveFrom(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+        </div>
+
+        <div className="mt-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={autofill}
+            className="rounded-lg border border-indigo-700 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+          >
+            ✨ Autofill from CTC
+          </button>
+          <button
+            type="button"
+            onClick={addComponent}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-100"
+          >
+            + Add component
+          </button>
+        </div>
+
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full text-sm min-w-[640px]">
+            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="pb-2">Code</th>
+                <th className="pb-2">Label</th>
+                <th className="pb-2">Type</th>
+                <th className="pb-2 text-right">Amount (monthly)</th>
+                <th className="pb-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {components.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-xs text-slate-500">
+                    No components yet. Use Autofill or add one manually.
+                  </td>
+                </tr>
+              )}
+              {components.map((c, i) => (
+                <tr key={i} className="border-b border-slate-200/50">
+                  <td className="py-2 pr-2">
+                    <input
+                      value={c.code}
+                      onChange={(e) =>
+                        updateComponent(i, { code: e.target.value.toUpperCase() })
+                      }
+                      className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
+                    />
+                  </td>
+                  <td className="py-2 pr-2">
+                    <input
+                      value={c.label}
+                      onChange={(e) => updateComponent(i, { label: e.target.value })}
+                      className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm"
+                    />
+                  </td>
+                  <td className="py-2 pr-2">
+                    <select
+                      value={c.kind}
+                      onChange={(e) =>
+                        updateComponent(i, {
+                          kind: e.target.value as PayComponent["kind"],
+                        })
+                      }
+                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+                    >
+                      <option value="earning">Earning</option>
+                      <option value="deduction">Deduction</option>
+                    </select>
+                  </td>
+                  <td className="py-2 pr-2 text-right">
+                    <input
+                      type="number"
+                      value={c.amount}
+                      onChange={(e) =>
+                        updateComponent(i, { amount: Number(e.target.value) })
+                      }
+                      className="w-28 rounded-md border border-slate-300 bg-white px-2 py-1 text-right text-sm"
+                    />
+                  </td>
+                  <td className="py-2 pl-2 text-right">
+                    <button
+                      onClick={() => removeComponent(i)}
+                      className="text-xs text-rose-700 hover:text-rose-700"
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {err && (
+          <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            {err}
+          </div>
+        )}
+
+        <div className="mt-6 flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-400 hover:bg-slate-100"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={save}
+            disabled={busy}
+            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+          >
+            {busy ? "Saving…" : "Save salary"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

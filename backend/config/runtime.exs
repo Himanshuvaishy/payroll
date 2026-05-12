@@ -72,15 +72,17 @@ if config_env() == :prod do
 
   config :payroll, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
+  scheme = System.get_env("PHX_SCHEME", "http")
+
+  url_port =
+    case System.get_env("PHX_URL_PORT") do
+      nil -> String.to_integer(System.get_env("PORT", "4000"))
+      v -> String.to_integer(v)
+    end
+
   config :payroll, PayrollWeb.Endpoint,
-    url: [host: host, port: 443, scheme: "https"],
-    http: [
-      # Enable IPv6 and bind on all interfaces.
-      # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.
-      # See the documentation on https://hexdocs.pm/bandit/Bandit.html#t:options/0
-      # for details about using IPv6 vs IPv4 and loopback vs public addresses.
-      ip: {0, 0, 0, 0, 0, 0, 0, 0}
-    ],
+    url: [host: host, port: url_port, scheme: scheme],
+    http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}],
     secret_key_base: secret_key_base
 
   # ## SSL Support

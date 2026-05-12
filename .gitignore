@@ -1,0 +1,46 @@
+# Root .gitignore — catches things subfolder gitignores might miss.
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+**/key.properties
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+*.iml
+
+# Build artifacts (subfolder .gitignores handle most of this, belt + braces)
+node_modules/
+.next/
+_build/
+build/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+out/
+
+# Large generated APK / IPA outputs
+*.apk
+*.aab
+*.ipa
+
+# Logs
+*.log
+erl_crash.dump
+
+# tar/zip artifacts from deploys
+*.tar.gz
+*.zip
+
+# Local helper scripts that contain credentials or one-off runs
+# (keep the structure but ignore content if it has secrets)

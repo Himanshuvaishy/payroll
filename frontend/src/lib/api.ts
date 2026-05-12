@@ -1,0 +1,206 @@
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:4100/api/v1";
+
+const TOKEN_KEY = "payroll_token";
+const COMPANY_KEY = "payroll_company_slug";
+
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(COMPANY_KEY);
+}
+
+export function getCompanySlug(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(COMPANY_KEY);
+}
+
+export function setCompanySlug(slug: string) {
+  localStorage.setItem(COMPANY_KEY, slug);
+}
+
+type ApiOpts = {
+  method?: string;
+  body?: unknown;
+  auth?: boolean;
+};
+
+export async function api<T = unknown>(
+  path: string,
+  { method = "GET", body, auth = true }: ApiOpts = {}
+): Promise<T> {
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  const headers: Record<string, string> = {};
+
+  if (!isFormData) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  if (auth) {
+    const token = getToken();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const slug = getCompanySlug();
+    if (slug) headers["X-Company-Slug"] = slug;
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    body: !body ? undefined : isFormData ? (body as FormData) : JSON.stringify(body),
+  });
+
+  if (res.status === 401 && auth) {
+    clearToken();
+    if (typeof window !== "undefined") window.location.href = "/login";
+    throw new Error("unauthorized");
+  }
+
+  if (!res.ok) {
+    const text = await res.text();
+    let parsed: unknown = text;
+    try {
+      parsed = JSON.parse(text);
+    } catch {}
+
+    // Prefer human-friendly fields when present.
+    if (parsed && typeof parsed === "object") {
+      const obj = parsed as Record<string, unknown>;
+      const friendly =
+        (typeof obj.message === "string" && obj.message) ||
+        (typeof obj.error === "string" && obj.error) ||
+        null;
+      if (friendly) throw new Error(friendly);
+    }
+
+    throw new Error(typeof parsed === "string" ? parsed : JSON.stringify(parsed));
+  }
+
+  if (res.status === 204) return undefined as T;
+  return res.json();
+}
+
+// ----- typed helpers -----
+
+export type User = { id: number; name: string; email: string; phone?: string; avatar_url?: string | null };
+export type Company = { id: number; name: string; slug: string; currency: string; country: string };
+
+export type LoginResponse = {
+  token: string;
+  user: User;
+  memberships: { role: string; company: Company }[];
+};
+
+export type Membership = { role: string; company: Company };
+export type Me = {
+  user: User;
+  company: Company;
+  role: string;
+  memberships: Membership[];
+};
+
+export type Employee = {
+  id: number;
+  employee_code: string;
+  date_of_joining: string;
+  status: string;
+  shift?: "morning" | "evening";
+  pan?: string | null;
+  user?: User;
+  department?: { id: number; name: string };
+  designation?: { id: number; title: string };
+};
+
+export type Payslip = {
+  id: number;
+  pay_run_id: number;
+  employee_id: number;
+  gross: string;
+  deductions: string;
+  net: string;
+  snapshot?: {
+    period_start: string;
+    period_end: string;
+    standard_days?: string | number;
+    leave_days?: string | number;
+    lop_days?: string | number;
+    paid_days?: string | number;
+    components?: { code: string; label: string; kind: string; amount: string }[];
+  };
+  items?: { code: string; label: string; kind: string; amount: string }[];
+  employee?: { id: number; employee_code: string };
+};
+
+export type LeaveRequest = {
+  id: number;
+  start_date: string;
+  end_date: string;
+  days: string;
+  lop_days?: string | number | null;
+  status: string;
+  reason?: string;
+  leave_type?: { id: number; name: string };
+  employee?: { id: number; employee_code: string; name?: string | null };
+};
+
+export type LeaveType = {
+  id: number;
+  name: string;
+  code: string;
+  annual_quota?: string | null;
+  monthly_quota?: string | null;
+};
+
+export type LeaveUsage = {
+  id: number;
+  name: string;
+  code: string;
+  annual_quota?: string | null;
+  monthly_quota?: string | null;
+  used_this_month: string;
+  used_this_year?: string;
+};
+export type Holiday = { id: number; name: string; date: string };
+
+export type Claim = {
+  id: number;
+  category: string;
+  amount: string;
+  status: string;
+  description?: string;
+  inserted_at: string;
+  employee?: { id: number; employee_code: string; name?: string | null; email?: string | null };
+};
+
+export type PayRun = {
+  id: number;
+  period_start: string;
+  period_end: string;
+  status: string;
+  locked_at?: string;
+  paid_at?: string;
+};
+
+export type PayComponent = {
+  id?: number;
+  code: string;
+  label: string;
+  kind: "earning" | "deduction";
+  amount: string | number;
+  taxable?: boolean;
+};
+
+export type SalaryStructure = {
+  id: number;
+  employee_id: number;
+  effective_from: string;
+  ctc_annual: string;
+  currency: string;
+  components: PayComponent[];
+};

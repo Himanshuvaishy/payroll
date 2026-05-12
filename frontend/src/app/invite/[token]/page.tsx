@@ -1,0 +1,197 @@
+"use client";
+
+import { use, useEffect, useState, FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { api, setToken, setCompanySlug } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { PasswordInput } from "@/components/password-input";
+
+type InviteData = {
+  email: string | null;
+  phone?: string | null;
+  name?: string;
+  role: string;
+  company: { id: number; name: string; slug: string };
+  department?: { name: string };
+  designation?: { title: string };
+  expires_at: string;
+};
+
+type AcceptResponse = {
+  token: string;
+  user: { id: number; name: string; email: string };
+  company: { id: number; name: string; slug: string };
+  role: string;
+};
+
+type LoadState =
+  | { status: "loading" }
+  | { status: "ok"; invite: InviteData }
+  | { status: "error"; message: string };
+
+export default function InvitePage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  const { token } = use(params);
+  const router = useRouter();
+  const { refresh } = useAuth();
+  const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [submitErr, setSubmitErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<{ data: InviteData }>(`/invitations/${token}`, { auth: false })
+      .then((r) => setState({ status: "ok", invite: r.data }))
+      .catch((e: Error) => {
+        const msg = e.message || "";
+        if (msg.includes("expired")) {
+          setState({
+            status: "error",
+            message: "This invitation has expired. Ask your admin to send a new one.",
+          });
+        } else if (msg.includes("already_accepted")) {
+          setState({
+            status: "error",
+            message: "This invitation has already been accepted. Please sign in.",
+          });
+        } else if (msg.includes("not_found")) {
+          setState({
+            status: "error",
+            message: "Invitation not found. Check the link.",
+          });
+        } else {
+          setState({ status: "error", message: msg || "Could not load invitation." });
+        }
+      });
+  }, [token]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitErr(null);
+
+    if (password.length < 8) {
+      setSubmitErr("Password must be at least 8 characters.");
+      return;
+    }
+    if (password !== confirm) {
+      setSubmitErr("Passwords don't match.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await api<AcceptResponse>(`/invitations/${token}/accept`, {
+        method: "POST",
+        body: { password },
+        auth: false,
+      });
+      setToken(res.token);
+      setCompanySlug(res.company.slug);
+      await refresh();
+      router.replace("/dashboard");
+    } catch (e) {
+      setSubmitErr(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (state.status === "loading") {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-slate-600">
+        Loading invitation…
+      </div>
+    );
+  }
+
+  if (state.status === "error") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center">
+          <h1 className="text-xl font-semibold tracking-tight">Can't accept this invitation</h1>
+          <p className="mt-3 text-sm text-rose-700">{state.message}</p>
+          <Link
+            href="/login"
+            className="mt-6 inline-block rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100"
+          >
+            Go to sign in
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const inv = state.invite;
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl backdrop-blur">
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 text-2xl font-bold text-indigo-600">
+            ₹
+          </div>
+          <h1 className="text-xl font-semibold tracking-tight">
+            You're invited to {inv.company.name}
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            as a <span className="font-medium uppercase">{inv.role}</span>
+            {inv.department && <> in {inv.department.name}</>}
+          </p>
+        </div>
+
+        <div className="mb-6 rounded-lg bg-slate-50 px-4 py-3 text-sm">
+          <div className="text-xs text-slate-500">{inv.email ? "Email" : "Phone"}</div>
+          <div className="font-mono">{inv.email || inv.phone || "—"}</div>
+        </div>
+
+        <form onSubmit={submit} className="space-y-4">
+          <label className="block">
+            <span className="text-xs font-medium text-slate-600">
+              Set your password *
+            </span>
+            <div className="mt-1">
+              <PasswordInput
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            <span className="mt-1 block text-[10px] text-slate-500">
+              Minimum 8 characters
+            </span>
+          </label>
+
+          <label className="block">
+            <span className="text-xs font-medium text-slate-600">Confirm password *</span>
+            <div className="mt-1">
+              <PasswordInput
+                required
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+            </div>
+          </label>
+
+          {submitErr && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {submitErr}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:opacity-60"
+          >
+            {busy ? "Setting up…" : "Accept & sign in"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

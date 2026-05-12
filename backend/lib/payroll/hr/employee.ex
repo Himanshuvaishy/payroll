@@ -11,20 +11,34 @@ defmodule Payroll.HR.Employee do
     field :aadhaar_last4, :string
     field :bank_account_last4, :string
     field :ifsc, :string
-    field :status, :string
-    field :company_id, :id
-    field :user_id, :id
-    field :department_id, :id
-    field :designation_id, :id
-    field :manager_id, :id
+    field :status, :string, default: "active"
+    field :shift, :string, default: "morning"
+
+    belongs_to :company, Payroll.Accounts.Company
+    belongs_to :user, Payroll.Accounts.User
+    belongs_to :department, Payroll.HR.Department
+    belongs_to :designation, Payroll.HR.Designation
+    belongs_to :manager, __MODULE__
+
+    has_many :salary_structures, Payroll.Payroll.SalaryStructure
+    has_many :payslips, Payroll.Payroll.Payslip
+    has_many :leave_requests, Payroll.Attendance.LeaveRequest
+    has_many :claims, Payroll.Reimbursements.Claim
+    has_many :it_declarations, Payroll.Tax.ITDeclaration
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
+  @fields ~w(employee_code date_of_joining date_of_birth gender pan
+             aadhaar_last4 bank_account_last4 ifsc status shift
+             company_id user_id department_id designation_id manager_id)a
+
   def changeset(employee, attrs) do
     employee
-    |> cast(attrs, [:employee_code, :date_of_joining, :date_of_birth, :gender, :pan, :aadhaar_last4, :bank_account_last4, :ifsc, :status])
-    |> validate_required([:employee_code, :date_of_joining, :date_of_birth, :gender, :pan, :aadhaar_last4, :bank_account_last4, :ifsc, :status])
+    |> cast(attrs, @fields)
+    |> validate_required([:company_id, :employee_code, :date_of_joining])
+    |> validate_inclusion(:status, ~w(active inactive resigned terminated))
+    |> validate_inclusion(:shift, ~w(morning evening tech ops))
+    |> unique_constraint([:company_id, :employee_code])
   end
 end

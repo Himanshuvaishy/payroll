@@ -5,15 +5,15 @@ defmodule Payroll.Attendance.Holiday do
   schema "holidays" do
     field :name, :string
     field :date, :date
-    field :company_id, :id
+
+    belongs_to :company, Payroll.Accounts.Company
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
-  def changeset(holiday, attrs) do
-    holiday
-    |> cast(attrs, [:name, :date])
-    |> validate_required([:name, :date])
+  def changeset(h, attrs) do
+    h
+    |> cast(attrs, [:company_id, :name, :date])
+    |> validate_required([:company_id, :name, :date])
   end
 end

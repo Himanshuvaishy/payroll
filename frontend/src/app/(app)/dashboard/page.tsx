@@ -1,0 +1,842 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { api, type Holiday } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+
+type LeaveUsageRow = {
+  id: number;
+  name: string;
+  code: string;
+  monthly_quota: string | null;
+  annual_quota?: string | null;
+  used_this_month: string;
+  used_this_year?: string;
+};
+
+type PendingApproval = {
+  id: number;
+  employee: { id: number; employee_code: string; name: string | null };
+  leave_type: { id: number; name: string } | null;
+  start_date: string;
+  end_date: string;
+  days: string;
+  reason: string | null;
+  submitted_at: string;
+  hours_pending: number;
+};
+
+type ApprovalsSummary = {
+  total: number;
+  leaves: number;
+  late_reviews: number;
+  reimbursements: number;
+};
+
+type DashboardData = {
+  owner?: boolean;
+  employee_count?: number;
+  admin_count?: number;
+  approvals_summary?: ApprovalsSummary;
+  since_joining?: {
+    joining_date: string | null;
+    working_days: number;
+    days_worked: number;
+  };
+  today: {
+    date: string;
+    active_check_in: { id: number; check_in_at: string } | null;
+    is_late_today: boolean;
+    shift?: string;
+    late_after?: string;
+  };
+  attendance: {
+    days_logged_this_month: number;
+    days_logged_this_week: number;
+    late_marks_this_month: number;
+    late_marks_this_week: number;
+    late_dates: string[];
+    late_history?: {
+      id: number;
+      work_date: string;
+      check_in_at: string;
+      late_reason: string | null;
+      review_status: string;
+    }[];
+    absent_history?: {
+      id: number;
+      start_date: string;
+      end_date: string;
+      days: string;
+      reason: string | null;
+      status: string;
+      leave_type: string | null;
+    }[];
+    total_absent_days?: string;
+    recent: {
+      id: number;
+      work_date: string;
+      check_in_at: string;
+      check_out_at: string | null;
+      hours: number | null;
+    }[];
+  };
+  leave: {
+    usage_this_month: LeaveUsageRow[];
+    my_pending_requests: number;
+  };
+  pay: {
+    latest_payslip: {
+      id: number;
+      gross: string;
+      net: string;
+      deductions: string;
+      period_start: string | null;
+      period_end: string | null;
+    } | null;
+    has_salary_structure: boolean;
+  };
+  settings: { work_start_time: string; late_after_time: string; shift?: string };
+  pending_approvals?: PendingApproval[];
+};
+
+export default function DashboardPage() {
+  const { me } = useAuth();
+  const isAdmin = me?.role === "admin" || me?.role === "owner";
+
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  // Which detail panel (if any) is currently expanded on the employee dash.
+  const [detail, setDetail] = useState<"late" | "absent" | null>(null);
+
+  async function load() {
+    try {
+      const r = await api<{ data: DashboardData }>("/dashboard");
+      setData(r.data);
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    void api<{ data: Holiday[] }>("/leave/holidays")
+      .then((r) => setHolidays(r.data))
+      .catch(() => {});
+  }, []);
+
+  async function approveOrReject(id: number, action: "approve" | "reject") {
+    setBusyId(id);
+    try {
+      await api(`/leave/requests/${id}/${action}`, { method: "POST", body: {} });
+      await load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Action failed");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (!data) {
+    return <div className="text-sm text-slate-600">Loading…</div>;
+  }
+
+  const latest = data.pay.latest_payslip;
+  const isOwner = data.owner === true;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+          {isOwner ? "Owner dashboard" : "Dashboard"}
+        </h1>
+        <p className="text-sm text-slate-600">
+          Welcome back, {me?.user.name.split(" ")[0]}.
+          {isOwner && " You manage payroll for your team — you're not on payroll yourself."}
+        </p>
+      </div>
+
+      {/* ADMIN: Pending approvals strip */}
+      {isAdmin && data.pending_approvals && data.pending_approvals.length > 0 && (
+        <PendingApprovalsCard
+          approvals={data.pending_approvals}
+          busyId={busyId}
+          onAction={approveOrReject}
+        />
+      )}
+
+      {/* TOP STATS */}
+      {isOwner ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Link href="/attendance" className="block">
+            <StatTile
+              label="Approvals queue"
+              value={data.approvals_summary?.total ?? data.pending_approvals?.length ?? 0}
+              sub={approvalsSubtitle(data.approvals_summary)}
+              tone={
+                (data.approvals_summary?.total ?? data.pending_approvals?.length ?? 0) > 0
+                  ? "rose"
+                  : undefined
+              }
+              arrow
+            />
+          </Link>
+          <Link href="/admin/employees" className="block">
+            <StatTile
+              label="Employees"
+              value={data.employee_count ?? "—"}
+              sub={
+                data.admin_count && data.admin_count > 1
+                  ? `${data.admin_count} admins · manage team`
+                  : "active · manage team"
+              }
+              arrow
+            />
+          </Link>
+          <Link href="/admin/pay-runs" className="block">
+            <StatTile
+              label="Pay runs"
+              value="—"
+              sub="generate payslips"
+              arrow
+            />
+          </Link>
+          <Link href="/tax" className="block">
+            <StatTile
+              label="Tax projection"
+              value="—"
+              sub="all employees"
+              arrow
+            />
+          </Link>
+        </div>
+      ) : (
+      <>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {data.since_joining && data.since_joining.joining_date ? (
+          <StatTile
+            label="Days worked"
+            value={`${data.since_joining.days_worked} / ${data.since_joining.working_days}`}
+            sub={`since ${data.since_joining.joining_date}`}
+            tone="emerald"
+          />
+        ) : (
+          <StatTile
+            label="Days logged"
+            value={`${data.attendance.days_logged_this_week} / ${data.attendance.days_logged_this_month}`}
+            sub="this week / month"
+          />
+        )}
+        <StatTile
+          label="Late"
+          value={data.attendance.late_history?.length ?? data.attendance.late_marks_this_month}
+          sub={
+            (data.attendance.late_history?.length ?? data.attendance.late_marks_this_month) > 0
+              ? "click for reasons"
+              : "no late marks"
+          }
+          tone={
+            (data.attendance.late_history?.length ?? data.attendance.late_marks_this_month) > 0
+              ? "amber"
+              : undefined
+          }
+          arrow={(data.attendance.late_history?.length ?? data.attendance.late_marks_this_month) > 0}
+          active={detail === "late"}
+          onClick={
+            (data.attendance.late_history?.length ?? data.attendance.late_marks_this_month) > 0
+              ? () => setDetail((d) => (d === "late" ? null : "late"))
+              : undefined
+          }
+        />
+        {(() => {
+          const totalDays = data.attendance.total_absent_days
+            ? Number(data.attendance.total_absent_days)
+            : 0;
+          const records = data.attendance.absent_history?.length ?? 0;
+          const hasAny = records > 0;
+          return (
+            <StatTile
+              label="Absent / Leaves"
+              value={totalDays}
+              sub={
+                hasAny
+                  ? `${records} record${records === 1 ? "" : "s"} · click for reasons`
+                  : "none on record"
+              }
+              tone={hasAny ? "rose" : undefined}
+              arrow={hasAny}
+              active={detail === "absent"}
+              onClick={
+                hasAny
+                  ? () => setDetail((d) => (d === "absent" ? null : "absent"))
+                  : undefined
+              }
+            />
+          );
+        })()}
+        {latest ? (
+          <StatTile
+            label="Last net pay"
+            value={`₹${Number(latest.net).toLocaleString("en-IN")}`}
+            sub={latest.period_end ?? ""}
+            tone="emerald"
+          />
+        ) : (
+          <StatTile
+            label="Shift"
+            value={(data.today.shift ?? "morning").toUpperCase()}
+            sub={`Late after ${data.today.late_after ?? "—"}`}
+          />
+        )}
+      </div>
+
+      {/* Expandable detail panel: only for employees, shows when a clickable
+          tile is active. Late or Absent rows with their reasons. */}
+      {detail === "late" && data.attendance.late_history && (
+        <DetailPanel
+          title="Late check-ins"
+          subtitle={`${data.attendance.late_history.length} record(s) since you joined · cutoff ${data.settings.late_after_time}`}
+          onClose={() => setDetail(null)}
+        >
+          {data.attendance.late_history.length === 0 ? (
+            <li className="text-sm text-slate-500">No late marks yet.</li>
+          ) : (
+            data.attendance.late_history.map((l) => (
+              <li
+                key={l.id}
+                className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-2 last:border-0"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-900">
+                    {l.work_date}
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    Checked in at{" "}
+                    {new Date(l.check_in_at).toLocaleTimeString("en-IN", {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                    {l.review_status === "pending" && (
+                      <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700">
+                        pending review
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-500">
+                    <span className="text-slate-500">Reason: </span>
+                    {l.late_reason || <span className="italic text-slate-400">—</span>}
+                  </div>
+                </div>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-amber-700">
+                  Late
+                </span>
+              </li>
+            ))
+          )}
+        </DetailPanel>
+      )}
+
+      {detail === "absent" && data.attendance.absent_history && (
+        <DetailPanel
+          title="Absences & leaves"
+          subtitle={`${data.attendance.total_absent_days ?? 0} day(s) across ${data.attendance.absent_history.length} record(s) since you joined`}
+          onClose={() => setDetail(null)}
+        >
+          {data.attendance.absent_history.length === 0 ? (
+            <li className="text-sm text-slate-500">No absences yet.</li>
+          ) : (
+            data.attendance.absent_history.map((a) => (
+              <li
+                key={a.id}
+                className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-2 last:border-0"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-900">
+                    {a.start_date}
+                    {a.end_date && a.end_date !== a.start_date && (
+                      <> → {a.end_date}</>
+                    )}
+                    <span className="ml-2 text-xs text-slate-500">
+                      {a.days} day{Number(a.days) > 1 ? "s" : ""}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    {a.leave_type || "Leave"}
+                    {a.status === "pending" && (
+                      <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700">
+                        pending approval
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-500">
+                    <span className="text-slate-500">Reason: </span>
+                    {a.reason || <span className="italic text-slate-400">—</span>}
+                  </div>
+                </div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                    a.status === "approved"
+                      ? "bg-rose-100 text-rose-700"
+                      : "bg-slate-200 text-slate-700"
+                  }`}
+                >
+                  {a.status}
+                </span>
+              </li>
+            ))
+          )}
+        </DetailPanel>
+      )}
+      </>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {/* Today — hide for owner */}
+        {!isOwner && (
+        <Card title="Today" subtitle={data.today.date}>
+          <div className="mb-3 flex items-center gap-2 text-[11px]">
+            <span className="rounded-full border border-slate-300 px-2 py-0.5 uppercase tracking-wider text-slate-400">
+              {(data.today.shift ?? "morning")} shift
+            </span>
+            <span className="text-slate-500">cutoff {data.today.late_after ?? "—"}</span>
+          </div>
+
+          {data.today.active_check_in ? (
+            <div className="space-y-2">
+              <div className="text-sm">
+                Checked in at{" "}
+                <span
+                  className={`font-semibold ${
+                    data.today.is_late_today ? "text-amber-600" : "text-emerald-700"
+                  }`}
+                >
+                  {new Date(data.today.active_check_in.check_in_at).toLocaleTimeString()}
+                </span>
+              </div>
+              {data.today.is_late_today && (
+                <div className="rounded-lg border border-amber-700 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                  ⚠ Late check-in — counted as a late mark this week and month.
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="text-sm text-slate-600">Not checked in yet.</div>
+              <Link href="/attendance" className="text-xs text-indigo-600 hover:underline">
+                Go to Attendance →
+              </Link>
+            </div>
+          )}
+        </Card>
+        )}
+
+        {/* Latest payslip — admins only (owners aren't on payroll; plain
+            employees see their pay via the My Pay page instead — keeps the
+            dashboard clean for the kitchen team). */}
+        {isAdmin && !isOwner && (
+        <Card title="Latest payslip" subtitle="Most recent pay period">
+          {latest ? (
+            <div className="space-y-3">
+              <div className="text-xs text-slate-600">
+                {latest.period_start} → {latest.period_end}
+              </div>
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-2xl sm:text-3xl font-semibold break-all">
+                  ₹{Number(latest.net).toLocaleString("en-IN")}
+                </span>
+                <span className="text-xs text-slate-600">net</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <Stat label="Gross" value={`₹${Number(latest.gross).toLocaleString("en-IN")}`} />
+                <Stat
+                  label="Deductions"
+                  value={`₹${Number(latest.deductions).toLocaleString("en-IN")}`}
+                />
+              </div>
+              <Link
+                href="/my-pay"
+                className="inline-flex text-xs font-medium text-indigo-600 hover:text-indigo-700"
+              >
+                View all payslips →
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="text-sm text-slate-600">
+                {data.pay.has_salary_structure
+                  ? "No payslip generated yet."
+                  : "Salary structure not set yet."}
+              </div>
+              {!data.pay.has_salary_structure && isAdmin && (
+                <Link
+                  href="/admin/employees"
+                  className="text-xs text-indigo-600 hover:underline"
+                >
+                  Set my salary →
+                </Link>
+              )}
+            </div>
+          )}
+        </Card>
+        )}
+
+        {/* Quick links — admins / owners only. Plain employees navigate
+            via the left sidebar instead. */}
+        {isAdmin && (
+        <Card title="Quick links" subtitle="Common destinations">
+          <ul className="space-y-2 text-sm">
+            <li>
+              <Link href="/attendance" className="text-indigo-600 hover:underline">
+                Attendance & leave →
+              </Link>
+            </li>
+            <li>
+              <Link href="/my-pay" className="text-indigo-600 hover:underline">
+                Personal payslips →
+              </Link>
+            </li>
+            <li>
+              <Link href="/tax" className="text-indigo-600 hover:underline">
+                Tax projection →
+              </Link>
+            </li>
+            <li>
+              <Link href="/reimbursements" className="text-indigo-600 hover:underline">
+                Reimbursements →
+              </Link>
+            </li>
+            <li>
+              <Link href="/compliance" className="text-indigo-600 hover:underline">
+                Labour-law compliance →
+              </Link>
+            </li>
+          </ul>
+        </Card>
+        )}
+
+        {/* Leave balance — only show when at least one type has a quota set */}
+        {data.leave.usage_this_month.some((u) => u.monthly_quota || u.annual_quota) && (
+          <Card
+            title="Leave balance"
+            subtitle="Used vs quota — month & year"
+            className="sm:col-span-2"
+          >
+            <ul className="space-y-4 text-sm">
+              {data.leave.usage_this_month.map((u) => {
+                const usedM = Number(u.used_this_month);
+                const quotaM = u.monthly_quota ? Number(u.monthly_quota) : null;
+                const usedY = u.used_this_year ? Number(u.used_this_year) : 0;
+                const quotaY = u.annual_quota ? Number(u.annual_quota) : null;
+                const pctM = quotaM && quotaM > 0 ? Math.min(100, (usedM / quotaM) * 100) : 0;
+                const pctY = quotaY && quotaY > 0 ? Math.min(100, (usedY / quotaY) * 100) : 0;
+                return (
+                  <li key={u.id} className="space-y-2">
+                    <div className="flex items-baseline justify-between">
+                      <span className="font-medium">{u.name}</span>
+                      <span className="text-[11px] text-slate-600">
+                        Month {usedM}/{quotaM ?? "∞"} · Year {usedY}/{quotaY ?? "∞"}
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      <Bar
+                        label="month"
+                        used={usedM}
+                        quota={quotaM}
+                        pct={pctM}
+                      />
+                      {quotaY !== null && (
+                        <Bar label="year" used={usedY} quota={quotaY} pct={pctY} />
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        )}
+
+        {/* Late marks list */}
+        {data.attendance.late_marks_this_month > 0 && (
+          <Card
+            title="Late marks"
+            subtitle={`${data.attendance.late_marks_this_week} this week · ${data.attendance.late_marks_this_month} this month · cutoff ${data.settings.late_after_time} IST`}
+          >
+            <ul className="space-y-1 text-sm">
+              {data.attendance.late_dates.slice(0, 10).map((d) => (
+                <li key={d} className="flex justify-between border-b border-slate-200 pb-1 last:border-0">
+                  <span>{d}</span>
+                  <span className="text-amber-600 text-xs uppercase tracking-wider">Late</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        {/* Holidays — admins / owners only. */}
+        {isAdmin && (
+        <Card title="Upcoming holidays" subtitle="Company-wide">
+          {holidays.length === 0 ? (
+            <div className="text-sm text-slate-600">No holidays configured.</div>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {holidays.slice(0, 5).map((h) => (
+                <li
+                  key={h.id}
+                  className="flex items-center justify-between border-b border-slate-200 pb-2 last:border-0 last:pb-0"
+                >
+                  <span>{h.name}</span>
+                  <span className="text-slate-600">{h.date}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PendingApprovalsCard({
+  approvals,
+  busyId,
+  onAction,
+}: {
+  approvals: PendingApproval[];
+  busyId: number | null;
+  onAction: (id: number, action: "approve" | "reject") => void;
+}) {
+  return (
+    <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-amber-700">
+            Pending approvals ({approvals.length})
+          </h2>
+          <p className="text-xs text-amber-700/70">
+            Review and act on these directly. Anything older than 24 h triggers a WhatsApp/SMS reminder to admins.
+          </p>
+        </div>
+        <Link href="/attendance" className="text-xs text-amber-700 hover:underline">
+          See all in Attendance →
+        </Link>
+      </div>
+
+      <ul className="space-y-2">
+        {approvals.slice(0, 5).map((a) => {
+          const overdue = a.hours_pending >= 24;
+          return (
+            <li
+              key={a.id}
+              className="flex flex-col gap-2 rounded-lg border border-amber-200/50 bg-slate-50/40 p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-medium text-slate-900">
+                    {a.employee.name || a.employee.employee_code}
+                  </span>
+                  <span className="text-xs text-slate-600">
+                    {a.leave_type?.name} · {a.start_date} → {a.end_date} · {a.days} day(s)
+                  </span>
+                  {overdue && (
+                    <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">
+                      {a.hours_pending}h pending
+                    </span>
+                  )}
+                </div>
+                {a.reason && (
+                  <div className="mt-0.5 truncate text-xs text-slate-600">{a.reason}</div>
+                )}
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <button
+                  disabled={busyId === a.id}
+                  onClick={() => onAction(a.id, "approve")}
+                  className="rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  Approve
+                </button>
+                <button
+                  disabled={busyId === a.id}
+                  onClick={() => onAction(a.id, "reject")}
+                  className="rounded-lg bg-rose-100 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  Reject
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function StatTile({
+  label,
+  value,
+  sub,
+  tone,
+  arrow,
+  onClick,
+  active,
+}: {
+  label: string;
+  value: number | string;
+  sub?: string;
+  tone?: "amber" | "rose" | "emerald";
+  arrow?: boolean;
+  onClick?: () => void;
+  active?: boolean;
+}) {
+  const basePalette =
+    tone === "amber"
+      ? "border-amber-200 bg-amber-50 text-amber-700"
+      : tone === "rose"
+        ? "border-rose-200 bg-rose-50 text-rose-700"
+        : tone === "emerald"
+          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+          : "border-slate-200 bg-white text-slate-800";
+  const palette = active
+    ? "border-indigo-500 bg-indigo-50 text-indigo-800 ring-2 ring-indigo-300"
+    : basePalette;
+  const interactive = onClick
+    ? "cursor-pointer hover:shadow-sm hover:border-indigo-300 transition w-full text-left"
+    : "";
+
+  const inner = (
+    <>
+      {arrow && (
+        <span
+          aria-hidden
+          className="absolute right-3 top-3 text-base opacity-50 transition-transform group-hover:translate-x-0.5"
+        >
+          {active ? "▾" : "→"}
+        </span>
+      )}
+      <div className="text-[11px] uppercase tracking-wider opacity-80">{label}</div>
+      <div className="mt-1 text-xl sm:text-2xl font-semibold break-all">{value}</div>
+      {sub && <div className="mt-0.5 text-[11px] opacity-70">{sub}</div>}
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`relative rounded-xl border p-4 ${palette} ${interactive}`}
+      >
+        {inner}
+      </button>
+    );
+  }
+  return <div className={`relative rounded-xl border p-4 ${palette}`}>{inner}</div>;
+}
+
+function DetailPanel({
+  title,
+  subtitle,
+  onClose,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-indigo-200 bg-white p-4 sm:p-5">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+          {subtitle && <p className="text-xs text-slate-600">{subtitle}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-xs font-medium text-slate-500 hover:text-slate-700"
+        >
+          Close ✕
+        </button>
+      </div>
+      <ul className="space-y-2.5 max-h-80 overflow-y-auto">{children}</ul>
+    </section>
+  );
+}
+
+function approvalsSubtitle(s?: ApprovalsSummary): string {
+  if (!s || s.total === 0) return "company-wide";
+  const parts: string[] = [];
+  if (s.leaves > 0) parts.push(`${s.leaves} leave`);
+  if (s.late_reviews > 0) parts.push(`${s.late_reviews} late`);
+  if (s.reimbursements > 0) parts.push(`${s.reimbursements} reimb.`);
+  return parts.join(" · ");
+}
+
+function Card({
+  title,
+  subtitle,
+  children,
+  className = "",
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${className}`}
+    >
+      <div className="mb-3">
+        <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
+        {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-xs text-slate-600">{label}</div>
+      <div className="font-medium">{value}</div>
+    </div>
+  );
+}
+
+function Bar({
+  label,
+  used,
+  quota,
+  pct,
+}: {
+  label: string;
+  used: number;
+  quota: number | null;
+  pct: number;
+}) {
+  const over = quota !== null && used > quota;
+  const color = over
+    ? "bg-rose-500"
+    : pct > 75
+      ? "bg-amber-400"
+      : "bg-indigo-500";
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-12 shrink-0 text-[10px] uppercase tracking-wider text-slate-500">
+        {label}
+      </span>
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+        <div
+          className={`h-full transition-all ${color}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}

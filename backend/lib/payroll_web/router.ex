@@ -5,24 +5,146 @@ defmodule PayrollWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :authenticated do
+    plug PayrollWeb.Plugs.Authenticate
+    plug PayrollWeb.Plugs.LoadScope
+  end
+
+  pipeline :task_manager_api do
+    plug PayrollWeb.Plugs.RateLimit, max: 60, window_ms: 60_000
+    plug PayrollWeb.Plugs.TaskManagerAuth
+  end
+
   scope "/api/v1", PayrollWeb do
     pipe_through :api
 
     get "/health", HealthController, :show
+
+    post "/auth/register", AuthController, :register
+    post "/auth/register/phone/start", AuthController, :register_phone_start
+    post "/auth/register/phone/verify", AuthController, :register_phone_verify
+    post "/auth/login", AuthController, :login
+    post "/auth/otp/request", AuthController, :otp_request
+    post "/auth/otp/verify", AuthController, :otp_verify
+    post "/auth/forgot-password", AuthController, :forgot_password
+    post "/auth/reset-password", AuthController, :reset_password
+
+    # Public invitation endpoints (no auth)
+    get "/invitations/:token", InvitationController, :show
+    post "/invitations/:token/accept", InvitationController, :accept
+
+    # Public translate endpoint — used by the auto-translate hook on every
+    # page including unauthenticated ones (login / register). Must NOT
+    # require auth or the login page hits 401 and the api helper redirects
+    # back to /login, causing an infinite refresh loop.
+    post "/translate", TranslateController, :translate
   end
 
-  # Enable LiveDashboard in development
+  # ---------------------------------------------------------------------
+  # Task-manager read-only API (X-API-Key + rate limit)
+  # Used by task.amigo.gg to know which Salad House employees are off on
+  # a given date so its daily task generator can skip them.
+  # ---------------------------------------------------------------------
+  scope "/api/v1", PayrollWeb do
+    pipe_through [:api, :task_manager_api]
+
+    get "/absences", PublicApiController, :absences
+    get "/vacations", PublicApiController, :vacations
+  end
+
+  scope "/api/v1", PayrollWeb do
+    pipe_through [:api, :authenticated]
+
+    get "/me", AuthController, :me
+    patch "/me", AuthController, :update_me
+    put "/me", AuthController, :update_me
+    post "/me/avatar", AuthController, :upload_avatar
+    get "/dashboard", DashboardController, :show
+    get "/compliance", ComplianceController, :index
+
+    # Company profile — admins/owners can read & edit; employees can read.
+    get "/company", CompanyController, :show
+    patch "/company", CompanyController, :update
+    put "/company", CompanyController, :update
+
+    get "/documents", DocumentController, :index
+    post "/documents", DocumentController, :create
+    delete "/documents/:id", DocumentController, :delete
+
+    get "/notifications", NotificationController, :index
+    get "/notifications/unread-count", NotificationController, :unread_count
+    post "/notifications/:id/read", NotificationController, :mark_read
+    post "/notifications/read-all", NotificationController, :mark_all_read
+
+    # Lightweight badge counts for the sidebar — polled by the frontend
+    # every 30s. Returns {leaves, late_reviews, reimbursements, total}.
+    get "/approvals/summary", DashboardController, :approvals_summary
+
+    get "/employees", EmployeeController, :index
+    post "/employees", EmployeeController, :create
+    get "/employees/me", EmployeeController, :me
+    get "/employees/:id/profile", EmployeeController, :profile
+    get "/employees/:id", EmployeeController, :show
+    patch "/employees/:id", EmployeeController, :update
+    put "/employees/:id", EmployeeController, :update
+    delete "/employees/:id", EmployeeController, :delete
+    post "/employees/:id/reactivate", EmployeeController, :reactivate
+
+    # Admin invitation management
+    get "/invitations", InvitationController, :index
+    post "/invitations", InvitationController, :create
+    post "/invitations/bulk", InvitationController, :bulk
+    delete "/invitations/:id", InvitationController, :revoke
+
+    get "/attendance/status", AttendanceController, :status
+    post "/attendance/check-in", AttendanceController, :check_in
+    post "/attendance/check-out", AttendanceController, :check_out
+    get "/attendance/logs", AttendanceController, :admin_index
+    get "/admin/attendance/roll-call", AttendanceController, :roll_call
+    post "/admin/attendance/mark", AttendanceController, :mark_daily
+    get "/admin/attendance/pending-reviews", AttendanceController, :pending_reviews
+    post "/admin/attendance/logs/:id/review", AttendanceController, :review
+
+    get "/pay-runs", PayrollController, :list_runs
+    post "/pay-runs", PayrollController, :create_run
+    post "/pay-runs/:id/generate", PayrollController, :generate
+    post "/pay-runs/:id/lock", PayrollController, :lock
+
+    get "/payslips", PayrollController, :list_payslips
+    get "/payslips/me", PayrollController, :my_payslips
+
+    get "/employees/:employee_id/salary", SalaryController, :show
+    put "/employees/:employee_id/salary", SalaryController, :upsert
+    get "/salary/suggest", SalaryController, :suggest
+
+    get "/leave/types", LeaveController, :list_types
+    post "/leave/types", LeaveController, :create_type
+    patch "/leave/types/:id", LeaveController, :update_type
+    delete "/leave/types/:id", LeaveController, :delete_type
+    get "/leave/usage/me", LeaveController, :my_usage
+    get "/leave/usage/:employee_id", LeaveController, :usage_for
+    get "/leave/holidays", LeaveController, :list_holidays
+    get "/leave/requests", LeaveController, :index
+    post "/leave/requests", LeaveController, :create
+    post "/leave/requests/:id/approve", LeaveController, :approve
+    post "/leave/requests/:id/reject", LeaveController, :reject
+    delete "/leave/requests/:id", LeaveController, :delete
+
+    get "/reimbursements", ReimbursementController, :index
+    post "/reimbursements", ReimbursementController, :create
+    patch "/reimbursements/:id", ReimbursementController, :update_status
+
+    get "/tax/declaration", TaxController, :my_declaration
+    post "/tax/declarations/:declaration_id/items", TaxController, :add_item
+    get "/tax/projection", TaxController, :projection
+    get "/tax/projection/all", TaxController, :projection_all
+  end
+
   if Application.compile_env(:payroll, :dev_routes) do
-    # If you want to use the LiveDashboard in production, you should put
-    # it behind authentication and allow only admins to access it.
-    # If your application does not have an admins-only section yet,
-    # you can use Plug.BasicAuth to set up some basic authentication
-    # as long as you are also using SSL (which you should anyway).
     import Phoenix.LiveDashboard.Router
 
     scope "/dev" do
       pipe_through [:fetch_session, :protect_from_forgery]
-
       live_dashboard "/dashboard", metrics: PayrollWeb.Telemetry
     end
   end

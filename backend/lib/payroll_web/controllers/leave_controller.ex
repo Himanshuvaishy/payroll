@@ -1,0 +1,357 @@
+defmodule PayrollWeb.LeaveController do
+  use PayrollWeb, :controller
+
+  alias Payroll.{Attendance, HR, Notifications, Scope}
+
+  def list_types(%{assigns: %{scope: scope}} = conn, _params) do
+    json(conn, %{
+      data:
+        Enum.map(
+          Attendance.list_leave_types(scope),
+          &Map.take(&1, [:id, :name, :code, :annual_quota, :monthly_quota])
+        )
+    })
+  end
+
+  def create_type(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Attendance.upsert_leave_type(scope, params) do
+        {:ok, lt} ->
+          conn
+          |> put_status(:created)
+          |> json(%{data: Map.take(lt, [:id, :name, :code, :annual_quota, :monthly_quota])})
+
+        {:error, cs} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+      end
+    end
+  end
+
+  def update_type(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Attendance.update_leave_type(scope, id, params) do
+        {:ok, lt} ->
+          json(conn, %{data: Map.take(lt, [:id, :name, :code, :annual_quota, :monthly_quota])})
+
+        {:error, :not_found} ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+        {:error, cs} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+      end
+    end
+  end
+
+  def delete_type(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Attendance.delete_leave_type(scope, id) do
+        {:ok, _} -> send_resp(conn, :no_content, "")
+        {:error, :not_found} -> conn |> put_status(:not_found) |> json(%{error: "not_found"})
+        {:error, _} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_delete"})
+      end
+    end
+  end
+
+  def my_usage(%{assigns: %{scope: scope, current_user: user}} = conn, _params) do
+    case HR.get_employee_for_user(scope, user.id) do
+      nil ->
+        json(conn, %{data: []})
+
+      emp ->
+        json(conn, %{data: Attendance.monthly_usage(emp.id)})
+    end
+  end
+
+  @doc """
+  Admin-only: leave usage for any employee in this company.
+  GET /leave/usage/:employee_id
+  """
+  def usage_for(%{assigns: %{scope: scope}} = conn, %{"employee_id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Integer.parse(to_string(id)) do
+        {emp_id, _} ->
+          case HR.get_employee!(scope, emp_id) do
+            %{} = _emp ->
+              json(conn, %{data: Attendance.monthly_usage(emp_id)})
+          end
+
+        :error ->
+          conn |> put_status(:bad_request) |> json(%{error: "invalid_id"})
+      end
+    end
+  end
+
+  def list_holidays(%{assigns: %{scope: scope}} = conn, _params) do
+    json(conn, %{data: Enum.map(Attendance.list_holidays(scope), &Map.take(&1, [:id, :name, :date]))})
+  end
+
+  def index(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
+    # Admin can pass ?employee_id=N to drill into a specific employee.
+    # Otherwise: admin sees ALL by default; pass ?mine=true to scope to themselves.
+    # Non-admins always only see their own.
+    opts =
+      cond do
+        Scope.admin?(scope) and params["employee_id"] ->
+          case Integer.parse(to_string(params["employee_id"])) do
+            {id, _} -> [employee_id: id]
+            :error -> [employee_id: -1]
+          end
+
+        params["mine"] == "true" or not Scope.admin?(scope) ->
+          case HR.get_employee_for_user(scope, user.id) do
+            nil -> [employee_id: -1]
+            emp -> [employee_id: emp.id]
+          end
+
+        true ->
+          []
+      end
+
+    json(conn, %{data: Enum.map(Attendance.list_leave_requests(scope, opts), &render_req/1)})
+  end
+
+  def create(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
+    # Admin / HR can pass employee_id to create leave on behalf of someone.
+    target_emp_id =
+      if Scope.admin?(scope) and params["employee_id"] do
+        params["employee_id"]
+      else
+        case HR.get_employee_for_user(scope, user.id) do
+          nil -> nil
+          emp -> emp.id
+        end
+      end
+
+    cond do
+      is_nil(target_emp_id) ->
+        conn |> put_status(:unprocessable_entity) |> json(%{error: "no_employee_record"})
+
+      true ->
+        days = compute_days(params["start_date"], params["end_date"])
+
+        # Admin can specify status (e.g. pre-approve their own creation), others always pending.
+        status =
+          if Scope.admin?(scope) and params["status"] in ["approved", "pending"] do
+            params["status"]
+          else
+            "pending"
+          end
+
+        approver_id =
+          if status == "approved" do
+            case HR.get_employee_for_user(scope, user.id) do
+              %{id: id} -> id
+              _ -> nil
+            end
+          else
+            nil
+          end
+
+        attrs = %{
+          "employee_id" => target_emp_id,
+          "leave_type_id" => params["leave_type_id"],
+          "start_date" => params["start_date"],
+          "end_date" => params["end_date"],
+          "days" => days,
+          "reason" => params["reason"],
+          "status" => status,
+          "approver_id" => approver_id,
+          # Admin can mark this request as fully unpaid (Loss of Pay).
+          "lop_days" =>
+            cond do
+              Scope.admin?(scope) and params["mark_as_lop"] in [true, "true"] -> days
+              Scope.admin?(scope) and params["lop_days"] -> params["lop_days"]
+              true -> nil
+            end
+        }
+        |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+        |> Map.new()
+
+        case Attendance.create_leave_request(scope, attrs) do
+          {:ok, r} ->
+            # Notify admins ONLY if the request is pending (not pre-approved by an admin)
+            if r.status == "pending" do
+              spawn_notify_leave_applied(scope, r)
+            end
+
+            conn |> put_status(:created) |> json(%{data: render_req(r)})
+
+          {:error, cs} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+        end
+    end
+  end
+
+  defp spawn_notify_leave_applied(scope, request) do
+    request = Payroll.Repo.preload(request, [employee: :user, leave_type: []])
+    employee_name = (request.employee && request.employee.user && request.employee.user.name) || "An employee"
+    leave_type_name = (request.leave_type && request.leave_type.name) || "leave"
+
+    Task.start(fn ->
+      Notifications.leave_applied(Scope.company_id(scope), %{
+        leave_request_id: request.id,
+        employee_id: request.employee_id,
+        employee_name: employee_name,
+        leave_type_name: leave_type_name,
+        start_date: request.start_date,
+        end_date: request.end_date,
+        days: request.days,
+        reason: request.reason
+      })
+    end)
+  end
+
+  def reject(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      approver = HR.get_employee_for_user(scope, user.id)
+      approver_id = approver && approver.id
+
+      case Attendance.update_leave_status(id, "rejected", approver_id) do
+        {:ok, r} ->
+          spawn_notify_leave_status(scope, r, "rejected")
+          json(conn, %{data: render_req(r)})
+
+        {:error, _} ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+      end
+    end
+  end
+
+  def delete(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Payroll.Repo.get(Payroll.Attendance.LeaveRequest, id) do
+        nil -> conn |> put_status(:not_found) |> json(%{error: "not_found"})
+        r ->
+          # Make sure it belongs to this company via employee
+          employee = Payroll.Repo.get(Payroll.HR.Employee, r.employee_id)
+
+          if employee && employee.company_id == Scope.company_id(scope) do
+            Payroll.Repo.delete!(r)
+            send_resp(conn, :no_content, "")
+          else
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+          end
+      end
+    end
+  end
+
+  def approve(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id} = params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      approver = HR.get_employee_for_user(scope, user.id)
+      approver_id = approver && approver.id
+
+      with {:ok, r} <- Attendance.update_leave_status(id, "approved", approver_id),
+           {:ok, r} <- maybe_override_lop(r, params) do
+        spawn_notify_leave_status(scope, r, "approved")
+        json(conn, %{data: render_req(r)})
+      else
+        {:error, _} ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+      end
+    end
+  end
+
+  # When admin explicitly passes "lop_days" or "category" on approve, override
+  # the auto-computed LOP. category: "paid" → lop=0, "lop" → lop=days, "auto" → leave as-is.
+  defp maybe_override_lop(r, params) do
+    cond do
+      params["category"] == "paid" ->
+        r
+        |> Payroll.Attendance.LeaveRequest.changeset(%{"lop_days" => Decimal.new(0)})
+        |> Payroll.Repo.update()
+
+      params["category"] == "lop" ->
+        r
+        |> Payroll.Attendance.LeaveRequest.changeset(%{"lop_days" => r.days})
+        |> Payroll.Repo.update()
+
+      not is_nil(params["lop_days"]) ->
+        r
+        |> Payroll.Attendance.LeaveRequest.changeset(%{"lop_days" => params["lop_days"]})
+        |> Payroll.Repo.update()
+
+      true ->
+        {:ok, r}
+    end
+  end
+
+  defp spawn_notify_leave_status(scope, request, status) do
+    request = Payroll.Repo.preload(request, [employee: :user, leave_type: []])
+    employee_user_id = request.employee && request.employee.user_id
+    leave_type_name = (request.leave_type && request.leave_type.name) || "leave"
+
+    if employee_user_id do
+      Task.start(fn ->
+        Notifications.leave_status_changed(employee_user_id, Scope.company_id(scope), status, %{
+          leave_type_name: leave_type_name,
+          start_date: request.start_date,
+          end_date: request.end_date,
+          days: request.days,
+          lop_days: request.lop_days
+        })
+      end)
+    end
+  end
+
+  defp compute_days(s, e) when is_binary(s) and is_binary(e) do
+    with {:ok, sd} <- Date.from_iso8601(s),
+         {:ok, ed} <- Date.from_iso8601(e) do
+      Decimal.new(Date.diff(ed, sd) + 1)
+    else
+      _ -> Decimal.new(1)
+    end
+  end
+
+  defp compute_days(_, _), do: Decimal.new(1)
+
+  defp render_req(r) do
+    %{
+      id: r.id,
+      start_date: r.start_date,
+      end_date: r.end_date,
+      days: r.days,
+      lop_days: r.lop_days,
+      status: r.status,
+      reason: r.reason,
+      leave_type:
+        if(Ecto.assoc_loaded?(r.leave_type) and r.leave_type,
+          do: %{id: r.leave_type.id, name: r.leave_type.name}
+        ),
+      employee: render_employee(r.employee)
+    }
+  end
+
+  defp render_employee(%{id: _} = e) do
+    %{
+      id: e.id,
+      employee_code: e.employee_code,
+      name:
+        case e.user do
+          %{name: n} -> n
+          _ -> nil
+        end
+    }
+  end
+
+  defp render_employee(_), do: nil
+
+  defp errors(cs) do
+    Ecto.Changeset.traverse_errors(cs, fn {msg, opts} ->
+      Enum.reduce(opts, msg, fn {k, v}, acc -> String.replace(acc, "%{#{k}}", to_string(v)) end)
+    end)
+  end
+end

@@ -12,9 +12,8 @@ defmodule Payroll.Application do
       Payroll.Repo,
       {DNSCluster, query: Application.get_env(:payroll, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Payroll.PubSub},
-      # Start a worker by calling: Payroll.Worker.start_link(arg)
-      # {Payroll.Worker, arg},
-      # Start to serve requests, typically the last entry
+      Payroll.Accounts.OtpStore,
+      Payroll.Reminders,
       PayrollWeb.Endpoint
     ]
 

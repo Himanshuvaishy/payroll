@@ -1,0 +1,486 @@
+defmodule PayrollWeb.EmployeeController do
+  use PayrollWeb, :controller
+
+  alias Payroll.{Accounts, HR, Repo, Scope}
+
+  def index(%{assigns: %{scope: scope}} = conn, _params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      json(conn, %{data: Enum.map(HR.list_employees(scope), &render_employee/1)})
+    end
+  end
+
+  def show(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id}) do
+    cond do
+      Scope.admin?(scope) ->
+        json(conn, %{data: render_employee(HR.get_employee!(scope, id))})
+
+      true ->
+        own = HR.get_employee_for_user(scope, user.id)
+
+        if own && to_string(own.id) == to_string(id) do
+          json(conn, %{data: render_employee(own)})
+        else
+          conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+        end
+    end
+  end
+
+  @doc """
+  Admin-only: rich employee profile bundle for the detail page.
+  Returns: employee profile, attendance logs (last 90 days), leave requests
+  (full history), monthly stats, manual edits trail.
+
+  GET /api/v1/employees/:id/profile?month=YYYY-MM
+  """
+  def profile(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id} = params) do
+    import Ecto.Query
+    alias Payroll.Repo
+    alias Payroll.Attendance.{AttendanceLog, LeaveRequest}
+
+    emp = HR.get_employee!(scope, id)
+
+    # Admins see anyone in the company; employees only see themselves.
+    if not Scope.admin?(scope) and emp.user_id != user.id do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+    else
+
+      # Default to current month, or honour ?month=YYYY-MM
+      {month_start, month_end} =
+        case params["month"] do
+          <<y::binary-size(4), "-", m::binary-size(2)>> ->
+            with {yi, _} <- Integer.parse(y),
+                 {mi, _} <- Integer.parse(m),
+                 {:ok, start} <- Date.new(yi, mi, 1) do
+              last = :calendar.last_day_of_the_month(yi, mi)
+              {start, Date.new!(yi, mi, last)}
+            else
+              _ -> default_month_bounds()
+            end
+
+          _ ->
+            default_month_bounds()
+        end
+
+      logs =
+        from(l in AttendanceLog,
+          where:
+            l.employee_id == ^emp.id and l.work_date >= ^month_start and
+              l.work_date <= ^month_end,
+          order_by: [asc: l.work_date]
+        )
+        |> Repo.all()
+
+      leaves =
+        from(r in LeaveRequest,
+          where: r.employee_id == ^emp.id,
+          order_by: [desc: r.start_date],
+          preload: [:leave_type]
+        )
+        |> Repo.all()
+
+      # Stats this month
+      logs_count = fn status -> Enum.count(logs, &(&1.review_status == status)) end
+
+      leave_days_this_month =
+        Enum.reduce(leaves, Decimal.new(0), fn r, acc ->
+          if r.status in ["approved", "pending"] and Date.compare(r.start_date, month_start) != :lt and
+               Date.compare(r.end_date, month_end) != :gt do
+            Decimal.add(acc, r.days || Decimal.new(0))
+          else
+            acc
+          end
+        end)
+
+      # Lifetime stats — across the employee's entire history
+      total_days_worked =
+        from(a in AttendanceLog,
+          where: a.employee_id == ^emp.id and a.review_status == "approved",
+          select: count(a.id)
+        )
+        |> Repo.one()
+
+      total_half_days =
+        from(a in AttendanceLog,
+          where: a.employee_id == ^emp.id and a.review_status == "half_day",
+          select: count(a.id)
+        )
+        |> Repo.one()
+
+      # Late detection — match the dashboard's logic. A log is "late" when
+      # its check_in_at is strictly after the company's late_after_time for
+      # the employee's shift, regardless of whether a late_reason was given.
+      late_after =
+        case emp.shift do
+          "evening" -> (scope.company && scope.company.evening_late_after_time) || "14:15"
+          _ -> (scope.company && scope.company.morning_late_after_time) || "07:15"
+        end
+
+      all_logs =
+        from(a in AttendanceLog,
+          where: a.employee_id == ^emp.id,
+          order_by: [desc: a.work_date],
+          select: %{
+            id: a.id,
+            work_date: a.work_date,
+            check_in_at: a.check_in_at,
+            late_reason: a.late_reason
+          }
+        )
+        |> Repo.all()
+
+      late_logs =
+        Enum.filter(all_logs, fn l ->
+          Payroll.Dashboard.late?(l.check_in_at, late_after)
+        end)
+
+      total_late_days = length(late_logs)
+
+      late_reasons =
+        late_logs
+        |> Enum.take(50)
+        |> Enum.map(fn l ->
+          %{date: l.work_date, reason: l.late_reason, check_in_at: l.check_in_at}
+        end)
+
+      total_leaves_taken =
+        Enum.reduce(leaves, Decimal.new(0), fn r, acc ->
+          if r.status == "approved",
+            do: Decimal.add(acc, r.days || Decimal.new(0)),
+            else: acc
+        end)
+
+      json(conn, %{
+        data: %{
+          employee: render_employee(emp),
+          month: %{start: month_start, end: month_end},
+          stats: %{
+            present: logs_count.("approved"),
+            half_day: logs_count.("half_day"),
+            absent: logs_count.("absent"),
+            pending_review: logs_count.("pending"),
+            leave_days: leave_days_this_month
+          },
+          lifetime: %{
+            date_of_joining: emp.date_of_joining,
+            total_days_worked: total_days_worked,
+            total_half_days: total_half_days,
+            total_leaves_taken: total_leaves_taken,
+            total_late_days: total_late_days,
+            late_reasons: late_reasons
+          },
+          attendance: Enum.map(logs, &render_log/1),
+          leaves: Enum.map(leaves, &render_leave/1)
+        }
+      })
+    end
+  end
+
+  defp default_month_bounds do
+    today = Date.utc_today()
+    start = Date.new!(today.year, today.month, 1)
+    last = :calendar.last_day_of_the_month(today.year, today.month)
+    {start, Date.new!(today.year, today.month, last)}
+  end
+
+  defp render_log(l) do
+    %{
+      id: l.id,
+      work_date: l.work_date,
+      check_in_at: l.check_in_at,
+      check_out_at: l.check_out_at,
+      review_status: l.review_status,
+      late_reason: l.late_reason,
+      review_note: l.review_note,
+      check_in_selfie_url: l.check_in_selfie_path,
+      latitude: l.check_in_latitude,
+      longitude: l.check_in_longitude
+    }
+  end
+
+  defp render_leave(r) do
+    %{
+      id: r.id,
+      start_date: r.start_date,
+      end_date: r.end_date,
+      days: r.days,
+      lop_days: r.lop_days,
+      status: r.status,
+      reason: r.reason,
+      leave_type: r.leave_type && %{id: r.leave_type.id, name: r.leave_type.name, code: r.leave_type.code}
+    }
+  end
+
+  def me(%{assigns: %{scope: scope, current_user: user}} = conn, _params) do
+    case HR.get_employee_for_user(scope, user.id) do
+      nil ->
+        conn |> put_status(:not_found) |> json(%{error: "no_employee_record"})
+
+      emp ->
+        json(conn, %{data: render_employee(emp)})
+    end
+  end
+
+  def create(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      result =
+        Repo.transaction(fn ->
+          email = params["email"]
+
+          # Check if a user with this email already exists in our system.
+          # If yes: they're an existing person joining this company too — reuse the user.
+          # If no:  create a brand new user account.
+          user_result =
+            case email && Accounts.get_user_by_email(email) do
+              nil ->
+                Accounts.register_user(%{
+                  "email" => email,
+                  "name" => params["name"],
+                  "phone" => params["phone"],
+                  "password" => params["password"] || random_password()
+                })
+
+              existing_user ->
+                {:ok, existing_user}
+            end
+
+          with {:ok, user} <- user_result,
+               :ok <- ensure_not_already_employee(scope, user.id),
+               {:ok, _m} <- find_or_create_membership(scope.company.id, user.id, "employee"),
+               {:ok, emp} <-
+                 HR.create_employee(scope, %{
+                   "user_id" => user.id,
+                   "employee_code" => params["employee_code"],
+                   "date_of_joining" => params["date_of_joining"],
+                   "date_of_birth" => params["date_of_birth"],
+                   "gender" => params["gender"],
+                   "pan" => params["pan"],
+                   "department_id" => params["department_id"],
+                   "designation_id" => params["designation_id"],
+                   "manager_id" => params["manager_id"]
+                 }) do
+            emp
+          else
+            {:error, :already_employed} ->
+              Repo.rollback(:already_employed_at_this_company)
+
+            {:error, cs} ->
+              Repo.rollback(cs)
+          end
+        end)
+
+      case result do
+        {:ok, emp} ->
+          conn
+          |> put_status(:created)
+          |> json(%{data: render_employee(Repo.preload(emp, [:user, :department, :designation]))})
+
+        {:error, :already_employed_at_this_company} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{error: "This person is already an employee at your company."})
+
+        {:error, cs} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{errors: changeset_errors(cs)})
+      end
+    end
+  end
+
+  defp ensure_not_already_employee(scope, user_id) do
+    case Payroll.HR.get_employee_for_user(scope, user_id) do
+      nil -> :ok
+      _existing -> {:error, :already_employed}
+    end
+  end
+
+  defp find_or_create_membership(company_id, user_id, role) do
+    case Accounts.get_membership(company_id, user_id) do
+      nil ->
+        Accounts.add_membership(company_id, user_id, role)
+
+      %{active: false} = m ->
+        Accounts.reactivate_membership(m)
+
+      existing ->
+        {:ok, existing}
+    end
+  end
+
+  def update(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      emp = HR.get_employee!(scope, id)
+
+      # Resolve free-text department/designation names into ids by
+      # finding-or-creating rows in the company scope. This lets the admin
+      # type "Kitchen" / "Chef" without first creating department/designation
+      # records via a separate UI.
+      attrs =
+        params
+        |> Map.take([
+          "employee_code",
+          "date_of_joining",
+          "date_of_birth",
+          "gender",
+          "pan",
+          "department_id",
+          "designation_id",
+          "manager_id",
+          "status"
+        ])
+        |> maybe_resolve_department(params["department_name"], scope)
+        |> maybe_resolve_designation(params["designation_title"], scope)
+
+      # Also allow updating the linked user's name/email/phone if provided
+      user_attrs = Map.take(params, ["name", "email", "phone"])
+
+      Repo.transaction(fn ->
+        if map_size(user_attrs) > 0 and emp.user do
+          # Use the permissive admin changeset so we can update a single
+          # field at a time (e.g. just name) for display-only users that
+          # have no email/phone yet.
+          {:ok, _} =
+            emp.user
+            |> Payroll.Accounts.User.admin_edit_changeset(user_attrs)
+            |> Repo.update()
+        end
+
+        case HR.update_employee(scope, emp, attrs) do
+          {:ok, updated} -> Repo.preload(updated, [:user, :department, :designation, :manager], force: true)
+          {:error, cs} -> Repo.rollback(cs)
+        end
+      end)
+      |> case do
+        {:ok, emp} -> json(conn, %{data: render_employee(emp)})
+        {:error, cs} -> conn |> put_status(:unprocessable_entity) |> json(%{errors: changeset_errors(cs)})
+      end
+    end
+  end
+
+  # Find-or-create a Department by name within the company; merge its id
+  # into `attrs`. Empty / nil name clears the assignment (sets to nil).
+  defp maybe_resolve_department(attrs, nil, _scope), do: attrs
+
+  defp maybe_resolve_department(attrs, raw_name, scope) do
+    name = raw_name |> to_string() |> String.trim()
+    company_id = Scope.company_id(scope)
+
+    cond do
+      name == "" ->
+        Map.put(attrs, "department_id", nil)
+
+      true ->
+        dept =
+          Repo.get_by(Payroll.HR.Department, company_id: company_id, name: name) ||
+            (
+              {:ok, d} =
+                %Payroll.HR.Department{}
+                |> Payroll.HR.Department.changeset(%{
+                  name: name,
+                  company_id: company_id
+                })
+                |> Repo.insert()
+
+              d
+            )
+
+        Map.put(attrs, "department_id", dept.id)
+    end
+  end
+
+  defp maybe_resolve_designation(attrs, nil, _scope), do: attrs
+
+  defp maybe_resolve_designation(attrs, raw_title, scope) do
+    title = raw_title |> to_string() |> String.trim()
+    company_id = Scope.company_id(scope)
+
+    cond do
+      title == "" ->
+        Map.put(attrs, "designation_id", nil)
+
+      true ->
+        des =
+          Repo.get_by(Payroll.HR.Designation, company_id: company_id, title: title) ||
+            (
+              {:ok, d} =
+                %Payroll.HR.Designation{}
+                |> Payroll.HR.Designation.changeset(%{
+                  title: title,
+                  company_id: company_id
+                })
+                |> Repo.insert()
+
+              d
+            )
+
+        Map.put(attrs, "designation_id", des.id)
+    end
+  end
+
+  def delete(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      emp = HR.get_employee!(scope, id)
+
+      case HR.deactivate_employee(scope, emp) do
+        {:ok, _} -> json(conn, %{ok: true, status: "resigned"})
+        {:error, _} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_deactivate"})
+      end
+    end
+  end
+
+  def reactivate(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      emp = HR.get_employee!(scope, id)
+
+      case HR.reactivate_employee(scope, emp) do
+        {:ok, _} -> json(conn, %{ok: true, status: "active"})
+        {:error, _} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_reactivate"})
+      end
+    end
+  end
+
+  defp random_password, do: :crypto.strong_rand_bytes(12) |> Base.url_encode64(padding: false)
+
+  defp render_employee(e) do
+    %{
+      id: e.id,
+      employee_code: e.employee_code,
+      date_of_joining: e.date_of_joining,
+      status: e.status,
+      shift: e.shift,
+      pan: e.pan,
+      user:
+        if(Ecto.assoc_loaded?(e.user) and e.user,
+          do: %{id: e.user.id, name: e.user.name, email: e.user.email, phone: e.user.phone}
+        ),
+      department:
+        if(Ecto.assoc_loaded?(e.department) and e.department,
+          do: %{id: e.department.id, name: e.department.name}
+        ),
+      designation:
+        if(Ecto.assoc_loaded?(e.designation) and e.designation,
+          do: %{id: e.designation.id, title: e.designation.title}
+        ),
+      manager:
+        if(Ecto.assoc_loaded?(e.manager) and e.manager,
+          do: %{id: e.manager.id, employee_code: e.manager.employee_code}
+        )
+    }
+  end
+
+  defp changeset_errors(cs) do
+    Ecto.Changeset.traverse_errors(cs, fn {msg, opts} ->
+      Enum.reduce(opts, msg, fn {k, v}, acc -> String.replace(acc, "%{#{k}}", to_string(v)) end)
+    end)
+  end
+end

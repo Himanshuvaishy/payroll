@@ -1,0 +1,262 @@
+defmodule Payroll.Accounts do
+  @moduledoc """
+  Authentication, companies, users, and memberships.
+  """
+
+  import Ecto.Query
+  alias Payroll.Repo
+  alias Payroll.Accounts.{Company, Membership, User}
+
+  # ----- Companies -----
+
+  def list_companies, do: Repo.all(Company)
+  def get_company!(id), do: Repo.get!(Company, id)
+
+  def get_company_by_slug(slug) when is_binary(slug) do
+    Repo.get_by(Company, slug: slug)
+  end
+
+  def create_company(attrs) do
+    case %Company{} |> Company.changeset(attrs) |> Repo.insert() do
+      {:ok, company} = ok ->
+        seed_default_leave_types(company.id)
+        ok
+
+      err ->
+        err
+    end
+  end
+
+  @doc """
+  Seed Indian-standard default leave types for a new company.
+  Idempotent: does nothing if any leave types already exist.
+  """
+  def seed_default_leave_types(company_id) do
+    alias Payroll.Attendance.LeaveType
+
+    existing =
+      from(t in LeaveType, where: t.company_id == ^company_id, limit: 1)
+      |> Repo.one()
+
+    if is_nil(existing) do
+      # Quotas are intentionally left blank — apply-anytime policy.
+      # Admins can set quotas later per leave type if they want enforcement.
+      defaults = [
+        %{code: "CL", name: "Casual Leave", annual_quota: nil, monthly_quota: nil},
+        %{code: "SL", name: "Sick Leave", annual_quota: nil, monthly_quota: nil},
+        %{code: "EL", name: "Earned Leave", annual_quota: nil, monthly_quota: nil},
+        %{code: "LOP", name: "Loss of Pay", annual_quota: nil, monthly_quota: nil}
+      ]
+
+      Enum.each(defaults, fn d ->
+        %LeaveType{}
+        |> LeaveType.changeset(Map.put(d, :company_id, company_id))
+        |> Repo.insert()
+      end)
+    end
+
+    :ok
+  end
+
+  # ----- Users -----
+
+  def get_user!(id), do: Repo.get!(User, id)
+  def get_user_by_email(email) when is_binary(email), do: Repo.get_by(User, email: email)
+
+  def get_user_by_phone(phone) when is_binary(phone) do
+    normalized = normalize_phone(phone)
+
+    if normalized == "" do
+      nil
+    else
+      from(u in User, where: u.phone == ^normalized, limit: 1)
+      |> Repo.one()
+    end
+  end
+
+  def register_user(attrs) do
+    %User{}
+    |> User.registration_changeset(attrs)
+    |> Repo.insert()
+  end
+
+  def authenticate_user(email, password) do
+    user = get_user_by_email(email)
+
+    cond do
+      user && User.valid_password?(user, password) -> {:ok, user}
+      user -> {:error, :bad_credentials}
+      true -> {:error, :bad_credentials}
+    end
+  end
+
+  @doc """
+  Authenticate by email OR phone.
+  """
+  def authenticate_by_identifier(identifier, password) when is_binary(identifier) do
+    user =
+      if String.contains?(identifier, "@") do
+        get_user_by_email(String.downcase(String.trim(identifier)))
+      else
+        get_user_by_phone(identifier)
+      end
+
+    cond do
+      user && User.valid_password?(user, password) -> {:ok, user}
+      user -> {:error, :bad_credentials}
+      true ->
+        Pbkdf2.no_user_verify()
+        {:error, :bad_credentials}
+    end
+  end
+
+  defp normalize_phone(phone) do
+    phone
+    |> to_string()
+    |> String.replace(~r/[\s\-()]/, "")
+    |> String.trim()
+  end
+
+  # ----- Memberships -----
+
+  def add_membership(company_id, user_id, role \\ "employee") do
+    %Membership{}
+    |> Membership.changeset(%{company_id: company_id, user_id: user_id, role: role})
+    |> Repo.insert()
+  end
+
+  @doc """
+  Lists ACTIVE memberships only (used to scope login + picker).
+  """
+  def list_user_memberships(user_id) do
+    from(m in Membership,
+      where: m.user_id == ^user_id and m.active == true,
+      preload: [:company]
+    )
+    |> Repo.all()
+  end
+
+  def list_user_memberships_including_revoked(user_id) do
+    from(m in Membership, where: m.user_id == ^user_id, preload: [:company])
+    |> Repo.all()
+  end
+
+  def get_membership(company_id, user_id) do
+    Repo.get_by(Membership, company_id: company_id, user_id: user_id)
+  end
+
+  def get_active_membership(company_id, user_id) do
+    Repo.get_by(Membership, company_id: company_id, user_id: user_id, active: true)
+  end
+
+  def revoke_membership(%Membership{} = m) do
+    m
+    |> Membership.changeset(%{
+      active: false,
+      revoked_at: DateTime.utc_now() |> DateTime.truncate(:second)
+    })
+    |> Repo.update()
+  end
+
+  def reactivate_membership(%Membership{} = m) do
+    m
+    |> Membership.changeset(%{active: true, revoked_at: nil})
+    |> Repo.update()
+  end
+
+  # ----- Tokens -----
+
+  @token_salt "payroll-user-auth"
+  @token_max_age_seconds 60 * 60 * 24 * 14
+
+  @reset_salt "payroll-password-reset"
+  @reset_max_age_seconds 60 * 60
+
+  def generate_user_token(%User{id: id}) do
+    Phoenix.Token.sign(PayrollWeb.Endpoint, @token_salt, id)
+  end
+
+  def verify_user_token(token) when is_binary(token) do
+    case Phoenix.Token.verify(PayrollWeb.Endpoint, @token_salt, token,
+           max_age: @token_max_age_seconds
+         ) do
+      {:ok, user_id} -> {:ok, get_user!(user_id)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def verify_user_token(_), do: {:error, :missing}
+
+  # ----- Password reset -----
+
+  @doc """
+  Generates a one-hour password-reset token. The token bakes in a fingerprint
+  of the current hashed password so changing the password invalidates any
+  outstanding reset links automatically.
+  """
+  def generate_password_reset_token(%User{id: id, hashed_password: hp}) do
+    fingerprint =
+      :crypto.hash(:sha256, hp || "")
+      |> Base.url_encode64(padding: false)
+      |> binary_part(0, 12)
+
+    Phoenix.Token.sign(PayrollWeb.Endpoint, @reset_salt, {id, fingerprint})
+  end
+
+  @doc """
+  Verifies a password-reset token. Returns `{:ok, user}` if the token is
+  valid and the user's hashed_password fingerprint still matches.
+  """
+  def verify_password_reset_token(token) when is_binary(token) do
+    case Phoenix.Token.verify(PayrollWeb.Endpoint, @reset_salt, token,
+           max_age: @reset_max_age_seconds
+         ) do
+      {:ok, {user_id, fingerprint}} ->
+        user = get_user!(user_id)
+
+        current_fp =
+          :crypto.hash(:sha256, user.hashed_password || "")
+          |> Base.url_encode64(padding: false)
+          |> binary_part(0, 12)
+
+        if Plug.Crypto.secure_compare(current_fp, fingerprint),
+          do: {:ok, user},
+          else: {:error, :invalidated}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  def verify_password_reset_token(_), do: {:error, :missing}
+
+  @doc """
+  Updates a user's password. Hashes via Pbkdf2 and clears any virtual
+  password field. Returns `{:ok, user}` or `{:error, changeset}`.
+  """
+  def update_password(%User{} = user, password) when is_binary(password) do
+    user
+    |> User.password_reset_changeset(%{"password" => password})
+    |> Repo.update()
+  end
+
+  @doc """
+  Update a user's own profile fields (name, phone, email).
+  Validates via the registration changeset (which enforces email-or-phone +
+  format + uniqueness). Returns `{:ok, user}` or `{:error, changeset}`.
+  """
+  def update_profile(%User{} = user, attrs) do
+    allowed = Map.take(stringify(attrs), ["name", "phone", "email"])
+
+    user
+    |> User.profile_changeset(allowed)
+    |> Repo.update()
+  end
+
+  defp stringify(map) when is_map(map) do
+    Map.new(map, fn
+      {k, v} when is_atom(k) -> {Atom.to_string(k), v}
+      {k, v} -> {k, v}
+    end)
+  end
+end

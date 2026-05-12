@@ -5,16 +5,16 @@ defmodule Payroll.Attendance.LeaveBalance do
   schema "leave_balances" do
     field :year, :integer
     field :balance, :decimal
-    field :employee_id, :id
-    field :leave_type_id, :id
+
+    belongs_to :employee, Payroll.HR.Employee
+    belongs_to :leave_type, Payroll.Attendance.LeaveType
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
-  def changeset(leave_balance, attrs) do
-    leave_balance
-    |> cast(attrs, [:year, :balance])
-    |> validate_required([:year, :balance])
+  def changeset(b, attrs) do
+    b
+    |> cast(attrs, [:employee_id, :leave_type_id, :year, :balance])
+    |> validate_required([:employee_id, :leave_type_id, :year, :balance])
   end
 end

@@ -1,0 +1,421 @@
+defmodule Payroll.Dashboard do
+  @moduledoc """
+  Aggregates the data shown on an employee/admin's dashboard:
+  attendance summary, leave balance, late marks, and (for admins) pending
+  approvals.
+  """
+
+  import Ecto.Query
+  alias Payroll.Repo
+  alias Payroll.Scope
+  alias Payroll.HR.Employee
+  alias Payroll.Attendance
+  alias Payroll.Attendance.{AttendanceLog, Holiday, LeaveRequest}
+  alias Payroll.Payroll, as: PayrollCtx
+  alias Payroll.Payroll.Payslip
+
+  # IST is UTC+5:30; we treat timestamps as IST when comparing to the
+  # configured "work_start_time" / "late_after_time" string.
+  @ist_offset_seconds 19_800
+
+  @doc """
+  Build a snapshot for a single employee — attendance today, leave usage
+  this month, late-marks count, latest payslip.
+  """
+  def for_employee(%Scope{} = scope, %Employee{} = employee) do
+    today = Date.utc_today()
+    {month_start, month_end} = month_bounds(today)
+    {week_start, week_end} = week_bounds(today)
+
+    active_log = Attendance.active_log(employee.id)
+
+    recent_logs = Attendance.list_logs(scope, employee_id: employee.id, limit: 30)
+
+    monthly_logs =
+      Enum.filter(recent_logs, fn l ->
+        Date.compare(l.work_date, month_start) != :lt and
+          Date.compare(l.work_date, month_end) != :gt
+      end)
+
+    weekly_logs =
+      Enum.filter(monthly_logs, fn l ->
+        Date.compare(l.work_date, week_start) != :lt and
+          Date.compare(l.work_date, week_end) != :gt
+      end)
+
+    late_after = late_after_for_employee(scope, employee)
+    work_start = company_work_start(scope)
+
+    late_logs_month =
+      Enum.filter(monthly_logs, fn l -> late?(l.check_in_at, late_after) end)
+
+    late_logs_week =
+      Enum.filter(weekly_logs, fn l -> late?(l.check_in_at, late_after) end)
+
+    leave_usage = Attendance.monthly_usage(employee.id, today)
+
+    pending_my_requests =
+      from(r in LeaveRequest,
+        where: r.employee_id == ^employee.id and r.status == "pending"
+      )
+      |> Repo.all()
+
+    latest_payslip =
+      from(p in Payslip,
+        where: p.employee_id == ^employee.id,
+        order_by: [desc: p.inserted_at],
+        limit: 1
+      )
+      |> Repo.one()
+
+    salary_structure = PayrollCtx.get_active_salary_structure(employee.id)
+
+    since_joining_stats = since_joining(scope, employee, today)
+    late_history = late_marks_since_joining(employee, today, late_after)
+    absent_history = absences_since_joining(employee, today)
+
+    total_absent_days =
+      absent_history
+      |> Enum.map(&Decimal.new(to_string(&1.days || "0")))
+      |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+      |> Decimal.to_string(:normal)
+
+    %{
+      since_joining: since_joining_stats,
+      today: %{
+        date: today,
+        active_check_in: active_log && %{id: active_log.id, check_in_at: active_log.check_in_at},
+        is_late_today:
+          case active_log do
+            %AttendanceLog{check_in_at: t} -> late?(t, late_after)
+            _ -> false
+          end,
+        shift: employee.shift,
+        late_after: late_after
+      },
+      attendance: %{
+        days_logged_this_month: length(monthly_logs),
+        days_logged_this_week: length(weekly_logs),
+        late_marks_this_month: length(late_logs_month),
+        late_marks_this_week: length(late_logs_week),
+        late_dates: Enum.map(late_logs_month, & &1.work_date),
+        late_history: late_history,
+        absent_history: absent_history,
+        total_absent_days: total_absent_days,
+        recent: Enum.take(recent_logs, 7) |> Enum.map(&render_log/1)
+      },
+      leave: %{
+        usage_this_month: leave_usage,
+        my_pending_requests: length(pending_my_requests)
+      },
+      pay: %{
+        latest_payslip:
+          if(latest_payslip,
+            do: %{
+              id: latest_payslip.id,
+              gross: latest_payslip.gross,
+              net: latest_payslip.net,
+              deductions: latest_payslip.deductions,
+              period_start: latest_payslip.snapshot && latest_payslip.snapshot["period_start"],
+              period_end: latest_payslip.snapshot && latest_payslip.snapshot["period_end"]
+            }
+          ),
+        has_salary_structure: not is_nil(salary_structure)
+      },
+      settings: %{
+        work_start_time: work_start,
+        late_after_time: late_after,
+        shift: employee.shift
+      }
+    }
+  end
+
+  defp late_after_for_employee(%Scope{company: company}, %Employee{shift: shift}) do
+    case shift do
+      "evening" -> (company && company.evening_late_after_time) || "14:15"
+      _ -> (company && company.morning_late_after_time) || "07:15"
+    end
+  end
+
+  defp week_bounds(%Date{} = d) do
+    # ISO week — Monday as start
+    iso_dow = Date.day_of_week(d)
+    start = Date.add(d, -(iso_dow - 1))
+    finish = Date.add(start, 6)
+    {start, finish}
+  end
+
+  @doc """
+  Admin-only: pending leave approvals across the company.
+  """
+  def admin_pending_approvals(%Scope{} = scope) do
+    if not Scope.admin?(scope), do: []
+
+    from(r in LeaveRequest,
+      join: e in Employee,
+      on: r.employee_id == e.id,
+      where: e.company_id == ^Scope.company_id(scope) and r.status == "pending",
+      order_by: [asc: r.inserted_at],
+      preload: [employee: :user, leave_type: []]
+    )
+    |> Repo.all()
+    |> Enum.map(fn r ->
+      %{
+        id: r.id,
+        employee: %{
+          id: r.employee.id,
+          employee_code: r.employee.employee_code,
+          name: r.employee.user && r.employee.user.name
+        },
+        leave_type: r.leave_type && %{id: r.leave_type.id, name: r.leave_type.name},
+        start_date: r.start_date,
+        end_date: r.end_date,
+        days: r.days,
+        reason: r.reason,
+        submitted_at: r.inserted_at,
+        hours_pending: hours_since(r.inserted_at)
+      }
+    end)
+  end
+
+  @doc """
+  Admin-only: summary of all pending approvals across the company.
+  Counts three categories:
+    * pending_leaves        — leave_requests with status "pending"
+    * pending_late_reviews  — attendance_logs with review_status "pending"
+                              (late check-ins awaiting admin review)
+    * pending_reimbursements — claims with status "pending"
+
+  Total is the sum. Frontend uses this for the dashboard badge.
+  """
+  def admin_pending_approvals_summary(%Scope{} = scope) do
+    if not Scope.admin?(scope) do
+      %{total: 0, leaves: 0, late_reviews: 0, reimbursements: 0}
+    else
+      company_id = Scope.company_id(scope)
+
+      leaves =
+        from(r in LeaveRequest,
+          join: e in Employee,
+          on: r.employee_id == e.id,
+          where: e.company_id == ^company_id and r.status == "pending",
+          select: count(r.id)
+        )
+        |> Repo.one()
+
+      # Only TRULY pending late check-ins count toward the badge.
+      # Once an admin reviews and approves (or rejects) a late check-in, it
+      # should drop off the queue — even if late_reason is still set.
+      late_reviews =
+        from(a in AttendanceLog,
+          join: e in Employee,
+          on: a.employee_id == e.id,
+          where: e.company_id == ^company_id and a.review_status == "pending",
+          select: count(a.id)
+        )
+        |> Repo.one()
+
+      reimbursements =
+        from(c in Payroll.Reimbursements.Claim,
+          join: e in Employee,
+          on: c.employee_id == e.id,
+          where: e.company_id == ^company_id and c.status == "pending",
+          select: count(c.id)
+        )
+        |> Repo.one()
+
+      %{
+        total: leaves + late_reviews + reimbursements,
+        leaves: leaves,
+        late_reviews: late_reviews,
+        reimbursements: reimbursements
+      }
+    end
+  end
+
+  # ----- Since-joining stats -----
+
+  @doc """
+  Returns expected working days (calendar days minus Sundays minus company
+  holidays) and actual days worked (attendance logs) between the employee's
+  joining date and `today` (inclusive on both ends).
+  """
+  def since_joining(%Scope{} = scope, %Employee{date_of_joining: nil}, _today) do
+    %{joining_date: nil, working_days: 0, days_worked: 0}
+    |> Map.put(:company_id, Scope.company_id(scope))
+  end
+
+  def since_joining(%Scope{} = scope, %Employee{} = employee, %Date{} = today) do
+    joining = employee.date_of_joining
+
+    # If joining is in the future, return zeros (defensive)
+    if Date.compare(joining, today) == :gt do
+      %{joining_date: joining, working_days: 0, days_worked: 0}
+    else
+      company_id = Scope.company_id(scope)
+
+      holidays =
+        from(h in Holiday,
+          where:
+            h.company_id == ^company_id and h.date >= ^joining and h.date <= ^today,
+          select: h.date
+        )
+        |> Repo.all()
+        |> MapSet.new()
+
+      working_days = count_working_days(joining, today, holidays)
+
+      days_worked =
+        from(l in AttendanceLog,
+          where:
+            l.employee_id == ^employee.id and l.work_date >= ^joining and
+              l.work_date <= ^today,
+          select: count(l.id, :distinct)
+        )
+        |> Repo.one()
+
+      %{
+        joining_date: joining,
+        working_days: working_days,
+        days_worked: days_worked || 0
+      }
+    end
+  end
+
+  # Iterate from `from_date` to `to_date` inclusive, counting days that
+  # are neither Sundays nor company holidays.
+  defp count_working_days(%Date{} = from_date, %Date{} = to_date, %MapSet{} = holidays) do
+    Date.range(from_date, to_date)
+    |> Enum.count(fn d ->
+      Date.day_of_week(d) != 7 and not MapSet.member?(holidays, d)
+    end)
+  end
+
+  @doc """
+  All late check-ins since the employee's joining date — each row carries
+  the reason the employee gave (if any) plus the actual check-in time.
+  """
+  def late_marks_since_joining(%Employee{date_of_joining: nil}, _today, _late_after), do: []
+
+  def late_marks_since_joining(%Employee{} = emp, %Date{} = today, late_after) do
+    joining = emp.date_of_joining
+
+    if Date.compare(joining, today) == :gt do
+      []
+    else
+      from(l in AttendanceLog,
+        where:
+          l.employee_id == ^emp.id and l.work_date >= ^joining and
+            l.work_date <= ^today,
+        order_by: [desc: l.work_date],
+        select: %{
+          id: l.id,
+          work_date: l.work_date,
+          check_in_at: l.check_in_at,
+          late_reason: l.late_reason,
+          review_status: l.review_status
+        }
+      )
+      |> Repo.all()
+      |> Enum.filter(fn l -> late?(l.check_in_at, late_after) end)
+    end
+  end
+
+  @doc """
+  All absences (leave_requests in any non-rejected state) since the
+  employee's joining date — with reason and leave-type name.
+  """
+  def absences_since_joining(%Employee{date_of_joining: nil}, _today), do: []
+
+  def absences_since_joining(%Employee{} = emp, %Date{} = today) do
+    joining = emp.date_of_joining
+
+    if Date.compare(joining, today) == :gt do
+      []
+    else
+      from(r in LeaveRequest,
+        left_join: lt in assoc(r, :leave_type),
+        where:
+          r.employee_id == ^emp.id and r.status != "rejected" and
+            r.status != "cancelled" and r.start_date >= ^joining and
+            r.start_date <= ^today,
+        order_by: [desc: r.start_date],
+        select: %{
+          id: r.id,
+          start_date: r.start_date,
+          end_date: r.end_date,
+          days: r.days,
+          reason: r.reason,
+          status: r.status,
+          leave_type: lt.name
+        }
+      )
+      |> Repo.all()
+    end
+  end
+
+  # ----- Late-mark logic -----
+
+  @doc """
+  Returns true if the given UTC check-in time is "late" — strictly after the
+  company's late_after_time, interpreted in IST.
+  """
+  def late?(%DateTime{} = utc_dt, late_after_str) do
+    case parse_hhmm(late_after_str) do
+      {:ok, hh, mm} ->
+        ist_dt = DateTime.add(utc_dt, @ist_offset_seconds, :second)
+        actual_minutes = ist_dt.hour * 60 + ist_dt.minute
+        cutoff_minutes = hh * 60 + mm
+        actual_minutes > cutoff_minutes
+
+      :error ->
+        false
+    end
+  end
+
+  def late?(_, _), do: false
+
+  defp parse_hhmm(s) when is_binary(s) do
+    with [h, m] <- String.split(s, ":", parts: 2),
+         {hh, ""} <- Integer.parse(h),
+         {mm, ""} <- Integer.parse(m),
+         true <- hh in 0..23 and mm in 0..59 do
+      {:ok, hh, mm}
+    else
+      _ -> :error
+    end
+  end
+
+  defp parse_hhmm(_), do: :error
+
+  defp hours_since(%DateTime{} = ts) do
+    DateTime.diff(DateTime.utc_now(), ts, :second) |> div(3600)
+  end
+
+  defp month_bounds(%Date{} = d) do
+    s = %{d | day: 1}
+    last = :calendar.last_day_of_the_month(d.year, d.month)
+    e = %{d | day: last}
+    {s, e}
+  end
+
+  defp company_work_start(%Scope{company: %{work_start_time: t}}) when is_binary(t), do: t
+  defp company_work_start(_), do: "09:30"
+
+  defp company_late_after(%Scope{company: %{late_after_time: t}}) when is_binary(t), do: t
+  defp company_late_after(_), do: "10:00"
+
+  defp render_log(l) do
+    %{
+      id: l.id,
+      work_date: l.work_date,
+      check_in_at: l.check_in_at,
+      check_out_at: l.check_out_at,
+      hours:
+        if(l.check_out_at,
+          do: Float.round(DateTime.diff(l.check_out_at, l.check_in_at) / 3600.0, 2),
+          else: nil
+        )
+    }
+  end
+end

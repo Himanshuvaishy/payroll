@@ -1,0 +1,871 @@
+defmodule Payroll.Attendance do
+  @moduledoc """
+  Leave types, balances, leave requests, and holidays.
+  """
+
+  import Ecto.Query
+  alias Payroll.Repo
+  alias Payroll.Scope
+  alias Payroll.HR.Employee
+  alias Payroll.Attendance.{LeaveType, LeaveRequest, Holiday, AttendanceLog}
+
+  # ----- Leave types -----
+
+  def list_leave_types(%Scope{} = scope) do
+    from(l in LeaveType, where: l.company_id == ^Scope.company_id(scope), order_by: l.name)
+    |> Repo.all()
+  end
+
+  def upsert_leave_type(%Scope{} = scope, attrs) do
+    attrs = Map.put(stringify(attrs), "company_id", Scope.company_id(scope))
+
+    %LeaveType{}
+    |> LeaveType.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  def update_leave_type(%Scope{} = scope, id, attrs) do
+    case Repo.get_by(LeaveType, id: id, company_id: Scope.company_id(scope)) do
+      nil -> {:error, :not_found}
+      lt -> lt |> LeaveType.changeset(stringify(attrs)) |> Repo.update()
+    end
+  end
+
+  def delete_leave_type(%Scope{} = scope, id) do
+    case Repo.get_by(LeaveType, id: id, company_id: Scope.company_id(scope)) do
+      nil -> {:error, :not_found}
+      lt -> Repo.delete(lt)
+    end
+  end
+
+  # ----- Holidays -----
+
+  def list_holidays(%Scope{} = scope) do
+    from(h in Holiday, where: h.company_id == ^Scope.company_id(scope), order_by: h.date)
+    |> Repo.all()
+  end
+
+  def add_holiday(%Scope{} = scope, attrs) do
+    attrs = Map.put(stringify(attrs), "company_id", Scope.company_id(scope))
+
+    %Holiday{}
+    |> Holiday.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  # ----- Leave requests -----
+
+  def list_leave_requests(%Scope{} = scope, opts \\ []) do
+    employee_id = opts[:employee_id]
+
+    query =
+      from(r in LeaveRequest,
+        join: e in Employee,
+        on: r.employee_id == e.id,
+        where: e.company_id == ^Scope.company_id(scope),
+        order_by: [desc: r.start_date],
+        preload: [employee: :user, leave_type: []]
+      )
+
+    query = if employee_id, do: from(r in query, where: r.employee_id == ^employee_id), else: query
+    Repo.all(query)
+  end
+
+  def create_leave_request(%Scope{} = _scope, attrs) do
+    attrs = stringify(attrs)
+
+    case check_monthly_quota(attrs) do
+      :ok ->
+        case %LeaveRequest{} |> LeaveRequest.changeset(attrs) |> Repo.insert() do
+          {:ok, r} -> {:ok, Repo.preload(r, [employee: :user, leave_type: []])}
+          err -> err
+        end
+
+      {:error, %{used: u, quota: q, scope: scope}} ->
+        period = if scope == :annual, do: "this financial year", else: "this month"
+
+        cs =
+          %LeaveRequest{}
+          |> LeaveRequest.changeset(attrs)
+          |> Ecto.Changeset.add_error(
+            :days,
+            "would exceed your #{scope} quota — already #{u} day(s) used #{period}, limit is #{q}"
+          )
+
+        {:error, %{cs | action: :insert}}
+    end
+  end
+
+  @doc """
+  Check whether creating a leave request with the given attrs would exceed the
+  employee's monthly quota for that leave type. Returns `:ok` if within limit
+  or quota not set, `{:error, %{used, quota}}` otherwise.
+
+  Counts pending+approved leave requests of the same type whose start_date
+  falls in the same calendar month as the new request's start_date.
+  """
+  def check_monthly_quota(%{"employee_id" => emp_id, "leave_type_id" => lt_id, "start_date" => start_date} = attrs) do
+    requested_days =
+      case attrs["days"] do
+        %Decimal{} = d -> d
+        n when is_integer(n) -> Decimal.new(n)
+        s when is_binary(s) ->
+          case Decimal.parse(s) do
+            {d, _} -> d
+            :error -> Decimal.new(1)
+          end
+        _ -> Decimal.new(1)
+      end
+
+    case Repo.get(LeaveType, lt_id) do
+      nil ->
+        :ok
+
+      lt ->
+        case to_date(start_date) do
+          {:ok, sd} ->
+            check_monthly(lt, emp_id, requested_days, sd)
+            |> case do
+              :ok -> check_annual(lt, emp_id, requested_days, sd)
+              err -> err
+            end
+
+          _ ->
+            :ok
+        end
+    end
+  end
+
+  def check_monthly_quota(_), do: :ok
+
+  defp check_monthly(%LeaveType{monthly_quota: nil}, _, _, _), do: :ok
+
+  defp check_monthly(%LeaveType{id: lt_id, monthly_quota: %Decimal{} = quota}, emp_id, requested, sd) do
+    {month_start, month_end} = month_bounds(sd)
+
+    used =
+      from(r in LeaveRequest,
+        where:
+          r.employee_id == ^emp_id and
+            r.leave_type_id == ^lt_id and
+            r.status in ["pending", "approved"] and
+            r.start_date >= ^month_start and
+            r.start_date <= ^month_end,
+        select: coalesce(sum(r.days), 0)
+      )
+      |> Repo.one()
+      |> ensure_decimal()
+
+    if Decimal.compare(Decimal.add(used, requested), quota) == :gt do
+      {:error, %{used: used, quota: quota, scope: :monthly}}
+    else
+      :ok
+    end
+  end
+
+  defp check_annual(%LeaveType{annual_quota: nil}, _, _, _), do: :ok
+
+  defp check_annual(%LeaveType{annual_quota: %Decimal{} = quota} = lt, emp_id, requested, sd) do
+    {y_start, y_end} = financial_year_bounds(sd)
+
+    used =
+      from(r in LeaveRequest,
+        where:
+          r.employee_id == ^emp_id and
+            r.leave_type_id == ^lt.id and
+            r.status in ["pending", "approved"] and
+            r.start_date >= ^y_start and
+            r.start_date <= ^y_end,
+        select: coalesce(sum(r.days), 0)
+      )
+      |> Repo.one()
+      |> ensure_decimal()
+
+    if Decimal.compare(Decimal.add(used, requested), quota) == :gt do
+      {:error, %{used: used, quota: quota, scope: :annual}}
+    else
+      :ok
+    end
+  end
+
+  defp financial_year_bounds(%Date{} = d) do
+    # Indian financial year: Apr 1 → Mar 31
+    if d.month >= 4 do
+      {%{d | month: 4, day: 1}, Date.new!(d.year + 1, 3, 31)}
+    else
+      {Date.new!(d.year - 1, 4, 1), %{d | month: 3, day: 31}}
+    end
+  end
+
+  defp ensure_decimal(%Decimal{} = d), do: d
+  defp ensure_decimal(n) when is_integer(n), do: Decimal.new(n)
+  defp ensure_decimal(_), do: Decimal.new(0)
+
+  defp to_date(%Date{} = d), do: {:ok, d}
+  defp to_date(s) when is_binary(s), do: Date.from_iso8601(s)
+  defp to_date(_), do: :error
+
+  defp month_bounds(%Date{} = d) do
+    start = %{d | day: 1}
+    last_day = :calendar.last_day_of_the_month(d.year, d.month)
+    finish = %{d | day: last_day}
+    {start, finish}
+  end
+
+  @doc """
+  Returns a usage summary per leave type for an employee in the calendar
+  month containing `ref_date` (defaults to today).
+  """
+  def monthly_usage(employee_id, ref_date \\ Date.utc_today()) do
+    {month_start, month_end} = month_bounds(ref_date)
+    {year_start, year_end} = financial_year_bounds(ref_date)
+
+    types_query =
+      from(t in LeaveType,
+        join: e in Employee,
+        on: e.id == ^employee_id,
+        where: t.company_id == e.company_id,
+        order_by: t.name
+      )
+
+    types = Repo.all(types_query)
+
+    used_month =
+      from(r in LeaveRequest,
+        where:
+          r.employee_id == ^employee_id and
+            r.status in ["pending", "approved"] and
+            r.start_date >= ^month_start and
+            r.start_date <= ^month_end,
+        group_by: r.leave_type_id,
+        select: {r.leave_type_id, coalesce(sum(r.days), 0)}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    used_year =
+      from(r in LeaveRequest,
+        where:
+          r.employee_id == ^employee_id and
+            r.status in ["pending", "approved"] and
+            r.start_date >= ^year_start and
+            r.start_date <= ^year_end,
+        group_by: r.leave_type_id,
+        select: {r.leave_type_id, coalesce(sum(r.days), 0)}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    Enum.map(types, fn t ->
+      %{
+        id: t.id,
+        name: t.name,
+        code: t.code,
+        annual_quota: t.annual_quota,
+        monthly_quota: t.monthly_quota,
+        used_this_month: Map.get(used_month, t.id, Decimal.new(0)),
+        used_this_year: Map.get(used_year, t.id, Decimal.new(0))
+      }
+    end)
+  end
+
+  def update_leave_status(request_id, status, approver_id) when status in ~w(approved rejected) do
+    case Repo.get(LeaveRequest, request_id) do
+      nil ->
+        {:error, :not_found}
+
+      r ->
+        attrs = %{"status" => status, "approver_id" => approver_id}
+
+        # When approving, auto-compute LOP days from monthly quota *unless*
+        # the request already has explicit lop_days set (>0).
+        attrs =
+          if status == "approved" and (r.lop_days == nil or Decimal.compare(r.lop_days || Decimal.new(0), Decimal.new(0)) == :eq) do
+            Map.put(attrs, "lop_days", suggested_lop_for(r))
+          else
+            attrs
+          end
+
+        r
+        |> LeaveRequest.changeset(attrs)
+        |> Repo.update()
+    end
+  end
+
+  @doc """
+  Compute the suggested LOP (Loss-of-Pay) days for a request based on the
+  employee's monthly quota for that leave type. Returns a Decimal.
+
+  Logic: count already-approved leave days for the same employee/leave-type in
+  the same calendar month (excluding this request). Anything beyond the quota
+  is LOP. If quota is unset, returns 0 (treats all as paid).
+  """
+  def suggested_lop_for(%LeaveRequest{} = r) do
+    days = ensure_decimal(r.days || Decimal.new(0))
+
+    case Repo.get(LeaveType, r.leave_type_id) do
+      %LeaveType{monthly_quota: %Decimal{} = quota} when not is_nil(quota) ->
+        {month_start, month_end} = month_bounds(r.start_date)
+
+        already_used =
+          from(x in LeaveRequest,
+            where:
+              x.id != ^r.id and
+                x.employee_id == ^r.employee_id and
+                x.leave_type_id == ^r.leave_type_id and
+                x.status == "approved" and
+                x.start_date >= ^month_start and
+                x.start_date <= ^month_end,
+            select: coalesce(sum(x.days), 0)
+          )
+          |> Repo.one()
+          |> ensure_decimal()
+
+        remaining = Decimal.sub(quota, already_used)
+        remaining = if Decimal.compare(remaining, Decimal.new(0)) == :lt, do: Decimal.new(0), else: remaining
+
+        if Decimal.compare(days, remaining) == :gt do
+          Decimal.sub(days, remaining)
+        else
+          Decimal.new(0)
+        end
+
+      _ ->
+        Decimal.new(0)
+    end
+  end
+
+  @doc """
+  Upsert daily attendance status for an employee. Used by the admin's
+  "Mark daily attendance" flow (kitchen-team friendly):
+    * status = "present"  → no leave_request (delete any same-day record)
+    * status = "absent"   → 1-day approved leave_request (Casual Leave)
+    * status = "half_day" → 0.5-day approved leave_request (Casual Leave)
+
+  Bypasses monthly-quota check (admin override). LOP is auto-suggested based
+  on remaining quota; admin can override later if needed.
+  """
+  def mark_daily(%Scope{} = scope, employee_id, %Date{} = date, status, reason, marked_by_employee_id)
+      when status in ~w(present absent half_day) do
+    employee = Repo.get(Payroll.HR.Employee, employee_id)
+
+    cond do
+      is_nil(employee) ->
+        {:error, :not_found}
+
+      employee.company_id != Scope.company_id(scope) ->
+        {:error, :forbidden}
+
+      true ->
+        # Find an existing leave_request for this date (any leave type)
+        existing =
+          from(r in LeaveRequest,
+            where:
+              r.employee_id == ^employee_id and r.start_date == ^date and r.end_date == ^date,
+            limit: 1
+          )
+          |> Repo.one()
+
+        cl_type = Repo.get_by(LeaveType, company_id: Scope.company_id(scope), code: "CL")
+
+        case status do
+          "present" ->
+            # Clear any conflicting leave (admin says present overrides leave)
+            if existing, do: Repo.delete(existing)
+
+            # Sync attendance_log so the roll-call (which prefers logs over
+            # leaves) reflects the admin's choice. Without this, an existing
+            # "absent" log would keep winning and the UI would revert on save.
+            sync_attendance_log!(employee_id, date, "approved")
+            {:ok, :present}
+
+          _ when is_nil(cl_type) ->
+            {:error, "Casual Leave type not configured"}
+
+          _ ->
+            days = if status == "half_day", do: Decimal.new("0.5"), else: Decimal.new(1)
+            log_status = if status == "half_day", do: "half_day", else: "absent"
+
+            # Sync the attendance_log first — this is what the roll-call reads.
+            sync_attendance_log!(employee_id, date, log_status)
+
+            base_attrs = %{
+              "employee_id" => employee_id,
+              "leave_type_id" => cl_type.id,
+              "start_date" => date,
+              "end_date" => date,
+              "days" => days,
+              "status" => "approved",
+              "reason" => reason || "Marked by manager",
+              "approver_id" => marked_by_employee_id
+            }
+
+            cs = LeaveRequest.changeset(existing || %LeaveRequest{}, base_attrs)
+
+            result =
+              if existing,
+                do: Repo.update(cs),
+                else: Repo.insert(cs)
+
+            with {:ok, r} <- result do
+              # Auto-set LOP days based on the rest of the month
+              lop = suggested_lop_for(r)
+
+              if Decimal.compare(lop, Decimal.new(0)) == :gt do
+                r
+                |> LeaveRequest.changeset(%{"lop_days" => lop})
+                |> Repo.update()
+              else
+                {:ok, r}
+              end
+            end
+        end
+    end
+  end
+
+  # Ensure the attendance_log row for (employee_id, date) carries the given
+  # review_status. The roll-call prefers attendance_log over leave_request,
+  # so without keeping these in sync, admin-side marks would silently revert
+  # on the next reload. Handles three cases:
+  #   * no log exists → insert a synthetic one
+  #   * one log exists → update its review_status
+  #   * multiple logs exist (data drift) → keep the first, delete extras
+  defp sync_attendance_log!(employee_id, %Date{} = date, status) do
+    logs =
+      from(a in AttendanceLog,
+        where: a.employee_id == ^employee_id and a.work_date == ^date,
+        order_by: [asc: a.id]
+      )
+      |> Repo.all()
+
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    case logs do
+      [] ->
+        check_in =
+          NaiveDateTime.new!(date, ~T[04:00:00])
+          |> DateTime.from_naive!("Etc/UTC")
+
+        %AttendanceLog{
+          employee_id: employee_id,
+          work_date: date,
+          check_in_at: check_in,
+          review_status: status,
+          inserted_at: now,
+          updated_at: now
+        }
+        |> Repo.insert!()
+
+      [keep | extras] ->
+        Enum.each(extras, &Repo.delete!/1)
+
+        if keep.review_status != status do
+          keep
+          |> Ecto.Changeset.change(review_status: status, updated_at: now)
+          |> Repo.update!()
+        end
+    end
+
+    :ok
+  end
+
+  @doc """
+  Returns one row per employee with their attendance status for the given date.
+
+  Real status — no defaults. Resolution priority:
+    1. attendance_log exists → use review_status (approved/half_day/absent/pending)
+    2. leave_request covers the date → "leave" (full or half)
+    3. nothing → "no_record" (NOT "present")
+
+  Employees who joined AFTER `date` are excluded from the list.
+  """
+  def daily_roll_call(%Scope{} = scope, %Date{} = date) do
+    company_id = Scope.company_id(scope)
+
+    employees =
+      from(e in Payroll.HR.Employee,
+        where:
+          e.company_id == ^company_id and e.status == "active" and
+            (is_nil(e.date_of_joining) or e.date_of_joining <= ^date),
+        preload: [:user],
+        order_by: [asc: e.shift, asc: e.employee_code]
+      )
+      |> Repo.all()
+
+    leaves =
+      from(r in LeaveRequest,
+        join: e in Payroll.HR.Employee,
+        on: r.employee_id == e.id,
+        where:
+          e.company_id == ^company_id and r.start_date <= ^date and r.end_date >= ^date and
+            r.status in ["pending", "approved"],
+        preload: [:leave_type]
+      )
+      |> Repo.all()
+      |> Map.new(fn r -> {r.employee_id, r} end)
+
+    logs =
+      from(l in AttendanceLog,
+        join: e in Payroll.HR.Employee,
+        on: l.employee_id == e.id,
+        where: e.company_id == ^company_id and l.work_date == ^date,
+        order_by: [desc: l.check_in_at]
+      )
+      |> Repo.all()
+      |> Map.new(fn l -> {l.employee_id, l} end)
+
+    Enum.map(employees, fn e ->
+      l = Map.get(logs, e.id)
+      r = Map.get(leaves, e.id)
+
+      {status, source} =
+        cond do
+          # 1. Attendance log is authoritative
+          l && l.review_status == "approved" -> {"present", "log"}
+          l && l.review_status == "half_day" -> {"half_day", "log"}
+          l && l.review_status == "absent" -> {"absent", "log"}
+          l && l.review_status == "pending" -> {"pending_review", "log"}
+          # 2. Leave request
+          r && Decimal.compare(r.days || Decimal.new(0), Decimal.new("0.5")) == :eq ->
+            {"half_day", "leave"}
+
+          r ->
+            {"absent", "leave"}
+
+          # 3. No record
+          true ->
+            {"no_record", "none"}
+        end
+
+      %{
+        employee_id: e.id,
+        name: e.user && e.user.name,
+        employee_code: e.employee_code,
+        shift: e.shift,
+        status: status,
+        source: source,
+        reason: (r && r.reason) || (l && l.late_reason),
+        leave_request_id: r && r.id,
+        attendance_log_id: l && l.id,
+        check_in_at: l && l.check_in_at,
+        check_out_at: l && l.check_out_at,
+        days: r && r.days,
+        lop_days: r && r.lop_days,
+        check_in_selfie_url: l && l.check_in_selfie_path
+      }
+    end)
+  end
+
+  @doc """
+  Total LOP days for an employee in the given period.
+  Used by pay-run generation to deduct money for over-quota leave.
+  """
+  def lop_days_in_period(employee_id, %Date{} = period_start, %Date{} = period_end) do
+    from(r in LeaveRequest,
+      where:
+        r.employee_id == ^employee_id and
+          r.status == "approved" and
+          r.start_date >= ^period_start and
+          r.start_date <= ^period_end,
+      select: coalesce(sum(r.lop_days), 0)
+    )
+    |> Repo.one()
+    |> ensure_decimal()
+  end
+
+  @doc """
+  Total approved-leave days (regardless of LOP) for an employee in a period.
+  """
+  def leave_days_in_period(employee_id, %Date{} = period_start, %Date{} = period_end) do
+    from(r in LeaveRequest,
+      where:
+        r.employee_id == ^employee_id and
+          r.status == "approved" and
+          r.start_date >= ^period_start and
+          r.start_date <= ^period_end,
+      select: coalesce(sum(r.days), 0)
+    )
+    |> Repo.one()
+    |> ensure_decimal()
+  end
+
+  # ----- Attendance logs (check-in/out) -----
+
+  @doc """
+  Find the active (not yet checked out) log for the employee today.
+  """
+  def active_log(employee_id) do
+    today = Date.utc_today()
+
+    from(l in AttendanceLog,
+      where: l.employee_id == ^employee_id and l.work_date == ^today and is_nil(l.check_out_at),
+      order_by: [desc: l.check_in_at],
+      limit: 1
+    )
+    |> Repo.one()
+  end
+
+  def list_logs(%Scope{} = scope, opts \\ []) do
+    employee_id = opts[:employee_id]
+    limit = opts[:limit] || 30
+
+    query =
+      from(l in AttendanceLog,
+        join: e in Payroll.HR.Employee,
+        on: l.employee_id == e.id,
+        where: e.company_id == ^Scope.company_id(scope),
+        order_by: [desc: l.check_in_at],
+        limit: ^limit,
+        preload: [:employee]
+      )
+
+    query = if employee_id, do: from(l in query, where: l.employee_id == ^employee_id), else: query
+    Repo.all(query)
+  end
+
+  def check_in(employee_id, attrs \\ %{}) do
+    case active_log(employee_id) do
+      %AttendanceLog{} = existing ->
+        {:error, {:already_checked_in, existing}}
+
+      nil ->
+        attrs_str = stringify(attrs)
+        late_reason = attrs_str["late_reason"] |> to_string() |> String.trim()
+
+        case check_attendance_window(employee_id) do
+          :ok ->
+            do_insert_check_in(employee_id, attrs_str, "approved", nil)
+
+          {:error, {:too_early, _}} = err ->
+            # Hard block — shift hasn't started yet, no late-reason override.
+            err
+
+          {:error, {:window_closed, _, _}} = err ->
+            cond do
+              late_reason == "" ->
+                # Tell client to ask employee for a reason and resubmit.
+                {:error, :needs_reason}
+
+              true ->
+                # Late check-in WITH reason — accept as pending admin review.
+                do_insert_check_in(employee_id, attrs_str, "pending", late_reason)
+            end
+
+          {:error, _} = err ->
+            err
+        end
+    end
+  end
+
+  defp do_insert_check_in(employee_id, attrs_str, status, reason) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    full_attrs =
+      attrs_str
+      |> Map.merge(%{
+        "employee_id" => employee_id,
+        "check_in_at" => now,
+        "work_date" => Date.utc_today(),
+        "review_status" => status,
+        "late_reason" => reason
+      })
+
+    %AttendanceLog{}
+    |> AttendanceLog.check_in_changeset(full_attrs)
+    |> Repo.insert()
+  end
+
+  @doc """
+  Verify that current IST time is within the employee's shift attendance
+  window: [shift_start_time, shift_late_after_time]. Outside this window
+  returns {:error, :too_early} or {:error, :window_closed}.
+  """
+  def check_attendance_window(employee_id) do
+    employee = Repo.get(Payroll.HR.Employee, employee_id) |> Repo.preload(:company)
+
+    case employee do
+      nil ->
+        {:error, :not_found}
+
+      %Payroll.HR.Employee{company: nil} ->
+        :ok
+
+      %Payroll.HR.Employee{shift: shift, company: company} ->
+        {start_str, late_str} = window_for_shift(company, shift)
+
+        with {:ok, start_min} <- parse_hhmm(start_str),
+             {:ok, late_min} <- parse_hhmm(late_str) do
+          now_min = ist_now_minutes()
+
+          cond do
+            now_min < start_min -> {:error, {:too_early, start_str}}
+            now_min > late_min -> {:error, {:window_closed, start_str, late_str}}
+            true -> :ok
+          end
+        else
+          _ -> :ok
+        end
+    end
+  end
+
+  defp window_for_shift(company, "evening") do
+    {company.evening_start_time || "14:00", company.evening_late_after_time || "15:00"}
+  end
+
+  defp window_for_shift(company, _) do
+    {company.morning_start_time || "07:00", company.morning_late_after_time || "08:00"}
+  end
+
+  defp parse_hhmm(s) when is_binary(s) do
+    case String.split(s, ":") do
+      [h, m | _] ->
+        with {hh, _} <- Integer.parse(h),
+             {mm, _} <- Integer.parse(m) do
+          {:ok, hh * 60 + mm}
+        else
+          _ -> :error
+        end
+
+      _ ->
+        :error
+    end
+  end
+
+  defp parse_hhmm(_), do: :error
+
+  defp ist_now_minutes do
+    # IST = UTC + 5:30
+    utc = DateTime.utc_now()
+    total_min = utc.hour * 60 + utc.minute + 5 * 60 + 30
+    rem(total_min, 24 * 60)
+  end
+
+  def check_out(employee_id, attrs \\ %{}) do
+    case active_log(employee_id) do
+      nil ->
+        {:error, :not_checked_in}
+
+      %AttendanceLog{} = log ->
+        now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+        full_attrs =
+          attrs
+          |> stringify()
+          |> Map.put("check_out_at", now)
+
+        log
+        |> AttendanceLog.check_out_changeset(full_attrs)
+        |> Repo.update()
+    end
+  end
+
+  # ----- Late check-in admin review -----
+
+  @doc """
+  List all attendance logs in `review_status = "pending"` for the company.
+  Used by admins to triage late check-ins.
+  """
+  def list_pending_reviews(%Scope{} = scope) do
+    company_id = Scope.company_id(scope)
+
+    from(l in AttendanceLog,
+      join: e in Payroll.HR.Employee,
+      on: l.employee_id == e.id,
+      where: e.company_id == ^company_id and l.review_status == "pending",
+      order_by: [asc: l.check_in_at],
+      preload: [employee: :user]
+    )
+    |> Repo.all()
+  end
+
+  @doc """
+  Apply an admin's decision to a pending late check-in.
+
+    decision = "approved" → log stays as a normal full-day check-in (just late)
+    decision = "half_day" → 0.5-day Casual Leave is created/updated for that day
+    decision = "absent"   → 1-day Casual Leave is created and the check-in is voided
+
+  Returns `{:ok, log}` on success.
+  """
+  def review_late_check_in(%Scope{} = scope, log_id, decision, reviewer_user_id, note \\ nil)
+      when decision in ~w(approved half_day absent) do
+    company_id = Scope.company_id(scope)
+
+    log =
+      from(l in AttendanceLog,
+        join: e in Payroll.HR.Employee,
+        on: l.employee_id == e.id,
+        where: l.id == ^log_id and e.company_id == ^company_id,
+        preload: [employee: :user]
+      )
+      |> Repo.one()
+
+    cond do
+      is_nil(log) ->
+        {:error, :not_found}
+
+      log.review_status != "pending" ->
+        {:error, :not_pending}
+
+      true ->
+        marker_emp =
+          Payroll.HR.get_employee_for_user(scope, reviewer_user_id)
+
+        marker_id = marker_emp && marker_emp.id
+
+        Repo.transaction(fn ->
+          # If admin marked half_day or absent, also create the leave_request so
+          # payroll's existing LOP/leave logic picks it up.
+          case decision do
+            "half_day" ->
+              _ =
+                mark_daily(
+                  scope,
+                  log.employee_id,
+                  log.work_date,
+                  "half_day",
+                  note || log.late_reason || "Late check-in — half day",
+                  marker_id
+                )
+
+            "absent" ->
+              _ =
+                mark_daily(
+                  scope,
+                  log.employee_id,
+                  log.work_date,
+                  "absent",
+                  note || log.late_reason || "Late check-in — absent",
+                  marker_id
+                )
+
+            _ ->
+              :ok
+          end
+
+          {:ok, updated} =
+            log
+            |> Ecto.Changeset.change(%{
+              review_status: decision,
+              reviewed_at: DateTime.utc_now() |> DateTime.truncate(:second),
+              reviewed_by_user_id: reviewer_user_id,
+              review_note: note
+            })
+            |> Repo.update()
+
+          updated
+        end)
+        |> case do
+          {:ok, updated} -> {:ok, Repo.preload(updated, employee: :user)}
+          err -> err
+        end
+    end
+  end
+
+  defp stringify(map) when is_map(map) do
+    Map.new(map, fn
+      {k, v} when is_atom(k) -> {Atom.to_string(k), v}
+      {k, v} -> {k, v}
+    end)
+  end
+end

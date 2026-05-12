@@ -48,7 +48,12 @@ defmodule Payroll.MixProject do
       {:telemetry_poller, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.2.0"},
-      {:bandit, "~> 1.5"}
+      {:bandit, "~> 1.5"},
+      {:pbkdf2_elixir, "~> 2.2"},
+      {:corsica, "~> 2.1"},
+      {:req, "~> 0.5"},
+      {:finch, "~> 0.18"},
+      {:castore, "~> 1.0"}
     ]
   end
 

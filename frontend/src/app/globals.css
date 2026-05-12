@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+/* Force light theme — kitchen staff need high readability outdoors. */
+:root {
+  --background: #f8fafc; /* slate-50 */
+  --foreground: #0f172a; /* slate-900 */
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html { color-scheme: light; }
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 15px;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Make all form inputs visibly clear on light bg — fixes the "can't see what
+   I'm typing" complaint. */
+input, textarea, select {
+  color: #0f172a;
+  caret-color: #4f46e5;
+}
+input::placeholder, textarea::placeholder {
+  color: #94a3b8; /* slate-400 */
+  opacity: 1;
+}
+input:focus, textarea:focus, select:focus {
+  outline: none;
+}

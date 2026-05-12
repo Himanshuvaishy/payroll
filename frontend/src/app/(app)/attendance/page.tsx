@@ -1,0 +1,990 @@
+"use client";
+
+import { useEffect, useState, FormEvent } from "react";
+import { api, type Employee, type Holiday, type LeaveRequest, type LeaveType, type LeaveUsage } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { CheckCaptureModal } from "./check-capture";
+import { LeaveRequestsTable } from "./admin-leaves";
+
+type CheckMode = "in" | "out" | null;
+
+type AttendanceLog = {
+  id: number;
+  check_in_at: string;
+  check_out_at: string | null;
+  work_date: string;
+  hours: number | null;
+  note?: string;
+};
+
+type AttendanceStatus = {
+  active: AttendanceLog | null;
+  recent: AttendanceLog[];
+};
+
+type MySummary = {
+  date_of_joining: string;
+  total_days_worked: number;
+  total_half_days: number;
+  total_leaves_taken: string;
+  total_late_days: number;
+  this_month: {
+    present: number;
+    half_day: number;
+    absent: number;
+    pending_review: number;
+    leave_days: string;
+  };
+};
+
+export default function AttendancePage() {
+  const { me } = useAuth();
+  const isAdmin = me?.role === "admin" || me?.role === "owner";
+
+  const [requests, setRequests] = useState<LeaveRequest[]>([]);
+  const [types, setTypes] = useState<LeaveType[]>([]);
+  const [usage, setUsage] = useState<LeaveUsage[]>([]);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceStatus | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [showTypes, setShowTypes] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [checkMode, setCheckMode] = useState<CheckMode>(null);
+  const [checkErr, setCheckErr] = useState<string | null>(null);
+  const [needsReason, setNeedsReason] = useState(false);
+  const [summary, setSummary] = useState<MySummary | null>(null);
+  const [pendingReviewInfo, setPendingReviewInfo] = useState<{
+    admins: { name: string | null; phone: string | null; email: string | null }[];
+  } | null>(null);
+
+  async function load() {
+    const [r, t, h, a, u] = await Promise.all([
+      api<{ data: LeaveRequest[] }>("/leave/requests"),
+      api<{ data: LeaveType[] }>("/leave/types"),
+      api<{ data: Holiday[] }>("/leave/holidays"),
+      api<{ data: AttendanceStatus }>("/attendance/status").catch(() => ({ data: { active: null, recent: [] } })),
+      api<{ data: LeaveUsage[] }>("/leave/usage/me").catch(() => ({ data: [] as LeaveUsage[] })),
+    ]);
+    setRequests(r.data);
+    setTypes(t.data);
+    setHolidays(h.data);
+    setAttendance(a.data);
+    setUsage(u.data);
+  }
+
+  useEffect(() => {
+    void load();
+    // Resolve the signed-in employee's id, then fetch their summary stats.
+    void api<{ data: Employee }>("/employees/me")
+      .then(async (r) => {
+        try {
+          const p = await api<{
+            data: {
+              lifetime: {
+                date_of_joining: string;
+                total_days_worked: number;
+                total_half_days: number;
+                total_leaves_taken: string;
+                total_late_days: number;
+              };
+              stats: {
+                present: number;
+                half_day: number;
+                absent: number;
+                pending_review: number;
+                leave_days: string;
+              };
+            };
+          }>(`/employees/${r.data.id}/profile`);
+          setSummary({
+            date_of_joining: p.data.lifetime.date_of_joining,
+            total_days_worked: p.data.lifetime.total_days_worked,
+            total_half_days: p.data.lifetime.total_half_days,
+            total_leaves_taken: p.data.lifetime.total_leaves_taken,
+            total_late_days: p.data.lifetime.total_late_days,
+            this_month: p.data.stats,
+          });
+        } catch {
+          setSummary(null);
+        }
+      })
+      .catch(() => setSummary(null));
+  }, []);
+
+  async function submitCheck(
+    kind: "in" | "out",
+    selfie: Blob,
+    coords: GeolocationCoordinates,
+    lateReason?: string
+  ) {
+    setBusy(true);
+    setCheckErr(null);
+    try {
+      const fd = new FormData();
+      fd.append("selfie", selfie, `selfie-${kind}.jpg`);
+      fd.append("latitude", String(coords.latitude));
+      fd.append("longitude", String(coords.longitude));
+      if (typeof coords.accuracy === "number") {
+        fd.append("accuracy", String(coords.accuracy));
+      }
+      if (lateReason) {
+        fd.append("late_reason", lateReason);
+      }
+      const path = kind === "in" ? "/attendance/check-in" : "/attendance/check-out";
+      const res = await api<{
+        data: { review_status?: string };
+        needs_review?: boolean;
+        admins?: { name: string | null; phone: string | null; email: string | null }[];
+      }>(path, { method: "POST", body: fd });
+      setCheckMode(null);
+      setNeedsReason(false);
+
+      // Late check-in → show a popup so the employee knows it's been flagged
+      // for admin review and who to contact about it.
+      if (res?.needs_review && res.admins && res.admins.length > 0) {
+        setPendingReviewInfo({ admins: res.admins });
+      }
+
+      await load();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Something went wrong";
+      // Backend signals (window_closed / needs_reason) all mention "reason" or
+      // "review" in their human message — switch to the reason step on those.
+      if (/reason|review|window/i.test(msg) && !lateReason) {
+        setNeedsReason(true);
+        setCheckErr(null);
+      } else {
+        setCheckErr(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Attendance & Leave</h1>
+
+      <ClockCard
+        attendance={attendance}
+        busy={busy}
+        onCheckIn={() => setCheckMode("in")}
+        onCheckOut={() => setCheckMode("out")}
+      />
+
+      {checkMode && (
+        <CheckCaptureModal
+          mode={checkMode}
+          busy={busy}
+          submitError={checkErr}
+          needsReason={needsReason}
+          onCancel={() => {
+            setCheckMode(null);
+            setCheckErr(null);
+            setNeedsReason(false);
+          }}
+          onSubmit={(blob, coords, reason) => submitCheck(checkMode, blob, coords, reason)}
+        />
+      )}
+
+      {pendingReviewInfo && (
+        <PendingReviewModal
+          admins={pendingReviewInfo.admins}
+          onClose={() => setPendingReviewInfo(null)}
+        />
+      )}
+
+      {/* Simple summary — replaces the previous calendar grid. Only shown
+          when the user has an employee record (owners don't have one). */}
+      {summary && (
+        <section className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-white p-5 shadow-sm">
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold tracking-tight text-indigo-700">
+              My attendance summary
+            </h2>
+            <span className="text-[11px] text-slate-500">
+              Joined {summary.date_of_joining}
+            </span>
+          </div>
+
+          <div className="mb-2 text-[10px] uppercase tracking-wider text-slate-500">
+            This month
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <SummaryTile
+              label="Present"
+              value={summary.this_month.present}
+              tone="emerald"
+              info="Days you checked in this month and admin approved as a full day."
+            />
+            <SummaryTile
+              label="Half-day"
+              value={summary.this_month.half_day}
+              tone="amber"
+              info="Days counted as half — either you left early or admin downgraded a late check-in to half-day."
+            />
+            <SummaryTile
+              label="Absent"
+              value={summary.this_month.absent}
+              tone="rose"
+              info="Days admin marked you absent (no check-in, no approved leave)."
+            />
+            <SummaryTile
+              label="Pending"
+              value={summary.this_month.pending_review}
+              tone="amber"
+              info="Late check-ins this month that are still waiting for admin to decide: full day, half day, or absent."
+            />
+            <SummaryTile
+              label="Leave days"
+              value={Number(summary.this_month.leave_days)}
+              tone="indigo"
+              info="Total leave days you applied for this month (approved + pending). Casual, sick, all types combined."
+            />
+          </div>
+
+          <div className="mt-5 mb-2 text-[10px] uppercase tracking-wider text-slate-500">
+            Lifetime
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <SummaryTile
+              label="Days worked"
+              value={summary.total_days_worked}
+              tone="emerald"
+              info="Every approved full day you've checked in since joining."
+            />
+            <SummaryTile
+              label="Leaves taken"
+              value={`${Number(summary.total_leaves_taken)} days`}
+              tone="indigo"
+              info="Total days off you've taken since joining — only counts approved leaves (not pending or rejected)."
+            />
+            <SummaryTile
+              label="Half-days"
+              value={summary.total_half_days}
+              tone="amber"
+              info="Every half-day on record since you joined."
+            />
+            <SummaryTile
+              label="Late marks"
+              value={summary.total_late_days}
+              tone={summary.total_late_days > 0 ? "rose" : "slate"}
+              info="Every check-in after your shift's late cutoff. Tech & Kitchen-AM cutoff is 08:00 IST; Kitchen-PM is 14:15 IST."
+            />
+          </div>
+        </section>
+      )}
+
+      {/* Recent attendance — replaces calendar visual with a clean list */}
+      {attendance && attendance.recent.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="mb-3 text-sm font-semibold tracking-tight">Recent attendance</h2>
+          <div className="overflow-x-auto -mx-5 px-5">
+            <table className="w-full text-sm min-w-[460px]">
+              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="pb-2">Date</th>
+                  <th className="pb-2">Check-in</th>
+                  <th className="pb-2">Check-out</th>
+                  <th className="pb-2 text-right">Hours</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attendance.recent.slice(0, 10).map((l) => (
+                  <tr key={l.id} className="border-b border-slate-200/50">
+                    <td className="py-2">{l.work_date}</td>
+                    <td className="py-2 text-slate-500">
+                      {new Date(l.check_in_at).toLocaleTimeString()}
+                    </td>
+                    <td className="py-2 text-slate-500">
+                      {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
+                    </td>
+                    <td className="py-2 text-right">{l.hours ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h2 className="text-lg font-semibold tracking-tight">Leave</h2>
+        <div className="flex items-center gap-2">
+          {isAdmin && (
+            <button
+              onClick={() => setShowTypes((v) => !v)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-400 hover:bg-slate-100"
+            >
+              {showTypes ? "Done" : "Manage leave types"}
+            </button>
+          )}
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+          >
+            {showForm ? "Cancel" : "Apply for leave"}
+          </button>
+        </div>
+      </div>
+
+      {usage.length > 0 && <QuotaSummary usage={usage} />}
+
+      {isAdmin && showTypes && (
+        <LeaveTypesManager types={types} onChanged={() => void load()} />
+      )}
+
+      {showForm && (
+        <NewLeaveForm
+          types={types}
+          usage={usage}
+          onCreated={() => {
+            setShowForm(false);
+            void load();
+          }}
+        />
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
+          <LeaveRequestsTable
+            requests={requests}
+            isAdmin={isAdmin}
+            onChanged={() => void load()}
+            types={types}
+          />
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="mb-3 text-sm font-semibold">Upcoming holidays</h2>
+          <ul className="space-y-2 text-sm">
+            {holidays.map((h) => (
+              <li
+                key={h.id}
+                className="flex justify-between border-b border-slate-200 pb-2 last:border-0"
+              >
+                <span>{h.name}</span>
+                <span className="text-slate-600">{h.date}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      {attendance && attendance.recent.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="mb-3 text-sm font-semibold">Recent attendance</h2>
+          <div className="overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[520px]">
+            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="pb-2">Date</th>
+                <th className="pb-2">Check-in</th>
+                <th className="pb-2">Check-out</th>
+                <th className="pb-2 text-right">Hours</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attendance.recent.map((l) => (
+                <tr key={l.id} className="border-b border-slate-200/50">
+                  <td className="py-2">{l.work_date}</td>
+                  <td className="py-2">{new Date(l.check_in_at).toLocaleTimeString()}</td>
+                  <td className="py-2">
+                    {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
+                  </td>
+                  <td className="py-2 text-right">{l.hours ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function PendingReviewModal({
+  admins,
+  onClose,
+}: {
+  admins: { name: string | null; phone: string | null; email: string | null }[];
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-amber-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="bg-amber-50 border-b border-amber-200 rounded-t-2xl px-5 py-4">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100 text-lg">
+              ⏰
+            </span>
+            <div>
+              <h3 className="text-base font-semibold text-amber-900">
+                Late check-in recorded
+              </h3>
+              <p className="mt-0.5 text-xs text-amber-800">
+                Your attendance is logged and pending admin review.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <p className="text-sm text-slate-700 mb-3">
+            If you have any questions, please reach out to your admin:
+          </p>
+
+          <ul className="space-y-2">
+            {admins.map((a, i) => (
+              <li
+                key={i}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5"
+              >
+                <div className="text-sm font-medium text-slate-900">
+                  {a.name || "(admin)"}
+                </div>
+                <div className="mt-0.5 flex flex-col gap-0.5 text-xs text-slate-600">
+                  {a.phone && (
+                    <a
+                      href={`tel:${a.phone}`}
+                      className="inline-flex items-center gap-1 text-indigo-600 hover:underline w-fit"
+                    >
+                      📞 {a.phone}
+                    </a>
+                  )}
+                  {a.email && (
+                    <a
+                      href={`mailto:${a.email}`}
+                      className="inline-flex items-center gap-1 text-indigo-600 hover:underline w-fit"
+                    >
+                      ✉️ {a.email}
+                    </a>
+                  )}
+                  {!a.phone && !a.email && (
+                    <span className="text-slate-400">no contact details</span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-5 w-full rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400"
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SummaryTile({
+  label,
+  value,
+  tone,
+  info,
+}: {
+  label: string;
+  value: number | string;
+  tone: "indigo" | "emerald" | "amber" | "rose" | "slate";
+  info?: string;
+}) {
+  const palette =
+    tone === "emerald"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      : tone === "indigo"
+        ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+        : tone === "amber"
+          ? "border-amber-200 bg-amber-50 text-amber-700"
+          : tone === "rose"
+            ? "border-rose-200 bg-rose-50 text-rose-700"
+            : "border-slate-200 bg-white text-slate-700";
+  return (
+    <div className={`relative rounded-xl border p-3 ${palette}`}>
+      <div className="flex items-start justify-between gap-1.5">
+        <div className="text-[10px] uppercase tracking-wider opacity-80">{label}</div>
+        {info && <InfoIcon text={info} />}
+      </div>
+      <div className="mt-1 text-lg sm:text-xl font-semibold">{value}</div>
+    </div>
+  );
+}
+
+// Small info icon — pure CSS hover tooltip. The bubble appears DIRECTLY
+// above the icon (horizontally centered on the icon) so it sits right on
+// top of it. The downward-pointing arrow makes the connection unambiguous.
+function InfoIcon({ text }: { text: string }) {
+  return (
+    <span className="group/info relative shrink-0">
+      <span
+        aria-label={text}
+        role="img"
+        className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-current text-[9px] font-semibold opacity-60 group-hover/info:opacity-100"
+      >
+        i
+      </span>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-1/2 bottom-full mb-2 -translate-x-1/2 z-30 w-48 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-normal normal-case tracking-normal leading-snug text-slate-700 shadow-lg opacity-0 transition-opacity group-hover/info:opacity-100"
+      >
+        {text}
+        {/* Down-pointing arrow centered under the bubble, on the icon */}
+        <span
+          aria-hidden
+          className="absolute left-1/2 top-full -translate-x-1/2 -mt-px h-2 w-2 rotate-45 border-b border-r border-slate-200 bg-white"
+        />
+      </span>
+    </span>
+  );
+}
+
+function ClockCard({
+  attendance,
+  busy,
+  onCheckIn,
+  onCheckOut,
+}: {
+  attendance: AttendanceStatus | null;
+  busy: boolean;
+  onCheckIn: () => void;
+  onCheckOut: () => void;
+}) {
+  const active = attendance?.active;
+  const checkedIn = !!active;
+
+  return (
+    <section className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center">
+      <div>
+        <h2 className="text-sm font-semibold">Today</h2>
+        {checkedIn ? (
+          <p className="mt-1 text-sm text-slate-400">
+            Checked in at{" "}
+            <span className="font-medium text-emerald-700">
+              {new Date(active!.check_in_at).toLocaleTimeString()}
+            </span>
+          </p>
+        ) : (
+          <p className="mt-1 text-sm text-slate-600">You haven&apos;t checked in yet.</p>
+        )}
+      </div>
+
+      <div className="flex gap-2">
+        <button
+          onClick={onCheckIn}
+          disabled={busy || checkedIn}
+          className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-30"
+        >
+          Check in
+        </button>
+        <button
+          onClick={onCheckOut}
+          disabled={busy || !checkedIn}
+          className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-30"
+        >
+          Check out
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function NewLeaveForm({
+  types,
+  usage,
+  onCreated,
+}: {
+  types: LeaveType[];
+  usage: LeaveUsage[];
+  onCreated: () => void;
+}) {
+  const [leaveTypeId, setLeaveTypeId] = useState<number | "">("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const selectedUsage =
+    leaveTypeId === "" ? null : usage.find((u) => u.id === leaveTypeId) || null;
+  const requestedDays =
+    startDate && endDate
+      ? Math.max(
+          1,
+          Math.floor(
+            (new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400000
+          ) + 1
+        )
+      : 0;
+  const monthlyQuota = selectedUsage?.monthly_quota
+    ? Number(selectedUsage.monthly_quota)
+    : null;
+  const usedThisMonth = selectedUsage ? Number(selectedUsage.used_this_month) : 0;
+  const wouldExceed =
+    monthlyQuota !== null && requestedDays > 0 && usedThisMonth + requestedDays > monthlyQuota;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      await api("/leave/requests", {
+        method: "POST",
+        body: { leave_type_id: leaveTypeId, start_date: startDate, end_date: endDate, reason },
+      });
+      onCreated();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-4"
+    >
+      <Select
+        label="Type"
+        value={leaveTypeId}
+        onChange={(v) => setLeaveTypeId(Number(v))}
+      >
+        <option value="">Select…</option>
+        {types.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </Select>
+      <Input label="From" type="date" value={startDate} onChange={setStartDate} />
+      <Input label="To" type="date" value={endDate} onChange={setEndDate} />
+      <Input label="Reason" value={reason} onChange={setReason} />
+
+      {selectedUsage && monthlyQuota !== null && (
+        <div className="md:col-span-4">
+          <div
+            className={`rounded-lg border px-3 py-2 text-xs ${
+              wouldExceed
+                ? "border-rose-200 bg-rose-50 text-rose-700"
+                : "border-indigo-200 bg-indigo-50 text-indigo-700"
+            }`}
+          >
+            {wouldExceed ? (
+              <>
+                ⚠️ This request would put you at{" "}
+                <strong>{usedThisMonth + requestedDays}</strong> of{" "}
+                <strong>{monthlyQuota}</strong> {selectedUsage.name} day(s) this month —
+                you&apos;ll be over the limit. The server will reject it.
+              </>
+            ) : (
+              <>
+                Eligibility: you&apos;ve used <strong>{usedThisMonth}</strong> of{" "}
+                <strong>{monthlyQuota}</strong> {selectedUsage.name} day(s) this month.
+                {requestedDays > 0 && (
+                  <>
+                    {" "}
+                    Requesting {requestedDays} more is fine.
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="md:col-span-4">
+        {err && <div className="mb-2 text-xs text-rose-700">{err}</div>}
+        <button
+          disabled={busy || wouldExceed}
+          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+        >
+          {busy ? "Submitting…" : wouldExceed ? "Over monthly quota" : "Submit request"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Input({
+  label,
+  value,
+  onChange,
+  type = "text",
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="text-xs text-slate-600">{label}</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+      />
+    </label>
+  );
+}
+
+function Select({
+  label,
+  value,
+  onChange,
+  children,
+}: {
+  label: string;
+  value: number | string;
+  onChange: (v: string) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block">
+      <span className="text-xs text-slate-600">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+      >
+        {children}
+      </select>
+    </label>
+  );
+}
+
+function StatusPill({ status }: { status: string }) {
+  const cls =
+    status === "approved"
+      ? "bg-emerald-100 text-emerald-700"
+      : status === "rejected"
+        ? "bg-rose-100 text-rose-700"
+        : "bg-amber-100 text-amber-600";
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${cls}`}>
+      {status}
+    </span>
+  );
+}
+
+// ----------------- Quota summary -----------------
+
+function QuotaSummary({ usage }: { usage: LeaveUsage[] }) {
+  const withQuota = usage.filter((u) => u.monthly_quota);
+  if (withQuota.length === 0) return null;
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+        This month
+      </h3>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {withQuota.map((u) => {
+          const used = Number(u.used_this_month);
+          const quota = Number(u.monthly_quota);
+          const pct = quota > 0 ? Math.min(100, (used / quota) * 100) : 0;
+          const overLimit = used > quota;
+          return (
+            <div
+              key={u.id}
+              className="rounded-xl border border-slate-200 bg-slate-50/40 p-3"
+            >
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm font-medium text-slate-800">{u.name}</span>
+                <span className="text-xs text-slate-600">
+                  {used} / {quota} day(s)
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className={`h-full transition-all ${
+                    overLimit
+                      ? "bg-rose-500"
+                      : pct > 75
+                        ? "bg-amber-400"
+                        : "bg-indigo-500"
+                  }`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+// ----------------- Admin: Leave types manager -----------------
+
+function LeaveTypesManager({
+  types,
+  onChanged,
+}: {
+  types: LeaveType[];
+  onChanged: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [annual, setAnnual] = useState("");
+  const [monthly, setMonthly] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      await api("/leave/types", {
+        method: "POST",
+        body: {
+          name,
+          code: code || name.toUpperCase().replace(/\s+/g, "_"),
+          annual_quota: annual ? Number(annual) : null,
+          monthly_quota: monthly ? Number(monthly) : null,
+        },
+      });
+      setName("");
+      setCode("");
+      setAnnual("");
+      setMonthly("");
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateOne(id: number, patch: Partial<LeaveType>) {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`/leave/types/${id}`, { method: "PATCH", body: patch });
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not update");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: number) {
+    if (!confirm("Delete this leave type? Existing requests will keep referring to it.")) return;
+    setBusy(true);
+    try {
+      await api(`/leave/types/${id}`, { method: "DELETE" });
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not delete");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <h3 className="mb-4 text-sm font-semibold tracking-tight">Leave types</h3>
+
+      <div className="overflow-x-auto -mx-5 px-5">
+        <table className="w-full text-sm min-w-[640px]">
+          <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+            <tr>
+              <th className="pb-2">Code</th>
+              <th className="pb-2">Name</th>
+              <th className="pb-2 text-right">Annual quota</th>
+              <th className="pb-2 text-right">Monthly quota</th>
+              <th className="pb-2 text-right"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {types.length === 0 && (
+              <tr>
+                <td colSpan={5} className="py-4 text-center text-xs text-slate-500">
+                  No leave types yet — add one below.
+                </td>
+              </tr>
+            )}
+            {types.map((t) => (
+              <tr key={t.id} className="border-b border-slate-200/50">
+                <td className="py-2 font-mono text-xs">{t.code}</td>
+                <td className="py-2">{t.name}</td>
+                <td className="py-2 text-right">
+                  <input
+                    type="number"
+                    defaultValue={t.annual_quota || ""}
+                    onBlur={(e) =>
+                      e.target.value !== (t.annual_quota || "") &&
+                      updateOne(t.id, {
+                        annual_quota: e.target.value ? (Number(e.target.value) as unknown as string) : null,
+                      })
+                    }
+                    className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1 text-right text-xs"
+                    placeholder="—"
+                  />
+                </td>
+                <td className="py-2 text-right">
+                  <input
+                    type="number"
+                    defaultValue={t.monthly_quota || ""}
+                    onBlur={(e) =>
+                      e.target.value !== (t.monthly_quota || "") &&
+                      updateOne(t.id, {
+                        monthly_quota: e.target.value ? (Number(e.target.value) as unknown as string) : null,
+                      })
+                    }
+                    className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1 text-right text-xs"
+                    placeholder="—"
+                  />
+                </td>
+                <td className="py-2 text-right">
+                  <button
+                    onClick={() => remove(t.id)}
+                    className="text-xs text-rose-700 hover:text-rose-700"
+                  >
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <form
+        onSubmit={add}
+        className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-5"
+      >
+        <Input label="Name" value={name} onChange={setName} />
+        <Input label="Code (auto if blank)" value={code} onChange={setCode} />
+        <Input label="Annual quota" value={annual} onChange={setAnnual} type="number" />
+        <Input label="Monthly quota" value={monthly} onChange={setMonthly} type="number" />
+        <div className="flex items-end">
+          <button
+            type="submit"
+            disabled={busy || !name}
+            className="w-full rounded-lg bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+          >
+            {busy ? "Adding…" : "Add type"}
+          </button>
+        </div>
+      </form>
+
+      {err && <p className="mt-2 text-xs text-rose-700">{err}</p>}
+      <p className="mt-3 text-[11px] text-slate-500">
+        Tip: leave a quota field blank for unlimited. Monthly quota is enforced when an
+        employee submits a leave request.
+      </p>
+    </section>
+  );
+}

@@ -1,0 +1,128 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const String apiBase = 'https://payroll.amigo.gg/api/v1';
+const String _kToken = 'payroll_token';
+const String _kCompany = 'payroll_company_slug';
+
+class ApiException implements Exception {
+  ApiException(this.message, {this.status, this.code});
+  final String message;
+  final int? status;
+  final String? code;
+  @override
+  String toString() => message;
+}
+
+class Api {
+  Api._();
+  static final Api instance = Api._();
+
+  Future<String?> token() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_kToken);
+  }
+
+  Future<void> setToken(String? t) async {
+    final p = await SharedPreferences.getInstance();
+    if (t == null) {
+      await p.remove(_kToken);
+      await p.remove(_kCompany);
+    } else {
+      await p.setString(_kToken, t);
+    }
+  }
+
+  Future<String?> companySlug() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_kCompany);
+  }
+
+  Future<void> setCompanySlug(String slug) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kCompany, slug);
+  }
+
+  Future<Map<String, String>> _headers({bool auth = true, bool json = true}) async {
+    final h = <String, String>{};
+    if (json) h['Content-Type'] = 'application/json';
+    if (auth) {
+      final t = await token();
+      if (t != null) h['Authorization'] = 'Bearer $t';
+      final s = await companySlug();
+      if (s != null) h['X-Company-Slug'] = s;
+    }
+    return h;
+  }
+
+  Future<dynamic> get(String path, {bool auth = true}) async {
+    final r = await http.get(
+      Uri.parse('$apiBase$path'),
+      headers: await _headers(auth: auth, json: false),
+    );
+    return _parse(r);
+  }
+
+  Future<dynamic> post(String path, {Object? body, bool auth = true}) async {
+    final r = await http.post(
+      Uri.parse('$apiBase$path'),
+      headers: await _headers(auth: auth),
+      body: jsonEncode(body ?? {}),
+    );
+    return _parse(r);
+  }
+
+  Future<dynamic> patch(String path, {Object? body, bool auth = true}) async {
+    final r = await http.patch(
+      Uri.parse('$apiBase$path'),
+      headers: await _headers(auth: auth),
+      body: jsonEncode(body ?? {}),
+    );
+    return _parse(r);
+  }
+
+  Future<dynamic> upload(
+    String path, {
+    required File file,
+    required String fileField,
+    Map<String, String> fields = const {},
+  }) async {
+    final req = http.MultipartRequest('POST', Uri.parse('$apiBase$path'));
+    req.headers.addAll(await _headers(auth: true, json: false));
+    req.fields.addAll(fields);
+    req.files.add(
+      await http.MultipartFile.fromPath(
+        fileField,
+        file.path,
+        contentType: MediaType('image', 'jpeg'),
+      ),
+    );
+    final streamed = await req.send();
+    final r = await http.Response.fromStream(streamed);
+    return _parse(r);
+  }
+
+  dynamic _parse(http.Response r) {
+    if (r.statusCode == 204) return null;
+    dynamic body;
+    try {
+      body = r.body.isEmpty ? null : jsonDecode(r.body);
+    } catch (_) {
+      body = r.body;
+    }
+
+    if (r.statusCode >= 200 && r.statusCode < 300) return body;
+
+    String msg = 'Request failed (${r.statusCode})';
+    String? code;
+    if (body is Map<String, dynamic>) {
+      msg = (body['message'] as String?) ?? (body['error'] as String?) ?? msg;
+      code = body['error'] as String?;
+    }
+    throw ApiException(msg, status: r.statusCode, code: code);
+  }
+}

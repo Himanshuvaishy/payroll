@@ -4,18 +4,21 @@ defmodule Payroll.Tax.ITDeclaration do
 
   schema "it_declarations" do
     field :financial_year, :string
-    field :regime, :string
-    field :status, :string
-    field :total_claimed, :decimal
-    field :employee_id, :id
+    field :regime, :string, default: "new"
+    field :status, :string, default: "draft"
+    field :total_claimed, :decimal, default: Decimal.new(0)
+
+    belongs_to :employee, Payroll.HR.Employee
+    has_many :declaration_items, Payroll.Tax.DeclarationItem
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
-  def changeset(it_declaration, attrs) do
-    it_declaration
-    |> cast(attrs, [:financial_year, :regime, :status, :total_claimed])
-    |> validate_required([:financial_year, :regime, :status, :total_claimed])
+  def changeset(d, attrs) do
+    d
+    |> cast(attrs, [:employee_id, :financial_year, :regime, :status, :total_claimed])
+    |> validate_required([:employee_id, :financial_year])
+    |> validate_inclusion(:regime, ~w(old new))
+    |> validate_inclusion(:status, ~w(draft submitted approved))
   end
 end

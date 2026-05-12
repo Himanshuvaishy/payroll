@@ -5,15 +5,16 @@ defmodule Payroll.HR.Designation do
   schema "designations" do
     field :title, :string
     field :level, :integer
-    field :company_id, :id
+
+    belongs_to :company, Payroll.Accounts.Company
+    has_many :employees, Payroll.HR.Employee
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
   def changeset(designation, attrs) do
     designation
-    |> cast(attrs, [:title, :level])
-    |> validate_required([:title, :level])
+    |> cast(attrs, [:title, :level, :company_id])
+    |> validate_required([:title, :company_id])
   end
 end

@@ -5,18 +5,19 @@ defmodule Payroll.Reimbursements.Claim do
   schema "claims" do
     field :category, :string
     field :amount, :decimal
-    field :status, :string
+    field :status, :string, default: "pending"
     field :description, :string
-    field :employee_id, :id
-    field :approver_id, :id
+
+    belongs_to :employee, Payroll.HR.Employee
+    belongs_to :approver, Payroll.HR.Employee, foreign_key: :approver_id
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
   def changeset(claim, attrs) do
     claim
-    |> cast(attrs, [:category, :amount, :status, :description])
-    |> validate_required([:category, :amount, :status, :description])
+    |> cast(attrs, [:employee_id, :approver_id, :category, :amount, :status, :description])
+    |> validate_required([:employee_id, :category, :amount])
+    |> validate_inclusion(:status, ~w(pending approved rejected paid))
   end
 end

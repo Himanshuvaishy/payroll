@@ -1,0 +1,440 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../api.dart';
+import '../auth.dart';
+import '../helpers.dart';
+import '../i18n.dart';
+import '../theme.dart';
+
+enum _Step { identify, password, otp, signup }
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  _Step _step = _Step.identify;
+  final _identifier = TextEditingController();
+  final _password = TextEditingController();
+  final _code = TextEditingController();
+  final _name = TextEditingController();
+  final _company = TextEditingController();
+  bool _busy = false;
+  bool _passwordVisible = false;
+  String? _err;
+  String? _info;
+
+  @override
+  void dispose() {
+    _identifier.dispose();
+    _password.dispose();
+    _code.dispose();
+    _name.dispose();
+    _company.dispose();
+    super.dispose();
+  }
+
+  Future<void> _onContinue() async {
+    final v = _identifier.text.trim();
+    if (v.isEmpty) {
+      setState(() => _err = 'Enter your email or phone');
+      return;
+    }
+    setState(() {
+      _err = null;
+      _info = null;
+    });
+
+    if (isEmail(v)) {
+      setState(() => _step = _Step.password);
+      return;
+    }
+
+    final phone = normalizeIndianPhone(v);
+    setState(() => _busy = true);
+    try {
+      await Api.instance.post('/auth/otp/request', body: {'phone': phone}, auth: false);
+      setState(() {
+        _info = 'Code sent via SMS. Expires in 5 minutes.';
+        _step = _Step.otp;
+      });
+    } on ApiException catch (e) {
+      setState(() => _err = e.message);
+    } finally {
+      setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _onPassword() async {
+    setState(() {
+      _busy = true;
+      _err = null;
+    });
+    try {
+      final identifier = isEmail(_identifier.text.trim())
+          ? _identifier.text.trim()
+          : normalizeIndianPhone(_identifier.text);
+      final res = await Api.instance.post('/auth/login',
+          body: {'identifier': identifier, 'password': _password.text}, auth: false);
+      await _completeLogin(res);
+    } on ApiException catch (e) {
+      setState(() => _err = e.message);
+    } finally {
+      setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _onCode() async {
+    setState(() {
+      _busy = true;
+      _err = null;
+    });
+    try {
+      final phone = normalizeIndianPhone(_identifier.text);
+      final res = await Api.instance.post('/auth/otp/verify',
+          body: {'phone': phone, 'code': _code.text.trim()}, auth: false);
+      final m = res as Map<String, dynamic>;
+      if (m['needs_signup'] == true) {
+        setState(() {
+          _info = "Phone verified! Just two more details and you're in.";
+          _step = _Step.signup;
+        });
+        return;
+      }
+      await _completeLogin(m);
+    } on ApiException catch (e) {
+      setState(() => _err = e.message);
+    } finally {
+      setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _onSignup() async {
+    if (_name.text.trim().isEmpty || _company.text.trim().isEmpty) {
+      setState(() => _err = 'Both name and company are required.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _err = null;
+    });
+    try {
+      final phone = normalizeIndianPhone(_identifier.text);
+      final res = await Api.instance.post('/auth/otp/verify', body: {
+        'phone': phone,
+        'code': _code.text.trim(),
+        'name': _name.text.trim(),
+        'company_name': _company.text.trim(),
+      }, auth: false);
+      await _completeLogin(res);
+    } on ApiException catch (e) {
+      setState(() => _err = e.message);
+    } finally {
+      setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _completeLogin(dynamic res) async {
+    final m = res as Map<String, dynamic>;
+    final token = m['token'] as String;
+    await Api.instance.setToken(token);
+    final memberships = m['memberships'] as List? ?? const [];
+    if (memberships.isNotEmpty) {
+      final c = (memberships.first as Map<String, dynamic>)['company'] as Map<String, dynamic>;
+      await Api.instance.setCompanySlug(c['slug'] as String);
+    }
+    await Auth.instance.bootstrap();
+    if (mounted) context.go('/');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Hero
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF312E81), Color(0xFF0F172A)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: kIndigo.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Center(
+                            child: Text('₹',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: kIndigoSoft,
+                                    fontSize: 20)),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text("Amigo's PayRoll",
+                              style: TextStyle(
+                                  color: kText,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 18)),
+                        ),
+                        // Language picker — visible on the main / login page
+                        // so users can switch BEFORE signing in, exactly like
+                        // the web app's top-right dropdown.
+                        const _LangDropdown(),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                            color: kIndigoSoft.withValues(alpha: 0.3)),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text('✦ BUILT FOR INDIAN PAYROLL',
+                          style: TextStyle(
+                              color: kIndigoSoft,
+                              fontSize: 10,
+                              letterSpacing: 1.2)),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text("Amigo's PayRoll",
+                        style: TextStyle(
+                            color: kText,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    const Text(
+                        'Payroll, attendance & leave — made simple.',
+                        style: TextStyle(color: kSubText, fontSize: 13)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              if (_step == _Step.identify) _identifyStep(),
+              if (_step == _Step.password) _passwordStep(),
+              if (_step == _Step.otp) _otpStep(),
+              if (_step == _Step.signup) _signupStep(),
+
+              if (_info != null && _err == null) ...[
+                const SizedBox(height: 12),
+                _banner(_info!, kEmerald),
+              ],
+              if (_err != null) ...[
+                const SizedBox(height: 12),
+                _banner(_err!, kRose),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _identifyStep() {
+    final t = I18n.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(t.tr('Welcome back'),
+            style:
+                const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: kText)),
+        const SizedBox(height: 6),
+        Text(t.tr('Sign in to mark your attendance, apply for leave, and check your salary.'),
+            style: const TextStyle(color: kSubText, fontSize: 13)),
+        const SizedBox(height: 18),
+        TextField(
+          controller: _identifier,
+          decoration: const InputDecoration(
+            labelText: 'Email or phone',
+            hintText: 'you@company.com  ·  98XXXXXXXX',
+          ),
+          autofocus: true,
+        ),
+        const SizedBox(height: 6),
+        const Text(
+            'Email → password.   Phone → OTP via SMS.',
+            style: TextStyle(color: kMuted, fontSize: 11)),
+        const SizedBox(height: 16),
+        _bigBtn(_busy ? 'Sending…' : 'Continue →', _busy ? null : _onContinue),
+      ],
+    );
+  }
+
+  Widget _passwordStep() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Signing in as ${_identifier.text}',
+          style: const TextStyle(color: kSubText, fontSize: 13)),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _password,
+        obscureText: !_passwordVisible,
+        decoration: InputDecoration(
+          labelText: 'Password',
+          suffixIcon: IconButton(
+            icon: Icon(_passwordVisible
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined),
+            onPressed: () =>
+                setState(() => _passwordVisible = !_passwordVisible),
+            tooltip: _passwordVisible ? 'Hide password' : 'Show password',
+          ),
+        ),
+        autofocus: true,
+      ),
+      const SizedBox(height: 6),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          onPressed: () => context.push('/forgot-password'),
+          child: const Text('Forgot password?'),
+        ),
+      ),
+      const SizedBox(height: 8),
+      _bigBtn(_busy ? 'Signing in…' : 'Sign in', _busy ? null : _onPassword),
+      const SizedBox(height: 8),
+      _linkBtn('Use a different email/phone', () => setState(() => _step = _Step.identify)),
+    ]);
+  }
+
+  Widget _otpStep() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Code sent to ${_identifier.text}',
+          style: const TextStyle(color: kSubText, fontSize: 13)),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _code,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: '6-digit code', hintText: '••••••'),
+        autofocus: true,
+        maxLength: 6,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 24, letterSpacing: 8, color: kText),
+      ),
+      const SizedBox(height: 8),
+      _bigBtn(_busy ? 'Verifying…' : 'Verify & sign in',
+          _busy ? null : _onCode),
+      const SizedBox(height: 8),
+      _linkBtn('Use a different phone', () => setState(() => _step = _Step.identify)),
+    ]);
+  }
+
+  Widget _signupStep() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Phone ${_identifier.text} verified ✓ — tell us who you are.',
+          style: const TextStyle(color: kSubText, fontSize: 13)),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _name,
+        decoration: const InputDecoration(labelText: 'Your name', hintText: 'Priya Sharma'),
+        autofocus: true,
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _company,
+        decoration: const InputDecoration(
+          labelText: 'Company name',
+          hintText: 'The Salad House',
+        ),
+      ),
+      const SizedBox(height: 6),
+      const Text(
+          "You'll be the Owner. Add employees from the dashboard.",
+          style: TextStyle(color: kMuted, fontSize: 11)),
+      const SizedBox(height: 16),
+      _bigBtn(_busy ? 'Creating account…' : 'Create account & sign in',
+          _busy ? null : _onSignup),
+    ]);
+  }
+
+  Widget _bigBtn(String label, VoidCallback? onPressed) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(onPressed: onPressed, child: Text(label)),
+    );
+  }
+
+  Widget _linkBtn(String label, VoidCallback onPressed) {
+    return Center(
+      child: TextButton(
+        onPressed: onPressed,
+        child: Text(label, style: const TextStyle(color: kIndigoSoft)),
+      ),
+    );
+  }
+
+  Widget _banner(String text, Color tone) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.1),
+        border: Border.all(color: tone.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(text, style: TextStyle(color: tone, fontSize: 12)),
+    );
+  }
+}
+
+/// Compact language dropdown shown in the top-right of the login screen.
+/// Mirrors the web's `<select>` so a user can pick their preferred language
+/// BEFORE signing in and the entire app follows that choice afterwards.
+class _LangDropdown extends StatelessWidget {
+  const _LangDropdown();
+
+  @override
+  Widget build(BuildContext context) {
+    final current = I18n.of(context).lang;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: kBorder),
+        borderRadius: BorderRadius.circular(8),
+        color: kCard,
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<Lang>(
+          value: current,
+          isDense: true,
+          icon: const Icon(Icons.arrow_drop_down, size: 18),
+          style: const TextStyle(fontSize: 12, color: kText),
+          // The picker labels themselves stay in each language's native
+          // script regardless of the current language — so the user always
+          // recognises their option.
+          items: Lang.values
+              .map((l) => DropdownMenuItem(
+                    value: l,
+                    child: Text(l.native),
+                  ))
+              .toList(),
+          onChanged: (l) {
+            if (l != null) I18n.instance.setLang(l);
+          },
+        ),
+      ),
+    );
+  }
+}

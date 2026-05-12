@@ -1,0 +1,416 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { api } from "@/lib/api";
+
+function normalizeIndianPhone(raw: string): string {
+  const v = (raw || "").trim().replace(/[\s\-()]/g, "");
+  if (!v) return v;
+  if (v.startsWith("+")) return v;
+  if (/^[6-9]\d{9}$/.test(v)) return "+91" + v;
+  if (/^91[6-9]\d{9}$/.test(v)) return "+" + v;
+  if (/^0[6-9]\d{9}$/.test(v)) return "+91" + v.slice(1);
+  return v;
+}
+
+type State = {
+  phone: string;
+  name: string;
+  role: "employee" | "manager" | "hr" | "admin";
+  shift: "morning" | "evening";
+  employee_code: string;
+  date_of_joining: string;
+  email: string;
+};
+
+const STEPS = ["Contact", "Name", "Role & shift", "Code", "Joining", "Review"] as const;
+
+function isValidEmail(s: string): boolean {
+  if (!s) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
+}
+
+export default function InviteWizardPage() {
+  const router = useRouter();
+  const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [s, setS] = useState<State>({
+    phone: "",
+    name: "",
+    role: "employee",
+    shift: "morning",
+    employee_code: "",
+    date_of_joining: new Date().toISOString().slice(0, 10),
+    email: "",
+  });
+
+  function next() {
+    setErr(null);
+    if (step === 0) {
+      const rawPhone = s.phone.trim();
+      const rawEmail = s.email.trim();
+
+      if (!rawPhone && !rawEmail) {
+        setErr("Enter at least a phone OR an email — we send the invite link via SMS or email.");
+        return;
+      }
+
+      let normalizedPhone = "";
+      if (rawPhone) {
+        normalizedPhone = normalizeIndianPhone(rawPhone);
+        if (!/^\+\d{10,15}$/.test(normalizedPhone)) {
+          setErr("Phone looks invalid. Use 10 digits for Indian numbers (we add +91) or full international format.");
+          return;
+        }
+      }
+
+      if (rawEmail && !isValidEmail(rawEmail)) {
+        setErr("Email looks invalid. Use something like name@company.com.");
+        return;
+      }
+
+      setS({ ...s, phone: normalizedPhone, email: rawEmail.toLowerCase() });
+    }
+    if (step === 1 && s.name.trim().length < 2) {
+      setErr("Please enter the employee's full name.");
+      return;
+    }
+    setStep(Math.min(step + 1, STEPS.length - 1));
+  }
+
+  function back() {
+    setErr(null);
+    setStep(Math.max(0, step - 1));
+  }
+
+  async function send() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api("/invitations", {
+        method: "POST",
+        body: {
+          phone: s.phone.trim() || null,
+          email: s.email.trim() || null,
+          name: s.name.trim(),
+          role: s.role,
+          shift: s.shift,
+          employee_code: s.employee_code.trim() || null,
+          date_of_joining: s.date_of_joining || null,
+        },
+      });
+      router.push("/admin/employees?invited=1");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not send invite");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6 max-w-xl">
+      <div className="flex items-center justify-between">
+        <Link
+          href="/admin/employees"
+          className="text-sm text-indigo-600 hover:underline"
+        >
+          ← Back to employees
+        </Link>
+        <span className="text-xs text-slate-500">
+          Step {step + 1} of {STEPS.length}
+        </span>
+      </div>
+
+      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+        Invite an employee
+      </h1>
+
+      {/* Progress dots */}
+      <div className="flex gap-1.5">
+        {STEPS.map((label, i) => (
+          <div key={label} className="flex-1">
+            <div
+              className={`h-1.5 rounded-full transition-colors ${
+                i < step
+                  ? "bg-indigo-500"
+                  : i === step
+                    ? "bg-indigo-400"
+                    : "bg-slate-200"
+              }`}
+            />
+            <div
+              className={`mt-1 text-[10px] ${
+                i === step ? "text-indigo-700 font-medium" : "text-slate-500"
+              }`}
+            >
+              {label}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Summary chips of completed steps */}
+      {step > 0 && (
+        <div className="flex flex-wrap gap-2 text-[11px] text-slate-600">
+          {step > 0 && s.phone && <Chip label={`📱 ${s.phone}`} />}
+          {step > 0 && s.email && <Chip label={`✉️ ${s.email}`} />}
+          {step > 1 && <Chip label={`👤 ${s.name}`} />}
+          {step > 2 && <Chip label={`${s.role} · ${s.shift}`} />}
+          {step > 3 && <Chip label={`#${s.employee_code || "auto"}`} />}
+          {step > 4 && <Chip label={`📅 ${s.date_of_joining}`} />}
+        </div>
+      )}
+
+      {/* Step body */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+        {step === 0 && (
+          <StepBlock
+            title="How should we reach them?"
+            desc="Enter a phone number, an email, or both. The invite link will be sent via SMS, email, or both — whichever you provide. At least one is required."
+          >
+            <label className="block">
+              <span className="text-xs font-medium text-slate-600">Phone</span>
+              <input
+                autoFocus
+                type="tel"
+                value={s.phone}
+                onChange={(e) => setS({ ...s, phone: e.target.value })}
+                placeholder="98XXXXXXXX  or  +91 98XXXXXXXX"
+                className={`mt-1 ${inputCls}`}
+              />
+              <span className="mt-1 block text-[11px] text-slate-500">
+                Indian 10-digit numbers auto-prefix with +91.
+              </span>
+            </label>
+
+            <div className="my-4 flex items-center gap-3 text-[10px] uppercase tracking-wider text-slate-400">
+              <div className="h-px flex-1 bg-slate-200" />
+              and / or
+              <div className="h-px flex-1 bg-slate-200" />
+            </div>
+
+            <label className="block">
+              <span className="text-xs font-medium text-slate-600">Email</span>
+              <input
+                type="email"
+                value={s.email}
+                onChange={(e) => setS({ ...s, email: e.target.value })}
+                placeholder="name@company.com"
+                className={`mt-1 ${inputCls}`}
+              />
+              <span className="mt-1 block text-[11px] text-slate-500">
+                Useful for payslip delivery and password recovery later.
+              </span>
+            </label>
+          </StepBlock>
+        )}
+
+        {step === 1 && (
+          <StepBlock
+            title="What's their full name?"
+            desc="Used in the SMS, on their profile, and on payslips."
+          >
+            <input
+              autoFocus
+              value={s.name}
+              onChange={(e) => setS({ ...s, name: e.target.value })}
+              placeholder="e.g. Priya Sharma"
+              className={inputCls}
+            />
+          </StepBlock>
+        )}
+
+        {step === 2 && (
+          <StepBlock
+            title="Pick their role and shift"
+            desc="You can change this later from the employee detail page."
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <SelectField
+                label="Role"
+                value={s.role}
+                onChange={(v) => setS({ ...s, role: v as State["role"] })}
+                options={[
+                  ["employee", "Employee"],
+                  ["manager", "Manager"],
+                  ["hr", "HR"],
+                  ["admin", "Admin"],
+                ]}
+              />
+              <SelectField
+                label="Shift"
+                value={s.shift}
+                onChange={(v) => setS({ ...s, shift: v as State["shift"] })}
+                options={[
+                  ["morning", "Morning (7 AM – 4 PM)"],
+                  ["evening", "Evening (2 PM – 11 PM)"],
+                ]}
+              />
+            </div>
+          </StepBlock>
+        )}
+
+        {step === 3 && (
+          <StepBlock
+            title="Employee code"
+            desc="Internal ID for payslips and reports. Leave blank to auto-generate (e.g. TSH-16)."
+          >
+            <input
+              autoFocus
+              value={s.employee_code}
+              onChange={(e) => setS({ ...s, employee_code: e.target.value })}
+              placeholder="Auto-generated if blank"
+              className={inputCls}
+            />
+          </StepBlock>
+        )}
+
+        {step === 4 && (
+          <StepBlock
+            title="When did they join?"
+            desc="Their attendance calendar starts from this date."
+          >
+            <input
+              autoFocus
+              type="date"
+              value={s.date_of_joining}
+              onChange={(e) => setS({ ...s, date_of_joining: e.target.value })}
+              className={inputCls}
+            />
+          </StepBlock>
+        )}
+
+        {step === 5 && (
+          <StepBlock
+            title="Review and send"
+            desc="Double-check the details. Invitation link expires in 7 days."
+          >
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                Summary
+              </div>
+              <ReviewRow label="Name" value={s.name} />
+              <ReviewRow label="Phone" value={s.phone || "—"} />
+              <ReviewRow label="Email" value={s.email || "—"} />
+              <ReviewRow label="Role" value={`${s.role} · ${s.shift}`} />
+              <ReviewRow label="Code" value={s.employee_code || "auto"} />
+              <ReviewRow label="Joining" value={s.date_of_joining} />
+            </div>
+
+            <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] text-indigo-700">
+              {s.phone && s.email && "Invite will be sent via both SMS and email."}
+              {s.phone && !s.email && "Invite will be sent via SMS."}
+              {!s.phone && s.email && "Invite will be sent via email."}
+            </div>
+          </StepBlock>
+        )}
+
+        {err && (
+          <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {err}
+          </div>
+        )}
+
+        <div className="mt-6 flex gap-3">
+          {step > 0 && (
+            <button
+              type="button"
+              onClick={back}
+              className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            >
+              ← Back
+            </button>
+          )}
+          {step < STEPS.length - 1 ? (
+            <button
+              type="button"
+              onClick={next}
+              className="flex-1 rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400"
+            >
+              Next →
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={send}
+              disabled={busy}
+              className="flex-1 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-60"
+            >
+              {busy ? "Sending…" : "✓ Send invitation"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const inputCls =
+  "w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200";
+
+function StepBlock({
+  title,
+  desc,
+  children,
+}: {
+  title: string;
+  desc: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+      <p className="mt-1 text-sm text-slate-600">{desc}</p>
+      <div className="mt-4">{children}</div>
+    </div>
+  );
+}
+
+function Chip({ label }: { label: string }) {
+  return (
+    <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5">
+      {label}
+    </span>
+  );
+}
+
+function SelectField({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: [string, string][];
+}) {
+  return (
+    <label className="block">
+      <span className="text-xs font-medium text-slate-600">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500"
+      >
+        {options.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function ReviewRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-3 py-1 text-sm">
+      <span className="text-slate-500">{label}</span>
+      <span className="text-slate-900 font-medium text-right">{value}</span>
+    </div>
+  );
+}

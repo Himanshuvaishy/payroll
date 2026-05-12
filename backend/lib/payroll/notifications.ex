@@ -1,0 +1,301 @@
+defmodule Payroll.Notifications do
+  @moduledoc """
+  In-app notifications + WhatsApp/SMS push for important events
+  (new leave requests, approvals, etc).
+  """
+
+  import Ecto.Query
+  require Logger
+
+  alias Payroll.Repo
+  alias Payroll.Notifications.Notification
+  alias Payroll.Accounts.{Membership, User}
+
+  # ----- Public helpers -----
+
+  @doc """
+  Notify every admin/HR of a company that an employee applied for leave.
+  """
+  def leave_applied(company_id, %{
+        leave_request_id: req_id,
+        employee_name: employee_name,
+        leave_type_name: lt_name,
+        start_date: sd,
+        end_date: ed,
+        days: days,
+        reason: reason
+      } = args) do
+    employee_id = args[:employee_id]
+    title = "Leave request from #{employee_name}"
+
+    body =
+      "#{employee_name} applied for #{lt_name} from #{sd} to #{ed} " <>
+        "(#{days} day(s))." <> if(reason && reason != "", do: " Reason: #{reason}", else: "")
+
+    # Link the in-app notification to the employee detail page so admin can
+    # tap straight into approve/reject + full history.
+    link = if employee_id, do: "/admin/employees/#{employee_id}", else: nil
+
+    data =
+      %{
+        "leave_request_id" => req_id,
+        "employee_id" => employee_id,
+        "employee_name" => employee_name,
+        "leave_type" => lt_name,
+        "start_date" => to_string(sd),
+        "end_date" => to_string(ed),
+        "days" => to_string(days),
+        "reason" => reason || "",
+        "link" => link
+      }
+      |> Enum.reject(fn {_, v} -> is_nil(v) end)
+      |> Map.new()
+
+    notify_admins(company_id, "leave_request_created", title, body, data, link)
+  end
+
+  @doc """
+  Notify the employee that their leave was approved/rejected.
+  """
+  def leave_status_changed(employee_user_id, company_id, status, details) when is_integer(employee_user_id) do
+    %{leave_type_name: lt, start_date: sd, end_date: ed, days: days, lop_days: lop_days} = details
+
+    {emoji, verb} =
+      case status do
+        "approved" -> {"✅", "approved"}
+        "rejected" -> {"❌", "rejected"}
+        _ -> {"ℹ", status}
+      end
+
+    title = "#{emoji} Leave #{verb}"
+
+    body =
+      "Your #{lt} leave (#{sd} → #{ed}, #{days} day(s)) was #{verb}." <>
+        if(status == "approved" and lop_days && Decimal.compare(lop_days, Decimal.new(0)) == :gt,
+          do: " Note: #{lop_days} day(s) marked as Loss of Pay.",
+          else: ""
+        )
+
+    create_notification(%{
+      "user_id" => employee_user_id,
+      "company_id" => company_id,
+      "type" => "leave_request_#{status}",
+      "title" => title,
+      "body" => body,
+      "data" => Map.new(details, fn {k, v} -> {to_string(k), to_string(v)} end)
+    })
+
+    deliver_to_user(employee_user_id, body)
+
+    :ok
+  end
+
+  def leave_status_changed(_, _, _, _), do: :ok
+
+  @doc """
+  Notify every admin/HR of a company that an employee submitted a
+  reimbursement claim.
+  """
+  def reimbursement_submitted(company_id, %{
+        claim_id: claim_id,
+        employee_id: employee_id,
+        employee_name: employee_name,
+        employee_code: employee_code,
+        category: category,
+        amount: amount,
+        description: description
+      }) do
+    name = employee_name || employee_code || "An employee"
+    title = "Reimbursement from #{name}"
+
+    body =
+      "#{name} submitted a reimbursement claim for #{category} - INR #{amount}." <>
+        if(description && description != "", do: " #{description}", else: "")
+
+    link = if employee_id, do: "/admin/employees/#{employee_id}", else: "/reimbursements"
+
+    data = %{
+      "claim_id" => claim_id,
+      "employee_id" => employee_id,
+      "employee_name" => name,
+      "category" => category,
+      "amount" => to_string(amount),
+      "description" => description || "",
+      "link" => link
+    }
+
+    notify_admins(company_id, "reimbursement_submitted", title, body, data, link)
+  end
+
+  @doc """
+  Notify every admin/HR of a company that an employee did a late check-in
+  (or otherwise needs review on an attendance log).
+  """
+  def late_checkin_submitted(company_id, %{
+        log_id: log_id,
+        employee_id: employee_id,
+        employee_name: employee_name,
+        employee_code: employee_code,
+        work_date: work_date,
+        late_reason: late_reason,
+        check_in_at: check_in_at
+      }) do
+    name = employee_name || employee_code || "An employee"
+    title = "Late check-in - #{name}"
+
+    body =
+      "#{name} checked in late on #{work_date}." <>
+        if(late_reason && late_reason != "", do: " Reason: #{late_reason}", else: "")
+
+    link = if employee_id, do: "/admin/employees/#{employee_id}", else: "/attendance"
+
+    data = %{
+      "log_id" => log_id,
+      "employee_id" => employee_id,
+      "employee_name" => name,
+      "work_date" => to_string(work_date),
+      "late_reason" => late_reason || "",
+      "check_in_at" => to_string(check_in_at),
+      "link" => link
+    }
+
+    notify_admins(company_id, "late_check_in", title, body, data, link)
+  end
+
+  # ----- Core fan-out -----
+
+  defp notify_admins(company_id, type, title, body, data, link \\ nil) do
+    admin_users =
+      from(m in Membership,
+        join: u in User,
+        on: m.user_id == u.id,
+        where: m.company_id == ^company_id and m.active == true and m.role in ["owner", "admin"],
+        select: u
+      )
+      |> Repo.all()
+
+    sms_url = "https://payroll.amigo.gg" <> (link || "/dashboard")
+
+    Enum.each(admin_users, fn user ->
+      create_notification(%{
+        "user_id" => user.id,
+        "company_id" => company_id,
+        "type" => type,
+        "title" => title,
+        "body" => body,
+        "data" => data
+      })
+
+      if user.phone do
+        deliver(user.phone, "#{title}: #{body} #{sms_url}")
+      end
+    end)
+
+    :ok
+  end
+
+  defp create_notification(attrs) do
+    %Notification{}
+    |> Notification.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  defp deliver_to_user(user_id, body) do
+    case Repo.get(User, user_id) do
+      %User{phone: phone} when is_binary(phone) and phone != "" ->
+        deliver(phone, body)
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp deliver(phone, body) do
+    whatsapp_from = System.get_env("TWILIO_WHATSAPP_FROM")
+
+    cond do
+      is_binary(whatsapp_from) and whatsapp_from != "" ->
+        send_whatsapp(phone, body, whatsapp_from)
+
+      Payroll.SMS.configured?() ->
+        Payroll.SMS.send(phone, body)
+
+      true ->
+        :ok
+    end
+  end
+
+  defp send_whatsapp(phone, body, from) do
+    sid = System.get_env("TWILIO_ACCOUNT_SID")
+    token = System.get_env("TWILIO_AUTH_TOKEN")
+    to_e164 = Payroll.SMS.Twilio.to_e164(phone)
+    to = "whatsapp:" <> to_e164
+
+    case Req.post(
+           "https://api.twilio.com/2010-04-01/Accounts/#{sid}/Messages.json",
+           form: [{"To", to}, {"From", from}, {"Body", body}],
+           auth: {:basic, "#{sid}:#{token}"}
+         ) do
+      {:ok, %{status: status}} when status in 200..299 ->
+        :ok
+
+      {:ok, %{status: status, body: resp}} ->
+        Logger.warning(
+          "[Notifications] WhatsApp #{status} — falling back to SMS: #{inspect(resp)}"
+        )
+
+        Payroll.SMS.send(phone, body)
+
+      {:error, err} ->
+        Logger.warning("[Notifications] WhatsApp HTTP failed — falling back to SMS: #{inspect(err)}")
+        Payroll.SMS.send(phone, body)
+    end
+  end
+
+  # ----- Reads / mutations -----
+
+  def list_for_user(user_id, opts \\ []) do
+    limit = Keyword.get(opts, :limit, 30)
+    only_unread? = Keyword.get(opts, :unread_only, false)
+
+    base =
+      from(n in Notification,
+        where: n.user_id == ^user_id,
+        order_by: [desc: n.inserted_at],
+        limit: ^limit
+      )
+
+    q = if only_unread?, do: from(n in base, where: is_nil(n.read_at)), else: base
+
+    Repo.all(q)
+  end
+
+  def unread_count(user_id) do
+    from(n in Notification, where: n.user_id == ^user_id and is_nil(n.read_at))
+    |> Repo.aggregate(:count, :id)
+  end
+
+  def mark_read(notification_id, user_id) do
+    case Repo.get_by(Notification, id: notification_id, user_id: user_id) do
+      nil ->
+        {:error, :not_found}
+
+      n ->
+        n
+        |> Notification.changeset(%{
+          "read_at" => DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+        |> Repo.update()
+    end
+  end
+
+  def mark_all_read(user_id) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    {n, _} =
+      from(no in Notification, where: no.user_id == ^user_id and is_nil(no.read_at))
+      |> Repo.update_all(set: [read_at: now, updated_at: now])
+
+    {:ok, n}
+  end
+end

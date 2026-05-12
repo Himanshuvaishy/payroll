@@ -49,5 +49,18 @@ defmodule PayrollWeb.Endpoint do
   plug Plug.MethodOverride
   plug Plug.Head
   plug Plug.Session, @session_options
+
+  plug Corsica,
+    origins: [
+      "http://localhost:3000",
+      "http://localhost:3001",
+      "http://localhost:4300",
+      "https://payroll.amigo.gg",
+      "http://168.144.94.51:4300"
+    ],
+    allow_headers: ["content-type", "authorization", "x-company-slug"],
+    expose_headers: ["x-request-id"],
+    allow_methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+
   plug PayrollWeb.Router
 end

@@ -5,16 +5,17 @@ defmodule Payroll.Payroll.SalaryStructure do
   schema "salary_structures" do
     field :effective_from, :date
     field :ctc_annual, :decimal
-    field :currency, :string
-    field :employee_id, :id
+    field :currency, :string, default: "INR"
+
+    belongs_to :employee, Payroll.HR.Employee
+    has_many :pay_components, Payroll.Payroll.PayComponent
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
-  def changeset(salary_structure, attrs) do
-    salary_structure
-    |> cast(attrs, [:effective_from, :ctc_annual, :currency])
-    |> validate_required([:effective_from, :ctc_annual, :currency])
+  def changeset(struct, attrs) do
+    struct
+    |> cast(attrs, [:employee_id, :effective_from, :ctc_annual, :currency])
+    |> validate_required([:employee_id, :effective_from, :ctc_annual])
   end
 end

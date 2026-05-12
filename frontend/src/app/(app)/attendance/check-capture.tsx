@@ -1,0 +1,385 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+const REASON_CHIPS = [
+  "Traffic / vehicle issue",
+  "Public transport delay",
+  "Family emergency",
+  "Health / unwell",
+  "Other",
+];
+
+export function CheckCaptureModal({
+  mode,
+  busy,
+  submitError,
+  needsReason,
+  onCancel,
+  onSubmit,
+}: {
+  mode: "in" | "out";
+  busy: boolean;
+  submitError?: string | null;
+  needsReason?: boolean;
+  onCancel: () => void;
+  onSubmit: (selfie: Blob, coords: GeolocationCoordinates, lateReason?: string) => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const [step, setStep] = useState<"prep" | "preview" | "reason">("prep");
+  const [reasonChip, setReasonChip] = useState<string>("");
+  const [reasonText, setReasonText] = useState<string>("");
+  const [coords, setCoords] = useState<GeolocationCoordinates | null>(null);
+  const [photoBlob, setPhotoBlob] = useState<Blob | null>(null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [locReady, setLocReady] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  function requestLocation() {
+    if (!("geolocation" in navigator)) {
+      setErr("Your browser doesn't support location services.");
+      return;
+    }
+    setErr(null);
+    setLocReady(false);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords(pos.coords);
+        setLocReady(true);
+      },
+      (e) => {
+        const friendly =
+          e.code === 1
+            ? "Permission denied. In Chrome: click the lock icon next to the URL → Site settings → Location → Allow, then click Retry."
+            : e.code === 2
+              ? "Position unavailable. Move somewhere with GPS / WiFi signal and try again."
+              : e.code === 3
+                ? "Timed out fetching your location. Try again."
+                : e.message;
+        setErr(`Location: ${friendly}`);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+        setCameraReady(true);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Could not access camera";
+        setErr(`Camera: ${msg}. Please allow camera access and try again.`);
+      }
+    }
+
+    void startCamera();
+    void requestLocation();
+
+    return () => {
+      cancelled = true;
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function capture() {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    if (!w || !h) {
+      setErr("Camera not ready yet.");
+      return;
+    }
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, w, h);
+    canvas.toBlob(
+      (b) => {
+        if (!b) {
+          setErr("Could not capture photo.");
+          return;
+        }
+        if (photoUrl) URL.revokeObjectURL(photoUrl);
+        setPhotoBlob(b);
+        setPhotoUrl(URL.createObjectURL(b));
+        setStep("preview");
+      },
+      "image/jpeg",
+      0.85
+    );
+  }
+
+  function retake() {
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    setPhotoUrl(null);
+    setPhotoBlob(null);
+    setStep("prep");
+  }
+
+  function confirm() {
+    if (!photoBlob || !coords) return;
+    onSubmit(photoBlob, coords);
+  }
+
+  function confirmWithReason() {
+    if (!photoBlob || !coords) return;
+    const reason = reasonChip === "Other" || reasonChip === ""
+      ? reasonText.trim()
+      : `${reasonChip}${reasonText.trim() ? ` — ${reasonText.trim()}` : ""}`;
+    if (!reason) return;
+    onSubmit(photoBlob, coords, reason);
+  }
+
+  // When parent reports backend asked for a reason, jump to reason step.
+  useEffect(() => {
+    if (needsReason) setStep("reason");
+  }, [needsReason]);
+
+  const ready = cameraReady && locReady && !err;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/80 p-2 sm:p-8">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-semibold tracking-tight">
+              {mode === "in" ? "Check in" : "Check out"}
+            </h3>
+            <p className="text-xs text-slate-500">
+              We need a quick selfie and your location to record this.
+            </p>
+          </div>
+          <button onClick={onCancel} className="text-sm text-slate-600 hover:text-slate-800">
+            ✕
+          </button>
+        </div>
+
+        <div className="mb-4 grid grid-cols-2 gap-2 text-[11px]">
+          <PermPill label="Camera" ok={cameraReady} />
+          <PermPill label="Location" ok={locReady} />
+        </div>
+
+        {step === "prep" && (
+          <>
+            <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="h-full w-full object-cover"
+                style={{ transform: "scaleX(-1)" }}
+              />
+            </div>
+            <canvas ref={canvasRef} className="hidden" />
+
+            {err && (
+              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <div>{err}</div>
+                {err.startsWith("Location") && (
+                  <button
+                    type="button"
+                    onClick={requestLocation}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-rose-700 px-2 py-1 text-rose-700 hover:bg-rose-900/40"
+                  >
+                    🔄 Retry location
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={onCancel}
+                className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm text-slate-800 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={capture}
+                disabled={!ready}
+                className="flex-1 rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+              >
+                📸 Take selfie
+              </button>
+            </div>
+            {!ready && !err && (
+              <p className="mt-3 text-center text-[11px] text-slate-500">
+                Waiting for camera &amp; location permissions…
+              </p>
+            )}
+          </>
+        )}
+
+        {step === "preview" && (
+          <>
+            {photoUrl && (
+              <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photoUrl} alt="Selfie preview" className="h-full w-full object-cover" />
+              </div>
+            )}
+
+            {submitError && (
+              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                ⚠ {submitError}
+              </div>
+            )}
+
+            {coords && (
+              <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+                📍 {coords.latitude.toFixed(5)}, {coords.longitude.toFixed(5)}
+                {typeof coords.accuracy === "number" && (
+                  <span className="ml-1 text-indigo-700/60">
+                    (±{Math.round(coords.accuracy)} m)
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={retake}
+                className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm text-slate-800 hover:bg-slate-100"
+              >
+                Retake
+              </button>
+              <button
+                onClick={confirm}
+                disabled={busy || !photoBlob || !coords}
+                className={`flex-1 rounded-lg px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60 ${
+                  mode === "in"
+                    ? "bg-emerald-500 hover:bg-emerald-400"
+                    : "bg-rose-500 hover:bg-rose-400"
+                }`}
+              >
+                {busy ? "Sending…" : mode === "in" ? "Confirm check in" : "Confirm check out"}
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === "reason" && (
+          <>
+            <div className="rounded-xl border border-amber-300 bg-amber-900/20 p-4">
+              <div className="text-sm font-semibold text-amber-700">⚠ Late check-in</div>
+              <p className="mt-1 text-xs text-amber-800/70">
+                You&apos;re past your shift window. You can still mark attendance — pick a
+                reason and your admin will review it.
+              </p>
+            </div>
+
+            <div className="mt-4">
+              <div className="text-xs font-medium text-slate-600 mb-2">Reason</div>
+              <div className="flex flex-wrap gap-2">
+                {REASON_CHIPS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setReasonChip(c)}
+                    className={`rounded-full border px-3 py-1.5 text-xs transition ${
+                      reasonChip === c
+                        ? "border-indigo-400 bg-indigo-100 text-indigo-800"
+                        : "border-slate-300 bg-white text-slate-400 hover:bg-slate-100"
+                    }`}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="mt-4 block">
+              <span className="text-xs font-medium text-slate-600">
+                {reasonChip === "Other" ? "Tell us more *" : "Add a note (optional)"}
+              </span>
+              <textarea
+                rows={2}
+                value={reasonText}
+                onChange={(e) => setReasonText(e.target.value)}
+                placeholder={
+                  reasonChip === "Other"
+                    ? "What happened?"
+                    : "Anything you want admin to know"
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+            </label>
+
+            {submitError && (
+              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                ⚠ {submitError}
+              </div>
+            )}
+
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={() => setStep("preview")}
+                className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm text-slate-800 hover:bg-slate-100"
+              >
+                Back
+              </button>
+              <button
+                onClick={confirmWithReason}
+                disabled={
+                  busy ||
+                  !reasonChip ||
+                  (reasonChip === "Other" && !reasonText.trim())
+                }
+                className="flex-1 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-400 disabled:opacity-60"
+              >
+                {busy ? "Sending…" : "Submit for review"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PermPill({ label, ok }: { label: string; ok: boolean }) {
+  return (
+    <div
+      className={`flex items-center gap-2 rounded-lg border px-2 py-1 ${
+        ok
+          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+          : "border-slate-300 bg-white text-slate-600"
+      }`}
+    >
+      <span>{ok ? "✓" : "…"}</span>
+      <span className="font-medium">{label}</span>
+      <span className="ml-auto text-[10px] uppercase tracking-wider opacity-70">
+        {ok ? "ready" : "asking"}
+      </span>
+    </div>
+  );
+}

@@ -1,0 +1,669 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/lib/auth";
+import { api, setCompanySlug, setToken, type LoginResponse } from "@/lib/api";
+import { LanguageSwitcher, useT } from "@/lib/i18n";
+import { PasswordInput } from "@/components/password-input";
+
+type Step = "identify" | "password" | "otp" | "signup";
+type Mode = "email" | "phone" | "unknown";
+
+function detectMode(value: string): Mode {
+  const v = value.trim();
+  if (!v) return "unknown";
+  if (v.includes("@")) return "email";
+  if (/^[+\d][\d\s\-()]{5,}$/.test(v)) return "phone";
+  return "unknown";
+}
+
+// Auto-prefix +91 for 10-digit Indian mobile numbers entered without code.
+function normalizePhone(raw: string): string {
+  const v = raw.trim().replace(/[\s\-()]/g, "");
+  if (!v) return v;
+  if (v.startsWith("+")) return v;
+  // Bare 10-digit Indian mobile (starts 6/7/8/9)
+  if (/^[6-9]\d{9}$/.test(v)) return "+91" + v;
+  // 12 digits starting with 91 → add the +
+  if (/^91[6-9]\d{9}$/.test(v)) return "+" + v;
+  // 11 digits starting with 0 → strip the leading 0 and prepend +91
+  if (/^0[6-9]\d{9}$/.test(v)) return "+91" + v.slice(1);
+  return v;
+}
+
+export default function HomePage() {
+  const { loading, me, refresh, logout } = useAuth();
+  const router = useRouter();
+  const { t } = useT();
+
+  const [step, setStep] = useState<Step>("identify");
+  // Both Email and Phone inputs are shown at the same time on the identify
+  // step. The user fills whichever one they prefer; submit picks email-first
+  // if both happen to be filled.
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  // `identifier` keeps the original semantics for the password / OTP steps
+  // (it stores whichever value was submitted on the identify step).
+  const [identifier, setIdentifier] = useState("");
+  const [resolvedMode, setResolvedMode] = useState<"email" | "phone">("email");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [info, setInfo] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [signupName, setSignupName] = useState("");
+  const [signupCompany, setSignupCompany] = useState("");
+
+  // Already signed in? send to dashboard.
+  useEffect(() => {
+    if (!loading && me) router.replace("/dashboard");
+  }, [loading, me, router]);
+
+  // Resend cooldown countdown
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Loading…
+      </div>
+    );
+  }
+
+  // Already signed-in flash protection
+  if (me) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 px-6 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 text-2xl font-bold text-indigo-600">
+          ₹
+        </div>
+        <div className="text-lg font-semibold text-slate-900">
+          {t("welcomeBack")}, {me.user.name.split(" ")[0]}
+        </div>
+        <Link
+          href="/dashboard"
+          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+        >
+          → Dashboard
+        </Link>
+        <button onClick={logout} className="text-xs text-slate-600 hover:text-slate-800">
+          {t("sign_out")}
+        </button>
+      </div>
+    );
+  }
+
+  // ---- Step handlers ----
+
+  async function onIdentifierSubmit(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setInfo(null);
+
+    const emailTrim = email.trim();
+    const phoneTrim = phone.trim();
+
+    // Neither filled → ask for one
+    if (!emailTrim && !phoneTrim) {
+      setErr("Enter either your email or phone number.");
+      return;
+    }
+
+    // Email takes priority if both are filled — password flow is shorter.
+    if (emailTrim) {
+      if (!emailTrim.includes("@")) {
+        setErr("That doesn't look like a valid email address.");
+        return;
+      }
+      setIdentifier(emailTrim);
+      setResolvedMode("email");
+      setStep("password");
+      return;
+    }
+
+    // Phone-only path → auto-prefix +91 for bare Indian mobiles.
+    const phoneNorm = normalizePhone(phoneTrim);
+    if (!/^[+\d][\d\s\-()]{5,}$/.test(phoneNorm)) {
+      setErr("That doesn't look like a valid phone number.");
+      return;
+    }
+    setIdentifier(phoneNorm);
+    setResolvedMode("phone");
+
+    setBusy(true);
+    try {
+      const res = await api<{ sent: boolean; channels?: string[] }>(
+        "/auth/otp/request",
+        { method: "POST", body: { phone: phoneNorm }, auth: false }
+      );
+      const ch = (res.channels || []).join(", ") || "your phone";
+      setInfo(`Code sent via ${ch}. Check your messages — it expires in 5 minutes.`);
+      setCooldown(30);
+      setStep("otp");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not send code");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendCode() {
+    if (cooldown > 0) return;
+    setErr(null);
+    setBusy(true);
+    try {
+      await api("/auth/otp/request", {
+        method: "POST",
+        body: { phone: normalizePhone(identifier) },
+        auth: false,
+      });
+      setInfo("Code re-sent.");
+      setCooldown(30);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not resend");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onPasswordSubmit(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setBusy(true);
+    try {
+      const res = await api<LoginResponse>("/auth/login", {
+        method: "POST",
+        body: {
+          identifier: detectMode(identifier) === "phone" ? normalizePhone(identifier) : identifier.trim(),
+          password,
+        },
+        auth: false,
+      });
+      setToken(res.token);
+      if (res.memberships.length > 1) {
+        router.replace("/select-company");
+      } else {
+        if (res.memberships[0]?.company.slug) setCompanySlug(res.memberships[0].company.slug);
+        await refresh();
+        router.replace("/dashboard");
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Sign in failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCodeSubmit(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setBusy(true);
+    try {
+      const res = await api<LoginResponse & { needs_signup?: boolean }>(
+        "/auth/otp/verify",
+        {
+          method: "POST",
+          body: { phone: normalizePhone(identifier), code },
+          auth: false,
+        }
+      );
+
+      if (res.needs_signup) {
+        setInfo("Phone verified! Just two more details and you're in.");
+        setStep("signup");
+        return;
+      }
+
+      setToken(res.token);
+      if (res.memberships.length > 1) {
+        router.replace("/select-company");
+      } else {
+        if (res.memberships[0]?.company.slug) setCompanySlug(res.memberships[0].company.slug);
+        await refresh();
+        router.replace("/dashboard");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Verify failed";
+      if (msg.includes("invalid")) setErr("That code is incorrect. Try again.");
+      else if (msg.includes("expired")) setErr("Code expired. Send a new one.");
+      else if (msg.includes("not_found")) setErr("Send the code first.");
+      else if (msg.includes("too_many")) setErr("Too many attempts. Send a new code.");
+      else setErr(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onSignupSubmit(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    const name = signupName.trim();
+    const companyName = signupCompany.trim();
+    if (!name || !companyName) {
+      setErr("Both name and company are required.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      // Reuse the same OTP code (still valid until consumed) to create account.
+      const res = await api<LoginResponse>("/auth/otp/verify", {
+        method: "POST",
+        body: {
+          phone: normalizePhone(identifier),
+          code,
+          name,
+          company_name: companyName,
+        },
+        auth: false,
+      });
+      setToken(res.token);
+      if (res.memberships && res.memberships.length > 1) {
+        router.replace("/select-company");
+      } else {
+        if (res.memberships?.[0]?.company.slug) setCompanySlug(res.memberships[0].company.slug);
+        await refresh();
+        router.replace("/dashboard");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Sign up failed";
+      if (msg.includes("expired") || msg.includes("not_found")) {
+        setErr("Verification expired. Please request a new code.");
+        setStep("identify");
+      } else {
+        setErr(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function changeIdentifier() {
+    setStep("identify");
+    setEmail("");
+    setPhone("");
+    setIdentifier("");
+    setPassword("");
+    setCode("");
+    setSignupName("");
+    setSignupCompany("");
+    setErr(null);
+    setInfo(null);
+  }
+
+  return (
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50">
+      {/* LEFT: pitch */}
+      <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
+        <div className="absolute inset-0 pointer-events-none opacity-40 [background-image:radial-gradient(circle_at_20%_10%,rgba(129,140,248,0.25),transparent_45%),radial-gradient(circle_at_80%_70%,rgba(99,102,241,0.18),transparent_55%)]" />
+
+        <div className="relative">
+          <span className="inline-flex items-center gap-2 rounded-full border border-indigo-300 bg-indigo-50 px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-indigo-700">
+            <span className="text-indigo-700">✦</span> {t("builtFor")}
+          </span>
+
+          <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl lg:text-6xl">
+            {t("appName")}
+          </h1>
+
+          <p className="mt-5 max-w-xl text-base text-indigo-700 sm:text-lg">
+            {t("taglineLong")}
+          </p>
+        </div>
+
+        <ul className="relative mt-10 space-y-3 text-sm text-indigo-700">
+          {[
+            { icon: "🕒", title: t("feature1Title"), body: t("feature1Body") },
+            { icon: "📅", title: t("feature2Title"), body: t("feature2Body") },
+            { icon: "₹", title: t("feature3Title"), body: t("feature3Body") },
+          ].map((f) => (
+            <li key={f.title} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-base text-indigo-700">
+                {f.icon}
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-white">{f.title}</div>
+                <div className="text-xs text-indigo-700">{f.body}</div>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        <div className="relative mt-10 text-xs text-indigo-700/60">{t("noCardRequired")}</div>
+      </section>
+
+      {/* RIGHT: smart sign-in */}
+      <section className="flex flex-col justify-start px-5 pt-6 pb-12 sm:px-12 sm:py-12 lg:items-center lg:justify-center">
+        {/* Mobile-only hero — gives the page real content at the top instead
+            of empty space. Hidden on lg where the left pitch panel takes over. */}
+        <div className="lg:hidden mb-6 -mx-5 px-5 pt-2 pb-6 bg-gradient-to-br from-indigo-100/40 via-indigo-50 to-transparent">
+          <div className="flex items-center justify-between gap-2">
+            <Link href="/" className="flex items-center gap-2">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 text-xl font-bold text-indigo-700">
+                ₹
+              </div>
+              <span className="text-lg font-semibold tracking-tight text-slate-900">
+                {t("appName")}
+              </span>
+            </Link>
+            <LanguageSwitcher variant="compact" />
+          </div>
+
+          <span className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-indigo-300 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-indigo-700">
+            ✦ {t("builtFor")}
+          </span>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
+            {t("appName")}
+          </h1>
+          <p className="mt-2 text-sm text-indigo-700">{t("taglineShort")}</p>
+        </div>
+
+        <div className="w-full max-w-md">
+          <div className="hidden lg:flex mb-8 items-center justify-between gap-2">
+            <Link href="/" className="flex items-center gap-2">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 text-lg font-bold text-indigo-600">
+                ₹
+              </div>
+              <span className="text-lg font-semibold tracking-tight text-slate-900">{t("appName")}</span>
+            </Link>
+            <LanguageSwitcher variant="compact" />
+          </div>
+
+          {/* STEP: identify */}
+          {step === "identify" && (
+            <>
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+                {t("welcomeBack")}
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">{t("taglineLong")}</p>
+
+              <form onSubmit={onIdentifierSubmit} className="mt-8 space-y-4">
+                {/* Email field */}
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">
+                    ✉ Email address
+                  </span>
+                  <input
+                    autoFocus
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setErr(null);
+                    }}
+                    placeholder="you@company.com"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <span className="mt-1 block text-[11px] text-slate-500">
+                    We&apos;ll ask for your password on the next step.
+                  </span>
+                </label>
+
+                {/* "or" divider */}
+                <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-500">
+                  <span className="h-px flex-1 bg-slate-200" />
+                  <span>or</span>
+                  <span className="h-px flex-1 bg-slate-200" />
+                </div>
+
+                {/* Phone field */}
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">
+                    📱 Mobile number
+                  </span>
+                  <input
+                    type="tel"
+                    autoComplete="tel"
+                    inputMode="tel"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      setErr(null);
+                    }}
+                    placeholder="+91 98XXXXXXXX"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <span className="mt-1 block text-[11px] text-slate-500">
+                    We&apos;ll send a 6-digit code via SMS / WhatsApp.
+                    {!phone.trim().startsWith("+") &&
+                      /^[6-9]\d{9}$/.test(phone.trim().replace(/[\s\-()]/g, "")) && (
+                        <span className="ml-1 text-indigo-700">
+                          → will dial as <b>+91 {phone.trim().replace(/[\s\-()]/g, "")}</b>
+                        </span>
+                      )}
+                  </span>
+                </label>
+
+                {err && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    {err}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:opacity-60"
+                >
+                  {busy ? t("sending") : t("continueBtn")} →
+                </button>
+
+                <p className="text-center text-[11px] text-slate-500">
+                  Fill in either one — whichever is easier for you.
+                </p>
+              </form>
+            </>
+          )}
+
+          {/* STEP: password (after email) */}
+          {step === "password" && (
+            <>
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+                {t("password")}
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">
+                Signing in as <span className="text-slate-800">{identifier}</span>{" "}
+                <button
+                  type="button"
+                  onClick={changeIdentifier}
+                  className="ml-1 text-indigo-600 hover:underline"
+                >
+                  change
+                </button>
+              </p>
+
+              <form onSubmit={onPasswordSubmit} className="mt-8 space-y-4">
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">{t("password")}</span>
+                  <div className="mt-1">
+                    <PasswordInput
+                      autoFocus
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </div>
+                </label>
+
+                <div className="flex justify-end">
+                  <Link href="/forgot-password" className="text-xs text-indigo-600 hover:underline">
+                    {t("forgotPassword")}
+                  </Link>
+                </div>
+
+                {err && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    {err}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:opacity-60"
+                >
+                  {busy ? t("signingIn") : t("ctaSignIn")}
+                </button>
+              </form>
+            </>
+          )}
+
+          {/* STEP: OTP (after phone) */}
+          {step === "otp" && (
+            <>
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+                {t("code6digit")}
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">
+                Code sent to <span className="text-slate-800">{identifier}</span>{" "}
+                <button
+                  type="button"
+                  onClick={changeIdentifier}
+                  className="ml-1 text-indigo-600 hover:underline"
+                >
+                  change
+                </button>
+              </p>
+
+              <form onSubmit={onCodeSubmit} className="mt-8 space-y-4">
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">{t("code6digit")}</span>
+                  <input
+                    autoFocus
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={6}
+                    autoComplete="one-time-code"
+                    required
+                    value={code}
+                    onChange={(e) =>
+                      setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-center text-2xl tracking-[0.5em] font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    placeholder="••••••"
+                  />
+                </label>
+
+                {info && !err && (
+                  <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+                    {info}
+                  </div>
+                )}
+
+                {err && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    {err}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy || code.length !== 6}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:opacity-60"
+                >
+                  {busy ? t("verifying") : t("verifyAndSignIn")}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={resendCode}
+                  disabled={busy || cooldown > 0}
+                  className="w-full text-center text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
+                >
+                  {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
+                </button>
+              </form>
+            </>
+          )}
+
+          {/* STEP: signup (after OTP verifies an unknown phone) */}
+          {step === "signup" && (
+            <>
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+                Quick setup
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">
+                Phone <span className="text-slate-800">{identifier}</span> verified ✓ —
+                tell us who you are.
+              </p>
+
+              <form onSubmit={onSignupSubmit} className="mt-8 space-y-4">
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Your name</span>
+                  <input
+                    autoFocus
+                    required
+                    value={signupName}
+                    onChange={(e) => setSignupName(e.target.value)}
+                    placeholder="Priya Sharma"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Company name</span>
+                  <input
+                    required
+                    value={signupCompany}
+                    onChange={(e) => setSignupCompany(e.target.value)}
+                    placeholder="The Salad House"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <span className="mt-1 block text-[11px] text-slate-500">
+                    You&apos;ll be the Owner. Add employees from the dashboard.
+                  </span>
+                </label>
+
+                {info && !err && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                    {info}
+                  </div>
+                )}
+
+                {err && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    {err}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:opacity-60"
+                >
+                  {busy ? "Creating account…" : "Create account & sign in"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={changeIdentifier}
+                  className="w-full text-center text-xs text-slate-600 hover:text-slate-800"
+                >
+                  Use a different phone
+                </button>
+              </form>
+            </>
+          )}
+
+          <p className="mt-8 text-center text-xs text-slate-500">
+            {t("newCompany")}{" "}
+            <Link href="/register" className="text-indigo-600 hover:underline">
+              {t("ctaCreateAccount")}
+            </Link>
+          </p>
+
+          <p className="mt-3 text-center text-[10px] text-slate-600">{t("employeeNote")}</p>
+        </div>
+      </section>
+    </div>
+  );
+}

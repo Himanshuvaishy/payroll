@@ -1,0 +1,717 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { api, type Employee } from "@/lib/api";
+
+function normalizeIndianPhone(raw: string): string {
+  const v = (raw || "").trim().replace(/[\s\-()]/g, "");
+  if (!v) return v;
+  if (v.startsWith("+")) return v;
+  if (/^[6-9]\d{9}$/.test(v)) return "+91" + v;
+  if (/^91[6-9]\d{9}$/.test(v)) return "+" + v;
+  if (/^0[6-9]\d{9}$/.test(v)) return "+91" + v.slice(1);
+  return v;
+}
+
+type Invitation = {
+  id: number;
+  email: string | null;
+  name?: string;
+  role: string;
+  employee_code?: string;
+  expires_at: string;
+  accepted_at?: string;
+  created_at: string;
+};
+
+type EditState = {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  employee_code: string;
+  date_of_joining: string;
+  pan: string;
+  status: string;
+  shift: string;
+};
+
+type InviteFormState = {
+  email: string;
+  name: string;
+  phone: string;
+  role: "employee" | "manager" | "hr" | "admin";
+  employee_code: string;
+  date_of_joining: string;
+};
+
+const emptyInvite: InviteFormState = {
+  email: "",
+  name: "",
+  phone: "",
+  role: "employee",
+  employee_code: "",
+  date_of_joining: new Date().toISOString().slice(0, 10),
+};
+
+type InviteSuccess = {
+  email: string | null;
+  phone?: string;
+  url: string;
+  smsSent: boolean;
+};
+
+export default function EmployeesAdminPage() {
+  const router = useRouter();
+  const [items, setItems] = useState<Employee[]>([]);
+  const [pending, setPending] = useState<Invitation[]>([]);
+  const [editing, setEditing] = useState<EditState | null>(null);
+  const [inviting, setInviting] = useState<InviteFormState | null>(null);
+  const [success, setSuccess] = useState<InviteSuccess | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+
+  async function load() {
+    const [emps, invs] = await Promise.all([
+      api<{ data: Employee[] }>("/employees"),
+      api<{ data: Invitation[] }>("/invitations").catch(() => ({ data: [] })),
+    ]);
+    setItems(emps.data);
+    setPending(invs.data.filter((i) => !i.accepted_at));
+  }
+
+  useEffect(() => {
+    void load();
+
+    // Auto-refresh: poll every 20 s, and refresh when window regains focus
+    // (admins coming back to the tab should see invitee acceptances right away)
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 20_000);
+
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, []);
+
+  const visibleItems = showArchived ? items : items.filter((e) => e.status === "active");
+  const archivedCount = items.filter((e) => e.status !== "active").length;
+
+  function startEdit(e: Employee) {
+    setEditing({
+      id: e.id,
+      name: e.user?.name || "",
+      email: e.user?.email || "",
+      phone: e.user?.phone || "",
+      employee_code: e.employee_code,
+      date_of_joining: e.date_of_joining,
+      pan: e.pan || "",
+      status: e.status,
+      shift: (e as Employee & { shift?: string }).shift || "morning",
+    });
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    setBusy(true);
+    try {
+      await api(`/employees/${editing.id}`, { method: "PATCH", body: editing });
+      setEditing(null);
+      await load();
+    } catch (err) {
+      alert("Save failed: " + (err instanceof Error ? err.message : "unknown"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendInvite(e: FormEvent) {
+    e.preventDefault();
+    if (!inviting) return;
+    setBusy(true);
+    try {
+      const phone = normalizeIndianPhone(inviting.phone);
+      const email = inviting.email.trim();
+      const payload = { ...inviting, phone, email: email || null };
+
+      const res = await api<{
+        data: Invitation & { phone?: string };
+        invite_url: string;
+        sms_sent: boolean;
+      }>("/invitations", { method: "POST", body: payload });
+      setSuccess({
+        email: res.data.email,
+        phone: inviting.phone,
+        url: res.invite_url,
+        smsSent: res.sms_sent,
+      });
+      setInviting(null);
+      await load();
+    } catch (err) {
+      alert("Invite failed: " + (err instanceof Error ? err.message : "unknown"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: number) {
+    if (
+      !confirm(
+        "Remove this employee?\n\n• They lose access immediately\n• Records are preserved (Indian payroll law)\n• Restore via 'Show archived'"
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      await api(`/employees/${id}`, { method: "DELETE" });
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reactivate(id: number) {
+    setBusy(true);
+    try {
+      await api(`/employees/${id}/reactivate`, { method: "POST" });
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeInvite(id: number) {
+    if (!confirm("Cancel this invitation?")) return;
+    setBusy(true);
+    try {
+      await api(`/invitations/${id}`, { method: "DELETE" });
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Employees</h1>
+        <div className="flex items-center gap-3">
+          {archivedCount > 0 && (
+            <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => setShowArchived(e.target.checked)}
+                className="rounded border-slate-300 bg-slate-100"
+              />
+              Show {archivedCount} archived
+            </label>
+          )}
+          <Link
+            href="/admin/employees/import"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+          >
+            📁 Import Excel
+          </Link>
+          <Link
+            href="/admin/employees/invite"
+            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+          >
+            + Invite employee
+          </Link>
+        </div>
+      </div>
+
+      {success && <SuccessBanner success={success} onClose={() => setSuccess(null)} />}
+
+      {inviting && (
+        <InviteForm
+          state={inviting}
+          setState={setInviting}
+          onSubmit={sendInvite}
+          onCancel={() => setInviting(null)}
+          busy={busy}
+        />
+      )}
+
+      {editing && (
+        <EditForm
+          state={editing}
+          setState={setEditing}
+          onSubmit={saveEdit}
+          onCancel={() => setEditing(null)}
+          busy={busy}
+        />
+      )}
+
+      {pending.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="mb-3 text-sm font-semibold">Pending invitations</h2>
+          <div className="overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[560px]">
+            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="pb-2">Email</th>
+                <th className="pb-2">Role</th>
+                <th className="pb-2">Sent</th>
+                <th className="pb-2">Expires</th>
+                <th className="pb-2 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pending.map((inv) => (
+                <tr key={inv.id} className="border-b border-slate-200/50">
+                  <td className="py-2">{inv.email || <span className="text-slate-500">—</span>}</td>
+                  <td className="py-2 text-xs uppercase tracking-wider">{inv.role}</td>
+                  <td className="py-2 text-slate-600 text-xs">
+                    {new Date(inv.created_at).toLocaleDateString()}
+                  </td>
+                  <td className="py-2 text-slate-600 text-xs">
+                    {new Date(inv.expires_at).toLocaleDateString()}
+                  </td>
+                  <td className="py-2 text-right">
+                    <button
+                      onClick={() => revokeInvite(inv.id)}
+                      className="text-xs text-rose-700 hover:text-rose-700"
+                    >
+                      Cancel
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </section>
+      )}
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="mb-3 text-sm font-semibold">Active employees</h2>
+
+        {/* Mobile cards */}
+        <ul className="space-y-2 sm:hidden">
+          {visibleItems.length === 0 ? (
+            <li className="rounded-xl border border-slate-200 bg-white p-4 text-center text-sm text-slate-500">
+              {items.length === 0
+                ? 'No employees yet — tap "+ Invite employee" to get started.'
+                : "No active employees."}
+            </li>
+          ) : (
+            visibleItems.map((e) => (
+              <li
+                key={e.id}
+                className="rounded-xl border border-slate-200 bg-white p-3"
+              >
+                <Link href={`/admin/employees/${e.id}`} className="block">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">
+                        {e.user?.name || "—"}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-600">
+                        <span className="font-mono">{e.employee_code}</span>
+                        <span>·</span>
+                        <span>{e.designation?.title || e.department?.name || "Employee"}</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                        {e.user?.email}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                        e.status === "active"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-slate-50 text-slate-600"
+                      }`}
+                    >
+                      {e.status}
+                    </span>
+                  </div>
+                  <div className="mt-2 text-[11px] text-slate-500">
+                    Joined {e.date_of_joining || "—"}
+                  </div>
+                </Link>
+                <div className="mt-2 flex gap-2 border-t border-slate-200 pt-2">
+                  <button
+                    onClick={() => startEdit(e)}
+                    className="flex-1 rounded-md bg-indigo-100 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                  >
+                    Edit
+                  </button>
+                  {e.status === "active" ? (
+                    <button
+                      onClick={() => remove(e.id)}
+                      className="flex-1 rounded-md bg-rose-100 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => reactivate(e.id)}
+                      className="flex-1 rounded-md bg-emerald-100 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                    >
+                      Restore
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))
+          )}
+        </ul>
+
+        {/* Desktop table */}
+        <div className="hidden sm:block overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[720px]">
+          <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+            <tr>
+              <th className="pb-2">Code</th>
+              <th className="pb-2">Name</th>
+              <th className="pb-2">Department</th>
+              <th className="pb-2">Designation</th>
+              <th className="pb-2">Joined</th>
+              <th className="pb-2">Status</th>
+              <th className="pb-2 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visibleItems.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-6 text-center text-sm text-slate-500">
+                  {items.length === 0
+                    ? 'No employees yet — click "+ Invite employee" to get started.'
+                    : "No active employees."}
+                </td>
+              </tr>
+            )}
+            {visibleItems.map((e) => (
+              <tr
+                key={e.id}
+                className="border-b border-slate-200/50 cursor-pointer hover:bg-slate-50 transition"
+                onClick={(ev) => {
+                  if ((ev.target as HTMLElement).closest("button, a")) return;
+                  router.push(`/admin/employees/${e.id}`);
+                }}
+              >
+                <td className="py-2 font-mono text-xs">{e.employee_code}</td>
+                <td className="py-2">
+                  <div className="font-bold text-slate-900">{e.user?.name}</div>
+                  <div className="text-xs text-slate-600">{e.user?.email}</div>
+                </td>
+                <td className="py-2">{e.department?.name || "—"}</td>
+                <td className="py-2">{e.designation?.title || "—"}</td>
+                <td className="py-2 text-slate-600">{e.date_of_joining}</td>
+                <td className="py-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                      e.status === "active"
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-slate-50 text-slate-600"
+                    }`}
+                  >
+                    {e.status}
+                  </span>
+                </td>
+                <td className="py-2 text-right">
+                  <Link
+                    href={`/admin/employees/${e.id}`}
+                    className="text-xs text-slate-400 hover:text-slate-900 mr-3"
+                    onClick={(ev) => ev.stopPropagation()}
+                  >
+                    View
+                  </Link>
+                  <button
+                    onClick={(ev) => { ev.stopPropagation(); startEdit(e); }}
+                    className="text-xs text-indigo-600 hover:text-indigo-700 mr-3"
+                  >
+                    Edit
+                  </button>
+                  {e.status === "active" ? (
+                    <button
+                      onClick={(ev) => { ev.stopPropagation(); remove(e.id); }}
+                      className="text-xs text-rose-700 hover:text-rose-700"
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button
+                      onClick={(ev) => { ev.stopPropagation(); reactivate(e.id); }}
+                      className="text-xs text-emerald-700 hover:text-emerald-700"
+                    >
+                      Restore
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      </section>
+    </div>
+  );
+}
+
+function SuccessBanner({
+  success,
+  onClose,
+}: {
+  success: InviteSuccess;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  function copy() {
+    navigator.clipboard.writeText(success.url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+      <div className="flex items-start justify-between">
+        <div>
+          <h3 className="font-medium text-emerald-700">
+            Invitation created for {success.email || success.phone || "employee"}
+          </h3>
+          <p className="mt-1 text-xs text-emerald-700/70">
+            {success.smsSent
+              ? `SMS sent to ${success.phone ?? "their phone"}. They'll receive a link to set their password.`
+              : "SMS could not be sent — copy the link below and share it manually."}
+          </p>
+        </div>
+        <button onClick={onClose} className="text-xs text-emerald-700/60 hover:text-emerald-700">
+          Dismiss
+        </button>
+      </div>
+      <div className="mt-3 flex items-center gap-2">
+        <code className="flex-1 rounded-lg bg-white px-3 py-2 text-[11px] font-mono text-slate-400 truncate">
+          {success.url}
+        </code>
+        <button
+          onClick={copy}
+          className="rounded-lg bg-emerald-100 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+        >
+          {copied ? "Copied!" : "Copy link"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function InviteForm({
+  state,
+  setState,
+  onSubmit,
+  onCancel,
+  busy,
+}: {
+  state: InviteFormState;
+  setState: (s: InviteFormState) => void;
+  onSubmit: (e: FormEvent) => void;
+  onCancel: () => void;
+  busy: boolean;
+}) {
+  const upd = <K extends keyof InviteFormState>(k: K, v: InviteFormState[K]) =>
+    setState({ ...state, [k]: v });
+
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-3"
+    >
+      <h2 className="md:col-span-3 text-sm font-semibold">Invite an employee</h2>
+      <p className="md:col-span-3 -mt-2 text-xs text-slate-500">
+        We&apos;ll text them a link to set their own password and join your company.
+      </p>
+
+      <Field
+        label="Phone *"
+        value={state.phone}
+        onChange={(v) => upd("phone", v)}
+        type="tel"
+        required
+        hint="Required — invite link is sent via SMS. India 10-digit numbers auto-prefixed with +91."
+      />
+      <Field
+        label="Full name"
+        value={state.name}
+        onChange={(v) => upd("name", v)}
+      />
+      <Field
+        label="Email (optional)"
+        value={state.email}
+        onChange={(v) => upd("email", v)}
+        type="email"
+        hint="Optional — leave blank if the employee doesn't have one. They can add it later."
+      />
+
+      <label className="block">
+        <span className="text-xs text-slate-600">Role *</span>
+        <select
+          value={state.role}
+          onChange={(e) => upd("role", e.target.value as InviteFormState["role"])}
+          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+        >
+          <option value="employee">Employee</option>
+          <option value="manager">Manager</option>
+          <option value="hr">HR</option>
+          <option value="admin">Admin</option>
+        </select>
+      </label>
+
+      <Field
+        label="Employee code"
+        value={state.employee_code}
+        onChange={(v) => upd("employee_code", v)}
+        hint="Auto-generated if blank"
+      />
+
+      <Field
+        label="Date of joining"
+        value={state.date_of_joining}
+        onChange={(v) => upd("date_of_joining", v)}
+        type="date"
+      />
+
+      <div className="md:col-span-3 flex gap-2">
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+        >
+          {busy ? "Sending…" : "Send invitation"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-400 hover:bg-slate-100"
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function EditForm({
+  state,
+  setState,
+  onSubmit,
+  onCancel,
+  busy,
+}: {
+  state: EditState;
+  setState: (s: EditState) => void;
+  onSubmit: (e: FormEvent) => void;
+  onCancel: () => void;
+  busy: boolean;
+}) {
+  const upd = <K extends keyof EditState>(k: K, v: EditState[K]) =>
+    setState({ ...state, [k]: v });
+
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-3"
+    >
+      <h2 className="md:col-span-3 text-sm font-semibold">Edit employee #{state.id}</h2>
+      <Field label="Full name" value={state.name} onChange={(v) => upd("name", v)} />
+      <Field label="Email" value={state.email} onChange={(v) => upd("email", v)} type="email" />
+      <Field label="Phone" value={state.phone} onChange={(v) => upd("phone", v)} />
+      <Field
+        label="Employee code"
+        value={state.employee_code}
+        onChange={(v) => upd("employee_code", v)}
+        readonly
+      />
+      <Field
+        label="Date of joining"
+        value={state.date_of_joining}
+        onChange={(v) => upd("date_of_joining", v)}
+        type="date"
+      />
+      <Field label="PAN" value={state.pan} onChange={(v) => upd("pan", v)} />
+
+      <label className="block">
+        <span className="text-xs text-slate-600">Status</span>
+        <select
+          value={state.status}
+          onChange={(e) => upd("status", e.target.value)}
+          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+        >
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+          <option value="resigned">Resigned</option>
+          <option value="terminated">Terminated</option>
+        </select>
+      </label>
+
+      <label className="block">
+        <span className="text-xs text-slate-600">Shift</span>
+        <select
+          value={state.shift}
+          onChange={(e) => upd("shift", e.target.value)}
+          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+        >
+          <option value="morning">Morning (cutoff 7:15 AM)</option>
+          <option value="evening">Evening (cutoff 2:15 PM)</option>
+        </select>
+      </label>
+
+      <div className="md:col-span-3 flex gap-2">
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+        >
+          {busy ? "Saving…" : "Save changes"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-400 hover:bg-slate-100"
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = "text",
+  required = false,
+  readonly = false,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  required?: boolean;
+  readonly?: boolean;
+  hint?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="text-xs text-slate-600">{label}</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        required={required}
+        readOnly={readonly}
+        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none read-only:opacity-60"
+      />
+      {hint && <span className="mt-1 block text-[10px] text-slate-500">{hint}</span>}
+    </label>
+  );
+}

@@ -1,0 +1,349 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
+import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+
+type CompanyProfile = {
+  id: number;
+  name: string;
+  slug: string;
+  pan: string | null;
+  gstin: string | null;
+  country: string;
+  currency: string;
+  work_start_time: string;
+  late_after_time: string;
+  morning_start_time: string;
+  morning_late_after_time: string;
+  evening_start_time: string;
+  evening_late_after_time: string;
+  inserted_at: string;
+};
+
+export default function CompanyProfilePage() {
+  const { me } = useAuth();
+  const isAdmin = me?.role === "admin" || me?.role === "owner";
+
+  const [data, setData] = useState<CompanyProfile | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  // Editable copy of the profile (kept in sync with `data` while not editing)
+  const [draft, setDraft] = useState<Partial<CompanyProfile>>({});
+
+  async function load() {
+    setErr(null);
+    try {
+      const r = await api<{ data: CompanyProfile }>("/company");
+      setData(r.data);
+      setDraft(r.data);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not load company");
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setErr(null);
+    setInfo(null);
+    try {
+      const r = await api<{ data: CompanyProfile }>("/company", {
+        method: "PATCH",
+        body: draft,
+      });
+      setData(r.data);
+      setDraft(r.data);
+      setEditing(false);
+      setInfo("Saved.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!data) {
+    return (
+      <div className="text-sm text-slate-600">
+        {err ? err : "Loading company profile…"}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            Company profile
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Basic details, tax IDs, and shift cutoffs used across the platform.
+          </p>
+        </div>
+        {isAdmin && !editing && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditing(true);
+              setInfo(null);
+              setErr(null);
+            }}
+            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+          >
+            Edit
+          </button>
+        )}
+      </div>
+
+      {info && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+          {info}
+        </div>
+      )}
+      {err && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          {err}
+        </div>
+      )}
+
+      <form onSubmit={save} className="space-y-6">
+        {/* Identity */}
+        <Section title="Identity">
+          <Row
+            label="Company name"
+            value={data.name}
+            editing={editing}
+            input={
+              <input
+                value={draft.name ?? ""}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                className={inputCls}
+                required
+              />
+            }
+          />
+          <Row label="URL slug" value={data.slug} hint="Used in invites — not editable." />
+          <Row
+            label="Country"
+            value={data.country}
+            editing={editing}
+            input={
+              <input
+                value={draft.country ?? ""}
+                onChange={(e) => setDraft({ ...draft, country: e.target.value })}
+                className={inputCls}
+                placeholder="IN"
+                maxLength={2}
+              />
+            }
+          />
+          <Row
+            label="Currency"
+            value={data.currency}
+            editing={editing}
+            input={
+              <input
+                value={draft.currency ?? ""}
+                onChange={(e) => setDraft({ ...draft, currency: e.target.value })}
+                className={inputCls}
+                placeholder="INR"
+                maxLength={3}
+              />
+            }
+          />
+        </Section>
+
+        {/* Tax IDs */}
+        <Section title="Tax & compliance">
+          <Row
+            label="PAN"
+            value={data.pan || "—"}
+            editing={editing}
+            input={
+              <input
+                value={draft.pan ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, pan: e.target.value.toUpperCase() })
+                }
+                className={inputCls}
+                placeholder="AAAAA0000A"
+                maxLength={10}
+              />
+            }
+          />
+          <Row
+            label="GSTIN"
+            value={data.gstin || "—"}
+            editing={editing}
+            input={
+              <input
+                value={draft.gstin ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, gstin: e.target.value.toUpperCase() })
+                }
+                className={inputCls}
+                placeholder="22AAAAA0000A1Z5"
+                maxLength={15}
+              />
+            }
+          />
+        </Section>
+
+        {/* Shift cutoffs */}
+        <Section
+          title="Shift cutoffs (IST)"
+          subtitle="Times use 24-hour format. Late marks fire when a check-in is after the cutoff."
+        >
+          <Row
+            label="Kitchen AM / Tech / Ops — work start"
+            value={data.morning_start_time}
+            editing={editing}
+            input={
+              <input
+                type="time"
+                value={draft.morning_start_time ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, morning_start_time: e.target.value })
+                }
+                className={inputCls}
+              />
+            }
+          />
+          <Row
+            label="Kitchen AM / Tech / Ops — late after"
+            value={data.morning_late_after_time}
+            editing={editing}
+            input={
+              <input
+                type="time"
+                value={draft.morning_late_after_time ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, morning_late_after_time: e.target.value })
+                }
+                className={inputCls}
+              />
+            }
+          />
+          <Row
+            label="Kitchen PM — work start"
+            value={data.evening_start_time}
+            editing={editing}
+            input={
+              <input
+                type="time"
+                value={draft.evening_start_time ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, evening_start_time: e.target.value })
+                }
+                className={inputCls}
+              />
+            }
+          />
+          <Row
+            label="Kitchen PM — late after"
+            value={data.evening_late_after_time}
+            editing={editing}
+            input={
+              <input
+                type="time"
+                value={draft.evening_late_after_time ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, evening_late_after_time: e.target.value })
+                }
+                className={inputCls}
+              />
+            }
+          />
+        </Section>
+
+        {editing && (
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+            >
+              {saving ? "Saving…" : "Save changes"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setDraft(data);
+                setErr(null);
+                setInfo(null);
+              }}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-600 hover:bg-slate-100"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+      </form>
+
+      <div className="text-[11px] text-slate-500">
+        Created on {new Date(data.inserted_at).toLocaleDateString("en-IN")}.{" "}
+        <Link href="/dashboard" className="text-indigo-600 hover:underline">
+          ← Back to dashboard
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+const inputCls =
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none";
+
+function Section({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="mb-4">
+        <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
+        {subtitle && <p className="mt-0.5 text-xs text-slate-600">{subtitle}</p>}
+      </div>
+      <dl className="space-y-3">{children}</dl>
+    </section>
+  );
+}
+
+function Row({
+  label,
+  value,
+  editing,
+  input,
+  hint,
+}: {
+  label: string;
+  value: string | number;
+  editing?: boolean;
+  input?: React.ReactNode;
+  hint?: string;
+}) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 sm:items-center">
+      <dt className="text-xs text-slate-500 sm:col-span-1">{label}</dt>
+      <dd className="sm:col-span-2 text-sm text-slate-800">
+        {editing && input ? input : <span className="font-medium">{value}</span>}
+        {hint && <div className="mt-0.5 text-[11px] text-slate-500">{hint}</div>}
+      </dd>
+    </div>
+  );
+}

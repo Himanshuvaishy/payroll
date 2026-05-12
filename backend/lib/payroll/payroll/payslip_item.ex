@@ -7,15 +7,15 @@ defmodule Payroll.Payroll.PayslipItem do
     field :label, :string
     field :kind, :string
     field :amount, :decimal
-    field :payslip_id, :id
+
+    belongs_to :payslip, Payroll.Payroll.Payslip
 
     timestamps(type: :utc_datetime)
   end
 
-  @doc false
-  def changeset(payslip_item, attrs) do
-    payslip_item
-    |> cast(attrs, [:code, :label, :kind, :amount])
-    |> validate_required([:code, :label, :kind, :amount])
+  def changeset(item, attrs) do
+    item
+    |> cast(attrs, [:payslip_id, :code, :label, :kind, :amount])
+    |> validate_required([:payslip_id, :code, :label, :kind, :amount])
   end
 end
