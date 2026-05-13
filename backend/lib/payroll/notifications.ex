@@ -269,17 +269,15 @@ defmodule Payroll.Notifications do
   end
 
   defp deliver(phone, body) do
-    whatsapp_from = System.get_env("TWILIO_WHATSAPP_FROM")
-
-    cond do
-      is_binary(whatsapp_from) and whatsapp_from != "" ->
-        send_whatsapp(phone, body, whatsapp_from)
-
-      Payroll.SMS.configured?() ->
-        Payroll.SMS.send(phone, body)
-
-      true ->
-        :ok
+    # Delegate to Payroll.SMS.send which respects the NOTIFY_PREFERENCE
+    # env var (sms / whatsapp / whatsapp_only). Previously this function
+    # always used WhatsApp when TWILIO_WHATSAPP_FROM was set, which meant
+    # late-check-in approval notifications never came as SMS even after
+    # we flipped NOTIFY_PREFERENCE=sms.
+    if Payroll.SMS.configured?() do
+      Payroll.SMS.send(phone, body)
+    else
+      :ok
     end
   end
 
