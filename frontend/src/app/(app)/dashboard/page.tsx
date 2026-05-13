@@ -296,22 +296,12 @@ export default function DashboardPage() {
           );
         })()}
         {data.pay.current_salary ? (
-          <StatTile
-            label="Net pay"
+          <NetPayTile
             value={`₹${Number(data.pay.current_salary.monthly_net).toLocaleString("en-IN")}`}
-            sub={
-              latest
-                ? `Last payslip: ₹${Number(latest.net).toLocaleString("en-IN")}`
-                : "Live monthly net"
-            }
-            tone="emerald"
           />
         ) : latest ? (
-          <StatTile
-            label="Last net pay"
+          <NetPayTile
             value={`₹${Number(latest.net).toLocaleString("en-IN")}`}
-            sub={latest.period_end ?? ""}
-            tone="emerald"
           />
         ) : (
           <StatTile
@@ -703,6 +693,77 @@ function PendingApprovalsCard({
         })}
       </ul>
     </section>
+  );
+}
+
+// Special tile for monthly net pay — admin can hide the number for
+// privacy (e.g. screen-share situations) by clicking the eye icon.
+// State persists in localStorage so the choice survives reloads.
+function NetPayTile({ value }: { value: string }) {
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    setHidden(localStorage.getItem("amigo_hide_pay") === "1");
+  }, []);
+
+  function toggle() {
+    const next = !hidden;
+    setHidden(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("amigo_hide_pay", next ? "1" : "0");
+    }
+  }
+
+  return (
+    <div className="relative rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-700">
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-[11px] uppercase tracking-wider opacity-80">Net pay</div>
+        <button
+          type="button"
+          onClick={toggle}
+          aria-label={hidden ? "Show salary" : "Hide salary"}
+          title={hidden ? "Show salary" : "Hide salary"}
+          className="text-emerald-700/70 hover:text-emerald-700"
+        >
+          {hidden ? (
+            // Eye closed
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4"
+            >
+              <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+              <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+              <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+              <line x1="2" y1="2" x2="22" y2="22" />
+            </svg>
+          ) : (
+            // Eye open
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4"
+            >
+              <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          )}
+        </button>
+      </div>
+      <div className="mt-1 text-xl sm:text-2xl font-semibold break-all select-none">
+        {hidden ? "₹••••••" : value}
+      </div>
+    </div>
   );
 }
 

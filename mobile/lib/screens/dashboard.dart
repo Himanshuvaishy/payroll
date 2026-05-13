@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
 import '../auth.dart';
@@ -278,31 +279,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
       active: _detail == 'absent',
     ));
 
-    // Tile 4 — Monthly net pay.
-    // Prefer the LIVE current_salary breakdown (reflects the latest
-    // salary structure edit) over the last frozen payslip. That way if
-    // admin updates the CTC, the employee sees the new number right
-    // away without waiting for next pay run. Falls back to the last
-    // payslip if no active salary structure, else shift info.
+    // Tile 4 — Monthly net pay with hide/show toggle for privacy.
+    // Prefer the LIVE current_salary breakdown over the frozen last
+    // payslip so the employee sees the up-to-date salary.
+    num? netAmount;
     if (currentSalary != null && currentSalary['monthly_net'] != null) {
-      final netRaw = currentSalary['monthly_net'].toString();
-      final net = num.tryParse(netRaw) ?? 0;
-      final sub = latest != null
-          ? '${t.tr('Last payslip')}: ${fmtRupees(num.tryParse(latest['net'].toString()) ?? 0)}'
-          : t.tr('Live monthly net');
-      tiles.add(_statTile(
-        label: t.tr('Net pay'),
-        value: fmtRupees(net),
-        sub: sub,
-        tone: kEmerald,
-      ));
+      netAmount = num.tryParse(currentSalary['monthly_net'].toString());
     } else if (latest != null) {
-      tiles.add(_statTile(
-        label: t.tr('Last net pay'),
-        value: fmtRupees(num.parse(latest['net'].toString())),
-        sub: latest['period_end']?.toString() ?? '',
-        tone: kEmerald,
-      ));
+      netAmount = num.tryParse(latest['net'].toString());
+    }
+
+    if (netAmount != null) {
+      tiles.add(_NetPayTile(amount: netAmount, label: t.tr('Net pay')));
     } else {
       tiles.add(_statTile(
         label: t.tr('Shift'),
@@ -779,6 +767,99 @@ class _AbsentDetailPanel extends StatelessWidget {
                       );
                     },
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+/// Net Pay tile with an eye-icon toggle so the employee can hide the
+/// salary number on the spot (useful when someone's looking at their
+/// phone). The hidden/shown state is persisted in SharedPreferences
+/// so the choice survives app restarts.
+class _NetPayTile extends StatefulWidget {
+  const _NetPayTile({required this.amount, required this.label});
+  final num amount;
+  final String label;
+
+  @override
+  State<_NetPayTile> createState() => _NetPayTileState();
+}
+
+class _NetPayTileState extends State<_NetPayTile> {
+  static const _prefKey = 'amigo_hide_pay';
+  bool _hidden = false;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPref();
+  }
+
+  Future<void> _loadPref() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _hidden = p.getBool(_prefKey) ?? false;
+      _loaded = true;
+    });
+  }
+
+  Future<void> _toggle() async {
+    final next = !_hidden;
+    setState(() => _hidden = next);
+    final p = await SharedPreferences.getInstance();
+    await p.setBool(_prefKey, next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BoxDecoration(
+      color: kEmerald.withValues(alpha: 0.08),
+      border: Border.all(color: kEmerald.withValues(alpha: 0.3)),
+      borderRadius: BorderRadius.circular(12),
+    );
+
+    return Container(
+      decoration: palette,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.label.toUpperCase(),
+                  style: const TextStyle(
+                      color: kMuted, fontSize: 10, letterSpacing: 1.1),
+                ),
+              ),
+              if (_loaded)
+                InkWell(
+                  onTap: _toggle,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      _hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      size: 16,
+                      color: kEmerald,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _hidden ? '₹••••••' : fmtRupees(widget.amount),
+            style: const TextStyle(
+                color: kEmerald, fontSize: 20, fontWeight: FontWeight.w700),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
