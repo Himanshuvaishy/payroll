@@ -162,6 +162,64 @@ defmodule Payroll.Notifications do
     notify_admins(company_id, "late_check_in", title, body, data, link)
   end
 
+  @doc """
+  Notify the employee that their late check-in has been reviewed by an
+  admin — approved as full day, half day, or absent. Creates an in-app
+  notification AND sends a WhatsApp/SMS message.
+  """
+  def late_review_decided(employee_user_id, company_id, decision, %{
+        employee_name: name,
+        work_date: work_date
+      })
+      when is_integer(employee_user_id) do
+    {emoji, line} =
+      case decision do
+        "approved" ->
+          {"✅",
+           "Your late check-in on #{work_date} was approved by admin. Counted as a full day."}
+
+        "half_day" ->
+          {"½",
+           "Your late check-in on #{work_date} was marked as a half day by admin."}
+
+        "absent" ->
+          {"❌",
+           "Your late check-in on #{work_date} was marked as absent by admin. Please follow up if needed."}
+
+        _ ->
+          {"ℹ", "Your late check-in on #{work_date} was reviewed by admin."}
+      end
+
+    title = "#{emoji} Late check-in #{decision_label(decision)}"
+    body = line
+
+    create_notification(%{
+      "user_id" => employee_user_id,
+      "company_id" => company_id,
+      "type" => "late_review_decided",
+      "title" => title,
+      "body" => body,
+      "data" => %{
+        "decision" => decision,
+        "work_date" => to_string(work_date),
+        "link" => "/attendance"
+      }
+    })
+
+    # Push to WhatsApp / SMS using the friendly name in the message body.
+    short = "Hi #{name || "there"}, #{line}"
+    deliver_to_user(employee_user_id, short)
+
+    :ok
+  end
+
+  def late_review_decided(_, _, _, _), do: :ok
+
+  defp decision_label("approved"), do: "approved"
+  defp decision_label("half_day"), do: "→ half day"
+  defp decision_label("absent"), do: "→ absent"
+  defp decision_label(d), do: d
+
   # ----- Core fan-out -----
 
   defp notify_admins(company_id, type, title, body, data, link \\ nil) do

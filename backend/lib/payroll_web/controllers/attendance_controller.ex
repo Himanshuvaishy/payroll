@@ -832,8 +832,20 @@ defmodule PayrollWeb.AttendanceController do
       true ->
         case Attendance.review_late_check_in(scope, id, decision, user.id, params["note"]) do
           {:ok, log} ->
-            # Best-effort SMS to the employee.
-            _ = notify_review_outcome(log, decision)
+            # In-app notification + WhatsApp/SMS — both channels at once
+            # so the employee sees a bell update AND gets a push on the
+            # number on file.
+            _ =
+              Payroll.Notifications.late_review_decided(
+                log.employee && log.employee.user_id,
+                Scope.company_id(scope),
+                decision,
+                %{
+                  employee_name: log.employee && log.employee.user && log.employee.user.name,
+                  work_date: log.work_date
+                }
+              )
+
             json(conn, %{data: render_pending_review(log)})
 
           {:error, :not_found} ->
