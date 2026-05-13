@@ -1072,6 +1072,45 @@ function Tile({
   return <div className={`rounded-xl border p-3 ${palette}`}>{content}</div>;
 }
 
+// One row in the export-menu dropdown: shows a range label + the date
+// span, then two side-by-side buttons (Summary / Daily detail).
+function RangeBlock({
+  label,
+  from,
+  to,
+  onDownload,
+}: {
+  label: string;
+  from: string;
+  to: string;
+  onDownload: (from: string, to: string, flavor: "detail" | "summary") => void;
+}) {
+  return (
+    <div className="border-t border-slate-200 first:border-t-0 px-4 py-2">
+      <div className="text-sm font-medium text-slate-800">{label}</div>
+      <div className="text-[11px] text-slate-500">{from} → {to}</div>
+      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          onClick={() => onDownload(from, to, "summary")}
+          title="One row per employee with totals"
+          className="rounded-md bg-emerald-100 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-200"
+        >
+          ⬇ Summary
+        </button>
+        <button
+          type="button"
+          onClick={() => onDownload(from, to, "detail")}
+          title="One row per employee per day"
+          className="rounded-md bg-indigo-100 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-200"
+        >
+          ⬇ Daily detail
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // Download attendance CSV for various windows: this week, this month,
 // previous month, or a custom range. Hits /admin/attendance/export.csv
 // with the appropriate from/to params and triggers a browser download
@@ -1096,7 +1135,9 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
     return () => document.removeEventListener("click", onClick);
   }, [open]);
 
-  async function download(from: string, to: string) {
+  // `flavor` chooses the report style: "detail" = one row per employee
+  // per day (audit log), "summary" = one row per employee with totals.
+  async function download(from: string, to: string, flavor: "detail" | "summary" = "detail") {
     setBusy(true);
     try {
       // We can't use a plain <a> because we need the Authorization header.
@@ -1104,8 +1145,9 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
       const base = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
       const token = typeof window !== "undefined" ? localStorage.getItem("payroll_token") : null;
       const slug = typeof window !== "undefined" ? localStorage.getItem("payroll_company_slug") : null;
+      const path = flavor === "summary" ? "summary.csv" : "export.csv";
       const res = await fetch(
-        `${base}/admin/attendance/export.csv?from=${from}&to=${to}`,
+        `${base}/admin/attendance/${path}?from=${from}&to=${to}`,
         {
           headers: {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -1118,7 +1160,8 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `attendance-${from}-to-${to}.csv`;
+      const prefix = flavor === "summary" ? "attendance-summary" : "attendance";
+      a.download = `${prefix}-${from}-to-${to}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1178,38 +1221,36 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+        <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
           <div className="border-b border-slate-200 px-4 py-2 text-[10px] uppercase tracking-wider text-slate-500">
-            Attendance CSV
+            Pick a range, then summary or detail
           </div>
-          <button
-            type="button"
-            onClick={() => download(r.week[0], r.week[1])}
-            className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
-          >
-            <div className="font-medium">This week</div>
-            <div className="text-[11px] text-slate-500">{r.week[0]} → {r.week[1]}</div>
-          </button>
-          <button
-            type="button"
-            onClick={() => download(r.thisMonth[0], r.thisMonth[1])}
-            className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
-          >
-            <div className="font-medium">This month</div>
-            <div className="text-[11px] text-slate-500">{r.thisMonth[0]} → {r.thisMonth[1]}</div>
-          </button>
-          <button
-            type="button"
-            onClick={() => download(r.prevMonth[0], r.prevMonth[1])}
-            className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
-          >
-            <div className="font-medium">Previous month</div>
-            <div className="text-[11px] text-slate-500">{r.prevMonth[0]} → {r.prevMonth[1]}</div>
-          </button>
+
+          {/* Each range row offers BOTH downloads side-by-side so admin
+              picks the range first, then the report style. */}
+          <RangeBlock
+            label="This week"
+            from={r.week[0]}
+            to={r.week[1]}
+            onDownload={download}
+          />
+          <RangeBlock
+            label="This month"
+            from={r.thisMonth[0]}
+            to={r.thisMonth[1]}
+            onDownload={download}
+          />
+          <RangeBlock
+            label="Previous month"
+            from={r.prevMonth[0]}
+            to={r.prevMonth[1]}
+            onDownload={download}
+          />
+
           <button
             type="button"
             onClick={() => setShowCustom((v) => !v)}
-            className="w-full px-4 py-2 text-left text-sm text-indigo-700 hover:bg-indigo-50"
+            className="w-full border-t border-slate-200 px-4 py-2 text-left text-sm text-indigo-700 hover:bg-indigo-50"
           >
             <div className="font-medium">Custom range…</div>
           </button>
@@ -1233,16 +1274,28 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
                   className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                 />
               </label>
-              <button
-                type="button"
-                onClick={() => {
-                  if (customFrom && customTo) download(customFrom, customTo);
-                }}
-                disabled={!customFrom || !customTo}
-                className="w-full rounded-lg bg-indigo-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-              >
-                Download CSV
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (customFrom && customTo) download(customFrom, customTo, "summary");
+                  }}
+                  disabled={!customFrom || !customTo}
+                  className="rounded-lg bg-emerald-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  Summary
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (customFrom && customTo) download(customFrom, customTo, "detail");
+                  }}
+                  disabled={!customFrom || !customTo}
+                  className="rounded-lg bg-indigo-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  Daily detail
+                </button>
+              </div>
             </div>
           )}
         </div>

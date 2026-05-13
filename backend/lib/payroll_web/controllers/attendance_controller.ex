@@ -209,6 +209,86 @@ defmodule PayrollWeb.AttendanceController do
     end
   end
 
+  @doc """
+  Admin-only summary export — one row per employee with monthly
+  aggregates (days worked, leaves, late marks, attendance %).
+  Default range: current month. Pass ?from=&to= to override.
+
+  GET /api/v1/admin/attendance/summary.csv?from=2026-04-01&to=2026-04-30
+  """
+  def summary_csv(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      today = Date.utc_today()
+      default_from = %{today | day: 1}
+      default_to = %{today | day: :calendar.last_day_of_the_month(today.year, today.month)}
+
+      from = parse_date(params["from"]) || default_from
+      to = parse_date(params["to"]) || default_to
+
+      rows = Attendance.attendance_summary_per_employee(scope, from, to)
+
+      header =
+        [
+          "Employee Code",
+          "Name",
+          "Team",
+          "Days Worked",
+          "Half Days",
+          "Absent",
+          "Approved Leaves",
+          "Pending Leaves",
+          "Late Marks",
+          "Total Hours",
+          "Avg Check-in",
+          "Working Days",
+          "Attendance %"
+        ]
+        |> Enum.join(",")
+
+      body =
+        rows
+        |> Enum.map(&summary_row_to_csv/1)
+        |> Enum.join("\n")
+
+      # Footer with the period range so the reader knows what window
+      # they're looking at without checking the filename.
+      footer =
+        "\n\nPeriod:,#{format_date(Date.to_iso8601(from))} to #{format_date(Date.to_iso8601(to))}\n"
+
+      csv = "﻿" <> header <> "\n" <> body <> footer
+
+      filename =
+        "attendance-summary-#{Date.to_iso8601(from)}-to-#{Date.to_iso8601(to)}.csv"
+
+      conn
+      |> put_resp_content_type("text/csv; charset=utf-8")
+      |> put_resp_header("content-disposition", "attachment; filename=\"#{filename}\"")
+      |> send_resp(200, csv)
+    end
+  end
+
+  defp summary_row_to_csv(r) do
+    [
+      r.employee_code,
+      csv_escape(r.name || ""),
+      shift_label(r.shift),
+      r.days_worked,
+      r.half_days,
+      r.absences,
+      r.approved_leaves,
+      r.pending_leaves,
+      r.late_marks,
+      r.total_hours,
+      r.avg_check_in_ist || "",
+      r.working_days,
+      r.attendance_pct
+    ]
+    |> Enum.map(&to_string/1)
+    |> Enum.join(",")
+  end
+
   defp parse_date(d) when is_binary(d) and d != "" do
     case Date.from_iso8601(d) do
       {:ok, parsed} -> parsed

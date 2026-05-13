@@ -1028,4 +1028,196 @@ defmodule Payroll.Attendance do
         0
     end
   end
+
+  @doc """
+  Per-employee aggregates over [from..to]. One row per employee. Used by
+  the admin "Summary by employee" CSV — fewer numbers Divya has to add
+  up by hand.
+
+  Each row: %{employee_code, name, shift, days_worked, half_days,
+  absences, approved_leaves, pending_leaves, late_marks, total_hours,
+  avg_check_in_ist, working_days, attendance_pct}.
+  """
+  def attendance_summary_per_employee(%Scope{} = scope, %Date{} = from, %Date{} = to) do
+    company_id = Scope.company_id(scope)
+    company = scope.company
+
+    employees =
+      from(e in Payroll.HR.Employee,
+        where: e.company_id == ^company_id and e.status == "active",
+        preload: [:user],
+        order_by: [asc: e.employee_code]
+      )
+      |> Repo.all()
+
+    logs =
+      from(l in AttendanceLog,
+        join: e in Payroll.HR.Employee,
+        on: l.employee_id == e.id,
+        where:
+          e.company_id == ^company_id and l.work_date >= ^from and
+            l.work_date <= ^to
+      )
+      |> Repo.all()
+
+    leaves =
+      from(r in LeaveRequest,
+        join: e in Payroll.HR.Employee,
+        on: r.employee_id == e.id,
+        where:
+          e.company_id == ^company_id and r.start_date <= ^to and
+            r.end_date >= ^from and r.status != "rejected" and
+            r.status != "cancelled"
+      )
+      |> Repo.all()
+
+    holidays =
+      from(h in Payroll.Attendance.Holiday,
+        where: h.company_id == ^company_id and h.date >= ^from and h.date <= ^to,
+        select: h.date
+      )
+      |> Repo.all()
+      |> MapSet.new()
+
+    # Calendar working days in the period — calendar days minus Sundays
+    # minus company holidays. Used as the denominator for attendance %.
+    working_days_in_period =
+      Date.range(from, to)
+      |> Enum.count(fn d ->
+        Date.day_of_week(d) != 7 and not MapSet.member?(holidays, d)
+      end)
+
+    logs_by_emp = Enum.group_by(logs, & &1.employee_id)
+    leaves_by_emp = Enum.group_by(leaves, & &1.employee_id)
+
+    Enum.map(employees, fn emp ->
+      emp_logs = Map.get(logs_by_emp, emp.id, [])
+      emp_leaves = Map.get(leaves_by_emp, emp.id, [])
+      late_after = late_after_for(emp.shift, company)
+
+      # Cap each employee's "working days" by their joining date so a
+      # mid-period joiner doesn't get penalised for days before they
+      # started. (max joining vs `from` as effective start.)
+      effective_from =
+        if emp.date_of_joining && Date.compare(emp.date_of_joining, from) == :gt do
+          emp.date_of_joining
+        else
+          from
+        end
+
+      working_days_for_emp =
+        Date.range(effective_from, to)
+        |> Enum.count(fn d ->
+          Date.day_of_week(d) != 7 and not MapSet.member?(holidays, d)
+        end)
+
+      days_worked = Enum.count(emp_logs, &(&1.review_status == "approved"))
+      half_days = Enum.count(emp_logs, &(&1.review_status == "half_day"))
+      absences = Enum.count(emp_logs, &(&1.review_status == "absent"))
+
+      approved_leaves =
+        Enum.filter(emp_leaves, &(&1.status == "approved"))
+        |> Enum.reduce(Decimal.new(0), fn r, acc ->
+          Decimal.add(acc, r.days || Decimal.new(0))
+        end)
+
+      pending_leaves =
+        Enum.filter(emp_leaves, &(&1.status == "pending"))
+        |> Enum.reduce(Decimal.new(0), fn r, acc ->
+          Decimal.add(acc, r.days || Decimal.new(0))
+        end)
+
+      late_marks =
+        Enum.count(emp_logs, fn l ->
+          l.check_in_at && Payroll.Dashboard.late?(l.check_in_at, late_after)
+        end)
+
+      total_hours =
+        emp_logs
+        |> Enum.filter(&(&1.check_in_at && &1.check_out_at))
+        |> Enum.reduce(0.0, fn l, acc ->
+          acc + DateTime.diff(l.check_out_at, l.check_in_at) / 3600.0
+        end)
+        |> Float.round(2)
+
+      # Average IST check-in time (e.g. "9:42 AM") across approved days.
+      checked_in_minutes =
+        emp_logs
+        |> Enum.filter(&(&1.check_in_at && &1.review_status == "approved"))
+        |> Enum.map(fn l ->
+          ist = DateTime.add(l.check_in_at, 19_800, :second)
+          ist.hour * 60 + ist.minute
+        end)
+
+      avg_check_in_ist =
+        case checked_in_minutes do
+          [] ->
+            ""
+
+          mins ->
+            avg = Enum.sum(mins) / length(mins)
+            h = trunc(avg / 60)
+            m = trunc(avg) |> rem(60)
+            {hh, ampm} =
+              cond do
+                h == 0 -> {12, "AM"}
+                h < 12 -> {h, "AM"}
+                h == 12 -> {12, "PM"}
+                true -> {h - 12, "PM"}
+              end
+
+            "#{hh}:#{String.pad_leading(Integer.to_string(m), 2, "0")} #{ampm}"
+        end
+
+      # Attendance % = days actually worked ÷ days they were expected to
+      # show up (i.e. working days minus approved leave days). Half days
+      # count as 0.5. Capped at 100% to avoid weird >100 numbers when
+      # the math gets fuzzy at month boundaries.
+      worked_decimal =
+        Decimal.add(
+          Decimal.new(days_worked),
+          Decimal.mult(Decimal.new(half_days), Decimal.from_float(0.5))
+        )
+
+      expected_decimal =
+        Decimal.sub(Decimal.new(working_days_for_emp), approved_leaves)
+
+      attendance_pct =
+        cond do
+          Decimal.compare(expected_decimal, Decimal.new(0)) != :gt ->
+            "—"
+
+          true ->
+            raw =
+              Decimal.div(worked_decimal, expected_decimal)
+              |> Decimal.mult(Decimal.new(100))
+
+            capped =
+              if Decimal.compare(raw, Decimal.new(100)) == :gt do
+                Decimal.new(100)
+              else
+                raw
+              end
+
+            capped |> Decimal.round(1) |> Decimal.to_string(:normal)
+        end
+
+      %{
+        employee_code: emp.employee_code,
+        name: emp.user && emp.user.name,
+        shift: emp.shift,
+        days_worked: days_worked,
+        half_days: half_days,
+        absences: absences,
+        approved_leaves: Decimal.to_string(approved_leaves, :normal),
+        pending_leaves: Decimal.to_string(pending_leaves, :normal),
+        late_marks: late_marks,
+        total_hours: total_hours,
+        avg_check_in_ist: avg_check_in_ist,
+        working_days: working_days_for_emp,
+        attendance_pct: attendance_pct,
+        working_days_in_period: working_days_in_period
+      }
+    end)
+  end
 end
