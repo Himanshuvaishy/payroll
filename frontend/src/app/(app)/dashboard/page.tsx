@@ -95,6 +95,13 @@ type DashboardData = {
       period_start: string | null;
       period_end: string | null;
     } | null;
+    current_salary: {
+      monthly_gross: string;
+      monthly_deductions: string;
+      monthly_net: string;
+      ctc_annual: string;
+      effective_from: string;
+    } | null;
     has_salary_structure: boolean;
   };
   settings: { work_start_time: string; late_after_time: string; shift?: string };
@@ -288,7 +295,18 @@ export default function DashboardPage() {
             />
           );
         })()}
-        {latest ? (
+        {data.pay.current_salary ? (
+          <StatTile
+            label="Net pay"
+            value={`₹${Number(data.pay.current_salary.monthly_net).toLocaleString("en-IN")}`}
+            sub={
+              latest
+                ? `Last payslip: ₹${Number(latest.net).toLocaleString("en-IN")}`
+                : "Live monthly net"
+            }
+            tone="emerald"
+          />
+        ) : latest ? (
           <StatTile
             label="Last net pay"
             value={`₹${Number(latest.net).toLocaleString("en-IN")}`}

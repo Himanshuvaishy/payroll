@@ -74,6 +74,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final activeCheckIn = today['active_check_in'];
     final isLate = today['is_late_today'] == true;
     final latest = pay['latest_payslip'] as Map?;
+    // Live current-salary breakdown from the backend — surfaced so the
+    // employee sees their up-to-date monthly pay even if last month's
+    // payslip hasn't been regenerated against the new salary structure.
+    final currentSalary = pay['current_salary'] as Map?;
 
     final joiningDate = sinceJoining['joining_date']?.toString();
     final workingDays = sinceJoining['working_days'] ?? 0;
@@ -108,7 +112,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _ownerTiles(t, d, pendingApprovals.length)
           else
             _employeeTiles(t, joiningDate, daysWorked, workingDays,
-                lateHistory, absentHistory, totalAbsentDays, latest, shift, lateAfter),
+                lateHistory, absentHistory, totalAbsentDays, latest,
+                currentSalary, shift, lateAfter),
 
           // Expandable detail panels (only for employees, when a clickable
           // tile is active).
@@ -221,6 +226,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     List absentHistory,
     String? totalAbsentDays,
     Map? latest,
+    Map? currentSalary,
     String shift,
     String lateAfter,
   ) {
@@ -272,8 +278,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
       active: _detail == 'absent',
     ));
 
-    // Tile 4 — Last net pay (or shift)
-    if (latest != null) {
+    // Tile 4 — Monthly net pay.
+    // Prefer the LIVE current_salary breakdown (reflects the latest
+    // salary structure edit) over the last frozen payslip. That way if
+    // admin updates the CTC, the employee sees the new number right
+    // away without waiting for next pay run. Falls back to the last
+    // payslip if no active salary structure, else shift info.
+    if (currentSalary != null && currentSalary['monthly_net'] != null) {
+      final netRaw = currentSalary['monthly_net'].toString();
+      final net = num.tryParse(netRaw) ?? 0;
+      final sub = latest != null
+          ? '${t.tr('Last payslip')}: ${fmtRupees(num.tryParse(latest['net'].toString()) ?? 0)}'
+          : t.tr('Live monthly net');
+      tiles.add(_statTile(
+        label: t.tr('Net pay'),
+        value: fmtRupees(net),
+        sub: sub,
+        tone: kEmerald,
+      ));
+    } else if (latest != null) {
       tiles.add(_statTile(
         label: t.tr('Last net pay'),
         value: fmtRupees(num.parse(latest['net'].toString())),

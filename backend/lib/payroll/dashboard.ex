@@ -120,6 +120,11 @@ defmodule Payroll.Dashboard do
               period_end: latest_payslip.snapshot && latest_payslip.snapshot["period_end"]
             }
           ),
+        # Live monthly breakdown from the CURRENT active salary structure.
+        # The mobile / web dashboard surfaces this so admins/employees see
+        # what they're going to be paid going forward — independent of
+        # whether last month's payslip has been generated yet.
+        current_salary: current_salary_summary(salary_structure),
         has_salary_structure: not is_nil(salary_structure)
       },
       settings: %{
@@ -127,6 +132,37 @@ defmodule Payroll.Dashboard do
         late_after_time: late_after,
         shift: employee.shift
       }
+    }
+  end
+
+  # Returns a {monthly_gross, monthly_deductions, monthly_net,
+  # annual_ctc} snapshot of the current active salary structure, used
+  # on the dashboard to show employees their up-to-date pay even if
+  # the last actual payslip is stale.
+  defp current_salary_summary(nil), do: nil
+
+  defp current_salary_summary(structure) do
+    components = structure.pay_components || []
+
+    {earnings, deductions} =
+      Enum.reduce(components, {Decimal.new(0), Decimal.new(0)}, fn c, {e, d} ->
+        amount = c.amount || Decimal.new(0)
+
+        case c.kind do
+          "earning" -> {Decimal.add(e, amount), d}
+          "deduction" -> {e, Decimal.add(d, amount)}
+          _ -> {e, d}
+        end
+      end)
+
+    net = Decimal.sub(earnings, deductions)
+
+    %{
+      monthly_gross: earnings,
+      monthly_deductions: deductions,
+      monthly_net: net,
+      ctc_annual: structure.ctc_annual,
+      effective_from: structure.effective_from
     }
   end
 
