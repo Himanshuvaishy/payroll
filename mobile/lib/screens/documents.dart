@@ -13,13 +13,20 @@ class DocumentsScreen extends StatefulWidget {
   State<DocumentsScreen> createState() => _DocumentsScreenState();
 }
 
+// Document types employees can upload — restricted to PAN + Aadhaar per
+// Divya. Keep keys + labels in sync with the web's KIND_LABELS map.
+const _docTypes = <String, String>{
+  'pan': 'PAN card',
+  'aadhaar': 'Aadhaar',
+};
+
 class _DocumentsScreenState extends State<DocumentsScreen> {
   bool _loading = true;
   bool _uploading = false;
   String? _err;
   List<Map<String, dynamic>> _docs = [];
   final _picker = ImagePicker();
-  final _titleCtl = TextEditingController();
+  String _selectedType = 'pan';
 
   @override
   void initState() {
@@ -29,7 +36,6 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 
   @override
   void dispose() {
-    _titleCtl.dispose();
     super.dispose();
   }
 
@@ -54,27 +60,33 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   }
 
   Future<void> _upload() async {
-    final picked = await _picker.pickImage(source: ImageSource.gallery);
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 90,
+    );
     if (picked == null) return;
-
-    final title = await _askTitle();
-    if (title == null || title.trim().isEmpty) return;
 
     setState(() {
       _uploading = true;
       _err = null;
     });
     try {
+      // Send both `kind` (machine code) and `title` (friendly label) so
+      // the backend can store either; the web upload form does the same.
+      final label = _docTypes[_selectedType] ?? _selectedType;
       await Api.instance.upload(
         '/documents',
         file: File(picked.path),
         fileField: 'file',
-        fields: {'title': title.trim()},
+        fields: {
+          'kind': _selectedType,
+          'title': label,
+        },
       );
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Document uploaded.')),
+          SnackBar(content: Text('$label uploaded.')),
         );
       }
     } on ApiException catch (e) {
@@ -84,33 +96,6 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
-  }
-
-  Future<String?> _askTitle() async {
-    _titleCtl.clear();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Title this document'),
-        content: TextField(
-          controller: _titleCtl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'e.g. PAN card, Aadhaar, offer letter',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(null),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(_titleCtl.text),
-            child: const Text('Upload'),
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _delete(int id) async {
@@ -172,27 +157,30 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final t = I18n.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(t.tr('Documents'))),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _uploading ? null : _upload,
-        icon: const Icon(Icons.upload_file),
-        label: Text(_uploading ? t.tr('Loading…') : t.tr('Upload')),
-      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
-            : _err != null
-                ? ListView(
-                    padding: const EdgeInsets.all(20),
-                    children: [Text(_err!)])
-                : _docs.isEmpty
-                    ? ListView(
-                        padding: const EdgeInsets.all(20),
-                        children: [
-                          Text(t.tr(
-                              'No documents yet. Tap Upload to add your first.')),
-                        ],
-                      )
+            : Column(
+                children: [
+                  // Sticky upload card at the top — explains what to
+                  // upload and asks for type before kicking off the
+                  // file picker. Mirrors the web layout.
+                  _uploadCard(t),
+                  Expanded(
+                    child: _err != null
+                        ? ListView(
+                            padding: const EdgeInsets.all(20),
+                            children: [Text(_err!)],
+                          )
+                        : _docs.isEmpty
+                            ? ListView(
+                                padding: const EdgeInsets.all(20),
+                                children: [
+                                  Text(t.tr(
+                                      'No documents yet. Pick a type above and tap Upload.')),
+                                ],
+                              )
                     : ListView.separated(
                         padding: const EdgeInsets.all(16),
                         itemCount: _docs.length,
@@ -244,6 +232,72 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                           );
                         },
                       ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  // Upload card at the top of the documents page — type dropdown +
+  // Upload button. Restricted to PAN / Aadhaar per Divya.
+  Widget _uploadCard(I18n t) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            t.tr('Upload your PAN card and Aadhaar'),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            t.tr(
+                'Images (jpg / png / webp) or PDF up to 5 MB. Only PAN and Aadhaar are accepted.'),
+            style: const TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  value: _selectedType,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText: t.tr('Document type'),
+                    border: const OutlineInputBorder(),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 8),
+                  ),
+                  items: _docTypes.entries
+                      .map((e) => DropdownMenuItem(
+                            value: e.key,
+                            child: Text(e.value),
+                          ))
+                      .toList(),
+                  onChanged: _uploading
+                      ? null
+                      : (v) {
+                          if (v != null) setState(() => _selectedType = v);
+                        },
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton.icon(
+                onPressed: _uploading ? null : _upload,
+                icon: const Icon(Icons.upload_file, size: 18),
+                label: Text(_uploading ? t.tr('Loading…') : t.tr('Upload')),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

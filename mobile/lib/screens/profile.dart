@@ -217,14 +217,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       const SizedBox(height: 12),
       _section(t.tr('Quick links'), [
-        _link(Icons.payments_outlined, t.tr('My Pay'), () => Navigator.pop(context)),
-        _link(Icons.percent_outlined, t.tr('Tax'), () => context.push('/tax')),
-        _link(Icons.gavel_outlined, t.tr('Compliance'),
-            () => context.push('/compliance')),
-        _link(Icons.folder_outlined, t.tr('Documents'),
-            () => context.push('/documents')),
+        // Per Divya — only two quick links for now. Notifications +
+        // Documents (where employees upload their PAN / Aadhaar).
         _link(Icons.notifications_outlined, t.tr('Notifications'),
             () => context.push('/notifications')),
+        _link(Icons.folder_outlined, t.tr('Documents'),
+            () => context.push('/documents')),
         if (isAdmin)
           _link(Icons.business_outlined, t.tr('Company settings'),
               () => context.push('/admin/company')),

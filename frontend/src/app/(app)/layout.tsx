@@ -198,7 +198,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             />
             <NavLink href="/compliance" label={t("nav_compliance")} icon="⚖" active={pathname === "/compliance"} collapsed={mode === "desktop" && collapsed} />
           </>
-        ) : (
+        ) : isAdmin ? (
+          // Admin (not owner) — full self-service + admin sections.
           <>
             {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
             {navItems.map((it) => (
@@ -208,29 +209,45 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 label={t(it.labelKey)}
                 icon={it.icon}
                 active={pathname === it.href}
-                badge={
-                  isAdmin && it.href === "/reimbursements" ? reimbursementsBadge : undefined
-                }
+                badge={it.href === "/reimbursements" ? reimbursementsBadge : undefined}
               />
             ))}
 
-            {isAdmin && (
-              <>
-                {!(mode === "desktop" && collapsed) && (
-                  <SectionLabel className="mt-6">{t("nav_admin_section")}</SectionLabel>
-                )}
-                {adminItems.map((it) => (
-                  <NavLink
-                    key={it.href}
-                    href={it.href}
-                    label={t(it.labelKey)}
-                    icon={it.icon}
-                    active={pathname.startsWith(it.href)}
-                    badge={it.href === "/admin/attendance" ? dailyAttendanceBadge : undefined}
-                  />
-                ))}
-              </>
+            {!(mode === "desktop" && collapsed) && (
+              <SectionLabel className="mt-6">{t("nav_admin_section")}</SectionLabel>
             )}
+            {adminItems.map((it) => (
+              <NavLink
+                key={it.href}
+                href={it.href}
+                label={t(it.labelKey)}
+                icon={it.icon}
+                active={pathname.startsWith(it.href)}
+                badge={it.href === "/admin/attendance" ? dailyAttendanceBadge : undefined}
+              />
+            ))}
+          </>
+        ) : (
+          // Plain employee — minimal sidebar: Dashboard + Attendance only.
+          // Per Divya's request: kitchen staff don't need My Pay / Tax /
+          // Compliance / Documents in the sidebar. They reach what they
+          // need via the avatar dropdown when relevant.
+          <>
+            {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
+            <NavLink
+              href="/dashboard"
+              label={t("nav_dashboard")}
+              icon="▦"
+              active={pathname === "/dashboard"}
+              collapsed={mode === "desktop" && collapsed}
+            />
+            <NavLink
+              href="/attendance"
+              label={t("nav_attendance")}
+              icon="🕒"
+              active={pathname === "/attendance"}
+              collapsed={mode === "desktop" && collapsed}
+            />
           </>
         )}
       </nav>

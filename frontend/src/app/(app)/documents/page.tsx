@@ -15,16 +15,15 @@ type Doc = {
   inserted_at: string;
 };
 
-type DocKind = "pan" | "aadhaar" | "bank" | "offer" | "salary" | "id_proof" | "other";
+// Restricted set per Divya's request — only PAN and Aadhaar accepted
+// from employees. Bank proof / offer letter etc. can be added back when
+// the team is ready to handle the verification workload that comes with
+// each type.
+type DocKind = "pan" | "aadhaar";
 
 const KIND_LABELS: Record<DocKind, string> = {
   pan: "PAN card",
   aadhaar: "Aadhaar",
-  bank: "Bank proof",
-  offer: "Offer letter",
-  salary: "Salary slip",
-  id_proof: "Other ID proof",
-  other: "Other",
 };
 
 export default function DocumentsPage() {
@@ -108,7 +107,7 @@ export default function DocumentsPage() {
       <div>
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Documents</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Upload PAN, Aadhaar, bank proof, offer letter and other ID proofs. PDFs and images
+          Upload your PAN card and Aadhaar. PDFs and images
           (jpg/png/webp) up to 5 MB.
         </p>
       </div>

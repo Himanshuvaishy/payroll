@@ -12,7 +12,6 @@ import 'admin/admin_employees.dart';
 import 'admin/admin_pay_runs.dart';
 import 'attendance.dart';
 import 'dashboard.dart';
-import 'my_pay.dart';
 import 'profile.dart';
 import 'reimbursements.dart';
 
@@ -67,10 +66,10 @@ class _HomeShellState extends State<HomeShell> {
             (Icons.person_outline, Icons.person, t.tr('Profile')),
           ]
         : [
+            // Employees: minimal nav per Divya. Claims + My Pay hidden
+            // (still reachable in future via Profile quick links if added).
             (Icons.dashboard_outlined, Icons.dashboard, t.tr('Home')),
             (Icons.access_time_outlined, Icons.access_time, t.tr('Attendance')),
-            (Icons.receipt_long_outlined, Icons.receipt_long, t.tr('Claims')),
-            (Icons.payments_outlined, Icons.payments, t.tr('My Pay')),
             (Icons.person_outline, Icons.person, t.tr('Profile')),
           ];
 
@@ -86,8 +85,6 @@ class _HomeShellState extends State<HomeShell> {
         : const [
             DashboardScreen(),
             AttendanceScreen(),
-            ReimbursementsScreen(),
-            MyPayScreen(),
             ProfileScreen(),
           ];
 
