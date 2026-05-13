@@ -286,8 +286,8 @@ export default function DashboardPage() {
         ) : (
           <StatTile
             label="Shift"
-            value={(data.today.shift ?? "morning").toUpperCase()}
-            sub={`Late after ${data.today.late_after ?? "—"}`}
+            value={shiftLabel(data.today.shift ?? "morning")}
+            sub="your assigned team"
           />
         )}
       </div>
@@ -398,9 +398,11 @@ export default function DashboardPage() {
         <Card title="Today" subtitle={data.today.date}>
           <div className="mb-3 flex items-center gap-2 text-[11px]">
             <span className="rounded-full border border-slate-300 px-2 py-0.5 uppercase tracking-wider text-slate-400">
-              {(data.today.shift ?? "morning")} shift
+              {shiftLabel(data.today.shift ?? "morning")}
             </span>
-            <span className="text-slate-500">cutoff {data.today.late_after ?? "—"}</span>
+            {/* Cutoff time intentionally hidden from employees — Divya
+                asked to keep the kitchen-team view simple. Late detection
+                still works the same; staff just don't see the threshold. */}
           </div>
 
           {data.today.active_check_in ? (
@@ -765,6 +767,23 @@ function DetailPanel({
       <ul className="space-y-2.5 max-h-80 overflow-y-auto">{children}</ul>
     </section>
   );
+}
+
+// Friendly label for each shift code (DB stores morning/evening/tech/ops).
+// Kitchen team is the visible name on roll-call and dashboard.
+function shiftLabel(shift: string): string {
+  switch (shift) {
+    case "morning":
+      return "Kitchen team AM";
+    case "evening":
+      return "Kitchen team PM";
+    case "tech":
+      return "Tech team";
+    case "ops":
+      return "Ops team";
+    default:
+      return shift;
+  }
 }
 
 function approvalsSubtitle(s?: ApprovalsSummary): string {
