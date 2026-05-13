@@ -110,6 +110,31 @@ photo library, fine + coarse location).
 
 ---
 
+## REQUIRED — generate iOS app icons
+
+Android icons are already committed (`mobile/android/.../mipmap-*`). iOS
+icons need to be generated AFTER you've created the `ios/` folder via
+`flutter create`. One-time step:
+
+1. Open `mobile/pubspec.yaml`
+2. Find the `flutter_launcher_icons:` section
+3. Change `ios: false` → `ios: true`
+4. Save the file
+5. From `mobile/` run:
+
+   ```bash
+   flutter pub run flutter_launcher_icons:main
+   ```
+
+This slices `assets/icon/app_icon.png` (the master 1024×1024 indigo "A"
+icon) into all 13 iOS sizes and drops them into
+`ios/Runner/Assets.xcassets/AppIcon.appiconset/`. Open Xcode, the app
+icon will already be set.
+
+Commit the change once it works (`ios: true` + the generated PNGs).
+
+---
+
 ## REQUIRED — bundle identifier + signing
 
 In Xcode, open `ios/Runner.xcworkspace` (not `.xcodeproj`):
