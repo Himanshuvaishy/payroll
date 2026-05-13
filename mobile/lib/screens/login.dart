@@ -17,6 +17,11 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   _Step _step = _Step.identify;
+  // Two visible inputs so the user can fill whichever they prefer —
+  // matches the web's "email OR phone" pattern. `_identifier` still
+  // holds the resolved value for the password / OTP step.
+  final _email = TextEditingController();
+  final _phone = TextEditingController();
   final _identifier = TextEditingController();
   final _password = TextEditingController();
   final _code = TextEditingController();
@@ -29,6 +34,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    _email.dispose();
+    _phone.dispose();
     _identifier.dispose();
     _password.dispose();
     _code.dispose();
@@ -38,22 +45,33 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _onContinue() async {
-    final v = _identifier.text.trim();
-    if (v.isEmpty) {
-      setState(() => _err = 'Enter your email or phone');
+    final emailTrim = _email.text.trim();
+    final phoneTrim = _phone.text.trim();
+
+    if (emailTrim.isEmpty && phoneTrim.isEmpty) {
+      setState(() => _err = 'Enter either your email or phone number.');
       return;
     }
+
     setState(() {
       _err = null;
       _info = null;
     });
 
-    if (isEmail(v)) {
+    // Email takes priority when both are filled — password flow is faster.
+    if (emailTrim.isNotEmpty) {
+      if (!emailTrim.contains('@')) {
+        setState(() => _err = "That doesn't look like a valid email address.");
+        return;
+      }
+      _identifier.text = emailTrim;
       setState(() => _step = _Step.password);
       return;
     }
 
-    final phone = normalizeIndianPhone(v);
+    // Phone path — auto-prefix +91 for bare Indian mobiles.
+    final phone = normalizeIndianPhone(phoneTrim);
+    _identifier.text = phone;
     setState(() => _busy = true);
     try {
       await Api.instance.post('/auth/otp/request', body: {'phone': phone}, auth: false);
@@ -263,23 +281,84 @@ class _LoginScreenState extends State<LoginScreen> {
             style:
                 const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: kText)),
         const SizedBox(height: 6),
-        Text(t.tr('Sign in to mark your attendance, apply for leave, and check your salary.'),
+        Text(
+            t.tr(
+                'Sign in to mark your attendance, apply for leave, and check your salary.'),
             style: const TextStyle(color: kSubText, fontSize: 13)),
         const SizedBox(height: 18),
+
+        // Email field
+        Text('✉  ${t.tr('Email address')}',
+            style: const TextStyle(
+                fontSize: 12,
+                color: kSubText,
+                fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
         TextField(
-          controller: _identifier,
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
           decoration: const InputDecoration(
-            labelText: 'Email or phone',
-            hintText: 'you@company.com  ·  98XXXXXXXX',
+            hintText: 'you@company.com',
+            border: OutlineInputBorder(),
+            isDense: true,
           ),
           autofocus: true,
+          onChanged: (_) => setState(() => _err = null),
         ),
         const SizedBox(height: 6),
-        const Text(
-            'Email → password.   Phone → OTP via SMS.',
-            style: TextStyle(color: kMuted, fontSize: 11)),
-        const SizedBox(height: 16),
+        Text(t.tr("We'll ask for your password on the next step."),
+            style: const TextStyle(color: kMuted, fontSize: 11)),
+
+        const SizedBox(height: 14),
+        // Bold OR divider so the choice between channels reads clearly
+        Row(
+          children: [
+            const Expanded(child: Divider(thickness: 1)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                t.tr('OR'),
+                style: const TextStyle(
+                  fontSize: 14,
+                  letterSpacing: 2,
+                  fontWeight: FontWeight.w800,
+                  color: kText,
+                ),
+              ),
+            ),
+            const Expanded(child: Divider(thickness: 1)),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // Phone field
+        Text('📱  ${t.tr('Mobile number')}',
+            style: const TextStyle(
+                fontSize: 12,
+                color: kSubText,
+                fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _phone,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            hintText: '+91 98XXXXXXXX',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          onChanged: (_) => setState(() => _err = null),
+        ),
+        const SizedBox(height: 6),
+        Text(t.tr("We'll send a 6-digit code via SMS."),
+            style: const TextStyle(color: kMuted, fontSize: 11)),
+
+        const SizedBox(height: 18),
         _bigBtn(_busy ? 'Sending…' : 'Continue →', _busy ? null : _onContinue),
+        const SizedBox(height: 6),
+        Text(t.tr('Fill in either one — whichever is easier for you.'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: kMuted, fontSize: 11)),
       ],
     );
   }

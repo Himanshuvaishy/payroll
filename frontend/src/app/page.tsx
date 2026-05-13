@@ -407,11 +407,12 @@ export default function HomePage() {
                   </span>
                 </label>
 
-                {/* "or" divider */}
-                <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-500">
-                  <span className="h-px flex-1 bg-slate-200" />
-                  <span>or</span>
-                  <span className="h-px flex-1 bg-slate-200" />
+                {/* "OR" divider — bold so it stands out as a real choice
+                    between the two channels, not just visual filler. */}
+                <div className="flex items-center gap-3 text-sm uppercase tracking-widest text-slate-700">
+                  <span className="h-px flex-1 bg-slate-300" />
+                  <span className="font-bold">OR</span>
+                  <span className="h-px flex-1 bg-slate-300" />
                 </div>
 
                 {/* Phone field */}
