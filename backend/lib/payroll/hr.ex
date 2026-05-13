@@ -42,10 +42,16 @@ defmodule Payroll.HR do
   # ----- Employees -----
 
   def list_employees(%Scope{} = scope) do
+    # Sort alphabetically by user name (case-insensitive) so the admin
+    # can scan the list naturally. Employees without a linked user (rare)
+    # fall back to ordering by employee_code so they don't bunch at top.
     from(e in Employee,
+      left_join: u in assoc(e, :user),
       where: e.company_id == ^Scope.company_id(scope),
       preload: [:user, :department, :designation, :manager],
-      order_by: e.employee_code
+      order_by: [
+        asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
+      ]
     )
     |> Repo.all()
   end

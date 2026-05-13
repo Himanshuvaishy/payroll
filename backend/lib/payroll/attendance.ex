@@ -482,13 +482,19 @@ defmodule Payroll.Attendance do
   def daily_roll_call(%Scope{} = scope, %Date{} = date) do
     company_id = Scope.company_id(scope)
 
+    # Sort alphabetically by name within each shift — easier for the
+    # admin to find someone in the per-team column.
     employees =
       from(e in Payroll.HR.Employee,
+        left_join: u in assoc(e, :user),
         where:
           e.company_id == ^company_id and e.status == "active" and
             (is_nil(e.date_of_joining) or e.date_of_joining <= ^date),
         preload: [:user],
-        order_by: [asc: e.shift, asc: e.employee_code]
+        order_by: [
+          asc: e.shift,
+          asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
+        ]
       )
       |> Repo.all()
 
@@ -894,9 +900,12 @@ defmodule Payroll.Attendance do
 
     employees =
       from(e in Payroll.HR.Employee,
+        left_join: u in assoc(e, :user),
         where: e.company_id == ^company_id and e.status == "active",
         preload: [:user],
-        order_by: [asc: e.employee_code]
+        order_by: [
+          asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
+        ]
       )
       |> Repo.all()
 
@@ -904,10 +913,14 @@ defmodule Payroll.Attendance do
       from(l in AttendanceLog,
         join: e in Payroll.HR.Employee,
         on: l.employee_id == e.id,
+        left_join: u in assoc(e, :user),
         where:
           e.company_id == ^company_id and l.work_date >= ^from and
             l.work_date <= ^to,
-        order_by: [asc: l.work_date, asc: e.employee_code]
+        order_by: [
+          asc: l.work_date,
+          asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
+        ]
       )
       |> Repo.all()
 
@@ -1054,9 +1067,12 @@ defmodule Payroll.Attendance do
 
     employees =
       from(e in Payroll.HR.Employee,
+        left_join: u in assoc(e, :user),
         where: e.company_id == ^company_id and e.status == "active",
         preload: [:user],
-        order_by: [asc: e.employee_code]
+        order_by: [
+          asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
+        ]
       )
       |> Repo.all()
 
