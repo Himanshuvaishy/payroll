@@ -1093,18 +1093,18 @@ function RangeBlock({
         <button
           type="button"
           onClick={() => onDownload(from, to, "summary")}
-          title="One row per employee with totals"
+          title="One row per employee with totals — Save as PDF"
           className="rounded-md bg-emerald-100 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-200"
         >
-          ⬇ Summary
+          📄 Summary PDF
         </button>
         <button
           type="button"
           onClick={() => onDownload(from, to, "detail")}
-          title="One row per employee per day"
+          title="One row per employee per day — Save as PDF"
           className="rounded-md bg-indigo-100 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-200"
         >
-          ⬇ Daily detail
+          📄 Daily detail PDF
         </button>
       </div>
     </div>
@@ -1135,19 +1135,18 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
     return () => document.removeEventListener("click", onClick);
   }, [open]);
 
-  // `flavor` chooses the report style: "detail" = one row per employee
-  // per day (audit log), "summary" = one row per employee with totals.
-  async function download(from: string, to: string, flavor: "detail" | "summary" = "detail") {
+  // Fetch the printable HTML report with auth headers, then open it
+  // in a new tab via a blob URL. The HTML auto-triggers window.print()
+  // on load — the admin just hits "Save as PDF" in the print dialog
+  // (which is the default destination on every modern browser).
+  async function download(from: string, to: string, flavor: "detail" | "summary" = "summary") {
     setBusy(true);
     try {
-      // We can't use a plain <a> because we need the Authorization header.
-      // Fetch the CSV as a blob then save via a temporary object URL.
       const base = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
       const token = typeof window !== "undefined" ? localStorage.getItem("payroll_token") : null;
       const slug = typeof window !== "undefined" ? localStorage.getItem("payroll_company_slug") : null;
-      const path = flavor === "summary" ? "summary.csv" : "export.csv";
       const res = await fetch(
-        `${base}/admin/attendance/${path}?from=${from}&to=${to}`,
+        `${base}/admin/attendance/report.html?type=${flavor}&from=${from}&to=${to}`,
         {
           headers: {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -1155,19 +1154,20 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
           },
         }
       );
-      if (!res.ok) throw new Error(`Download failed (${res.status})`);
-      const blob = await res.blob();
+      if (!res.ok) throw new Error(`Report failed (${res.status})`);
+      const html = await res.text();
+      const blob = new Blob([html], { type: "text/html" });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      const prefix = flavor === "summary" ? "attendance-summary" : "attendance";
-      a.download = `${prefix}-${from}-to-${to}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      const w = window.open(url, "_blank");
+      if (!w) {
+        // Pop-up blocked. Fall back to same-tab navigation.
+        window.location.href = url;
+      }
+      // The blob URL stays valid as long as the new tab is open. Revoke
+      // after a generous timeout so memory eventually frees.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Download failed");
+      alert(e instanceof Error ? e.message : "Report failed");
     } finally {
       setBusy(false);
       setOpen(false);
@@ -1223,7 +1223,7 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
           <div className="border-b border-slate-200 px-4 py-2 text-[10px] uppercase tracking-wider text-slate-500">
-            Pick a range, then summary or detail
+            Download as PDF — pick range &amp; flavour
           </div>
 
           {/* Each range row offers BOTH downloads side-by-side so admin
@@ -1283,7 +1283,7 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
                   disabled={!customFrom || !customTo}
                   className="rounded-lg bg-emerald-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
                 >
-                  Summary
+                  📄 Summary PDF
                 </button>
                 <button
                   type="button"
@@ -1293,7 +1293,7 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
                   disabled={!customFrom || !customTo}
                   className="rounded-lg bg-indigo-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
                 >
-                  Daily detail
+                  📄 Daily detail PDF
                 </button>
               </div>
             </div>

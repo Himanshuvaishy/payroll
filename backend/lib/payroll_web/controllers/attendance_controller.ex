@@ -289,6 +289,373 @@ defmodule PayrollWeb.AttendanceController do
     |> Enum.join(",")
   end
 
+  @doc """
+  Admin-only printable HTML report. Browser print → "Save as PDF" gives
+  the manager a clean, well-formatted PDF without needing a server-side
+  PDF library. Two flavours via ?type=summary | type=detail.
+
+  GET /admin/attendance/report.html?type=summary&from=2026-04-01&to=2026-04-30
+  """
+  def report_html(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      today = Date.utc_today()
+      default_from = %{today | day: 1}
+      default_to = %{today | day: :calendar.last_day_of_the_month(today.year, today.month)}
+
+      from = parse_date(params["from"]) || default_from
+      to = parse_date(params["to"]) || default_to
+      type = if params["type"] == "detail", do: "detail", else: "summary"
+
+      company_name = (scope.company && scope.company.name) || ""
+
+      html =
+        case type do
+          "summary" ->
+            rows = Attendance.attendance_summary_per_employee(scope, from, to)
+            render_summary_html(company_name, from, to, rows)
+
+          "detail" ->
+            rows = Attendance.attendance_export(scope, from, to)
+            render_detail_html(company_name, from, to, rows)
+        end
+
+      conn
+      |> put_resp_content_type("text/html; charset=utf-8")
+      |> send_resp(200, html)
+    end
+  end
+
+  defp render_summary_html(company_name, from, to, rows) do
+    period = "#{format_date(Date.to_iso8601(from))} → #{format_date(Date.to_iso8601(to))}"
+
+    body_rows =
+      rows
+      |> Enum.map(fn r ->
+        att = r.attendance_pct
+        att_num =
+          case Float.parse(att || "") do
+            {n, _} -> n
+            :error -> 0.0
+          end
+
+        att_class =
+          cond do
+            att == "—" -> "muted"
+            att_num >= 95.0 -> "good"
+            att_num >= 80.0 -> "ok"
+            true -> "bad"
+          end
+
+        """
+        <tr>
+          <td class="mono">#{r.employee_code}</td>
+          <td><strong>#{escape_html(r.name || "")}</strong></td>
+          <td>#{shift_label(r.shift)}</td>
+          <td class="num">#{r.days_worked}</td>
+          <td class="num">#{r.half_days}</td>
+          <td class="num">#{r.absences}</td>
+          <td class="num">#{r.approved_leaves}</td>
+          <td class="num">#{r.pending_leaves}</td>
+          <td class="num">#{r.late_marks}</td>
+          <td class="num">#{r.total_hours}</td>
+          <td>#{r.avg_check_in_ist || "—"}</td>
+          <td class="num">#{r.working_days}</td>
+          <td class="num #{att_class}">#{att}#{if att != "—", do: "%", else: ""}</td>
+        </tr>
+        """
+      end)
+      |> Enum.join("")
+
+    """
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <title>Attendance Summary — #{escape_html(company_name)} — #{period}</title>
+      #{print_styles()}
+    </head>
+    <body>
+      <div class="actions no-print">
+        <button onclick="window.print()">🖨️ Save as PDF</button>
+        <button onclick="window.close()">Close</button>
+      </div>
+      <div class="page">
+        <header>
+          <div class="brand">
+            <div class="brand-mark">₹</div>
+            <div>
+              <h1>#{escape_html(company_name)}</h1>
+              <div class="muted">Attendance Summary by Employee</div>
+            </div>
+          </div>
+          <div class="period">
+            <div class="muted">Period</div>
+            <div class="period-dates">#{period}</div>
+          </div>
+        </header>
+
+        <table class="data summary">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Name</th>
+              <th>Team</th>
+              <th>Worked</th>
+              <th>Half</th>
+              <th>Absent</th>
+              <th>Leaves</th>
+              <th>Pending</th>
+              <th>Late</th>
+              <th>Hours</th>
+              <th>Avg In</th>
+              <th>WD</th>
+              <th>Att %</th>
+            </tr>
+          </thead>
+          <tbody>
+            #{body_rows}
+          </tbody>
+        </table>
+
+        <footer>
+          <span class="muted">Generated #{Date.to_iso8601(Date.utc_today())} · Amigo Payroll</span>
+        </footer>
+      </div>
+
+      <script>
+        // Auto-open print dialog so the user just hits "Save".
+        window.addEventListener("load", () => setTimeout(() => window.print(), 400));
+      </script>
+    </body>
+    </html>
+    """
+  end
+
+  defp render_detail_html(company_name, from, to, rows) do
+    period = "#{format_date(Date.to_iso8601(from))} → #{format_date(Date.to_iso8601(to))}"
+
+    body_rows =
+      rows
+      |> Enum.map(fn r ->
+        st = status_label(r.status)
+        st_class =
+          case r.status do
+            "approved" -> "good"
+            "half_day" -> "ok"
+            "absent" -> "bad"
+            "leave" -> "info"
+            _ -> "muted"
+          end
+
+        """
+        <tr>
+          <td>#{format_date(r.date)}</td>
+          <td class="mono">#{r.employee_code}</td>
+          <td>#{escape_html(r.name || "")}</td>
+          <td>#{shift_label(r.shift)}</td>
+          <td class="status-#{st_class}">#{st}</td>
+          <td>#{format_time_ist(r.check_in_at)}</td>
+          <td>#{format_time_ist(r.check_out_at)}</td>
+          <td class="num">#{format_hours(r.hours)}</td>
+          <td class="num">#{r.late_minutes || 0}</td>
+          <td>#{escape_html(r.reason || "")}</td>
+        </tr>
+        """
+      end)
+      |> Enum.join("")
+
+    """
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <title>Attendance Detail — #{escape_html(company_name)} — #{period}</title>
+      #{print_styles()}
+    </head>
+    <body>
+      <div class="actions no-print">
+        <button onclick="window.print()">🖨️ Save as PDF</button>
+        <button onclick="window.close()">Close</button>
+      </div>
+      <div class="page">
+        <header>
+          <div class="brand">
+            <div class="brand-mark">₹</div>
+            <div>
+              <h1>#{escape_html(company_name)}</h1>
+              <div class="muted">Daily Attendance Detail</div>
+            </div>
+          </div>
+          <div class="period">
+            <div class="muted">Period</div>
+            <div class="period-dates">#{period}</div>
+          </div>
+        </header>
+
+        <table class="data detail">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Code</th>
+              <th>Name</th>
+              <th>Team</th>
+              <th>Status</th>
+              <th>Check-in</th>
+              <th>Check-out</th>
+              <th>Hours</th>
+              <th>Late (min)</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            #{body_rows}
+          </tbody>
+        </table>
+
+        <footer>
+          <span class="muted">Generated #{Date.to_iso8601(Date.utc_today())} · Amigo Payroll</span>
+        </footer>
+      </div>
+
+      <script>
+        window.addEventListener("load", () => setTimeout(() => window.print(), 400));
+      </script>
+    </body>
+    </html>
+    """
+  end
+
+  defp print_styles do
+    """
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: #1e293b;
+        background: #f8fafc;
+        margin: 0;
+        padding: 20px;
+        font-size: 12px;
+      }
+      .page {
+        max-width: 1100px;
+        margin: 0 auto;
+        background: white;
+        padding: 32px 36px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+        border-radius: 12px;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        padding-bottom: 16px;
+        margin-bottom: 20px;
+        border-bottom: 2px solid #e2e8f0;
+      }
+      .brand { display: flex; align-items: center; gap: 12px; }
+      .brand-mark {
+        width: 44px; height: 44px;
+        background: #4f46e5; color: white;
+        border-radius: 10px;
+        display: flex; align-items: center; justify-content: center;
+        font-weight: 700; font-size: 22px;
+      }
+      h1 { margin: 0; font-size: 20px; color: #0f172a; }
+      .muted { color: #64748b; font-size: 11px; }
+      .period { text-align: right; }
+      .period-dates { font-weight: 600; font-size: 14px; color: #0f172a; }
+
+      table.data {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11px;
+      }
+      table.data th, table.data td {
+        padding: 8px 10px;
+        text-align: left;
+        border-bottom: 1px solid #e2e8f0;
+      }
+      table.data thead th {
+        background: #f1f5f9;
+        font-weight: 600;
+        color: #475569;
+        text-transform: uppercase;
+        font-size: 10px;
+        letter-spacing: 0.5px;
+        border-bottom: 2px solid #cbd5e1;
+      }
+      table.data tbody tr:nth-child(even) { background: #f8fafc; }
+      .num { text-align: right; font-variant-numeric: tabular-nums; }
+      .mono { font-family: "JetBrains Mono", monospace; font-size: 10px; }
+
+      .good { color: #047857; font-weight: 600; }
+      .ok   { color: #b45309; font-weight: 600; }
+      .bad  { color: #be123c; font-weight: 600; }
+      .info { color: #6d28d9; font-weight: 600; }
+
+      .status-good { color: #047857; }
+      .status-ok   { color: #b45309; }
+      .status-bad  { color: #be123c; }
+      .status-info { color: #6d28d9; }
+      .status-muted{ color: #94a3b8; }
+
+      footer {
+        margin-top: 20px;
+        padding-top: 12px;
+        border-top: 1px solid #e2e8f0;
+        text-align: center;
+      }
+
+      .actions {
+        position: sticky;
+        top: 0;
+        background: #f8fafc;
+        padding: 10px 0;
+        margin: -20px -20px 20px -20px;
+        text-align: center;
+        z-index: 10;
+        border-bottom: 1px solid #e2e8f0;
+      }
+      .actions button {
+        padding: 8px 16px;
+        background: #4f46e5;
+        color: white;
+        border: 0;
+        border-radius: 8px;
+        font-weight: 600;
+        font-size: 13px;
+        cursor: pointer;
+        margin: 0 4px;
+      }
+      .actions button:hover { background: #4338ca; }
+      .actions button:last-child { background: #475569; }
+      .actions button:last-child:hover { background: #334155; }
+
+      @media print {
+        body { background: white; padding: 0; font-size: 10px; }
+        .page { box-shadow: none; border-radius: 0; max-width: none; padding: 16px; }
+        .no-print { display: none !important; }
+        @page { margin: 0.5in; size: A4 landscape; }
+      }
+    </style>
+    """
+  end
+
+  defp escape_html(nil), do: ""
+
+  defp escape_html(s) when is_binary(s) do
+    s
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+    |> String.replace("\"", "&quot;")
+  end
+
+  defp escape_html(s), do: to_string(s)
+
   defp parse_date(d) when is_binary(d) and d != "" do
     case Date.from_iso8601(d) do
       {:ok, parsed} -> parsed
