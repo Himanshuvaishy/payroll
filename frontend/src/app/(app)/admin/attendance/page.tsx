@@ -187,7 +187,7 @@ export default function DailyAttendancePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
 
-  // Live auto-refresh — every 25s pull the latest roll-call + pending
+  // Live auto-refresh — every 10s pull the latest roll-call + pending
   // reviews so new check-ins / late requests appear without F5. Pauses
   // while the tab is hidden to avoid burning API quota in background.
   // Only polls when viewing today (history doesn't change).
@@ -198,8 +198,20 @@ export default function DailyAttendancePage() {
       void load(date);
       void loadPending();
     };
-    const id = window.setInterval(tick, 25_000);
-    return () => window.clearInterval(id);
+    const id = window.setInterval(tick, 10_000);
+    // Also re-poll right when the tab regains focus so a quick "come
+    // back to the tab" feels instant rather than waiting up to 10s.
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        void load(date);
+        void loadPending();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
 
@@ -382,7 +394,21 @@ export default function DailyAttendancePage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Daily attendance</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Daily attendance</h1>
+            {date === todayIso() && (
+              <span
+                title="Auto-refreshes every 10 seconds — no need to F5"
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-700"
+              >
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+                </span>
+                Live
+              </span>
+            )}
+          </div>
           <p className="mt-1 text-sm text-slate-600">
             Bird&rsquo;s-eye view of your teams. Pick any past date to review
             history.
