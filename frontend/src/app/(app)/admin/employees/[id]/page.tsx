@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
+import { useEffect, useRef, useState, use } from "react";
 import Link from "next/link";
 import {
   api,
@@ -977,6 +977,43 @@ function SalaryEditor({
     }
   }
 
+  // Local, instant breakdown — mirrors the backend's suggest_components
+  // formula. Used when admin types into the CTC field so they see the
+  // numbers update live instead of having to click Autofill every time.
+  function localBreakdown(ctcAnnual: number): PayComponent[] {
+    if (!ctcAnnual || ctcAnnual < 0) return [];
+    const monthly = Math.round(ctcAnnual / 12);
+    const basic = Math.round(monthly * 0.5);
+    const hra = Math.round(basic * 0.4);
+    const special = monthly - basic - hra;
+    const pfRaw = Math.round(basic * 0.12);
+    const pf = pfRaw > 1800 ? 1800 : pfRaw;
+    return [
+      { code: "BASIC", label: "Basic", kind: "earning", amount: basic, taxable: true },
+      { code: "HRA", label: "House Rent Allowance", kind: "earning", amount: hra, taxable: true },
+      { code: "SPECIAL", label: "Special Allowance", kind: "earning", amount: special, taxable: true },
+      { code: "PF", label: "Provident Fund (Employee)", kind: "deduction", amount: pf, taxable: false },
+      { code: "PT", label: "Professional Tax", kind: "deduction", amount: 200, taxable: false },
+    ];
+  }
+
+  const lastCtcRef = useRef<string>(ctc);
+
+  // Auto-recalculate components when CTC changes (debounced 400ms so we
+  // don't recompute on every keystroke while admin is mid-typing). The
+  // first render skips — only react to actual CTC edits, not the initial
+  // value that came from the server.
+  useEffect(() => {
+    if (ctc === lastCtcRef.current) return;
+    lastCtcRef.current = ctc;
+    const n = Number(ctc);
+    if (!n || isNaN(n)) return;
+    const t = setTimeout(() => {
+      setComponents(localBreakdown(n));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [ctc]);
+
   function updateComponent(i: number, patch: Partial<PayComponent>) {
     setComponents((prev) => prev.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
   }
@@ -991,6 +1028,22 @@ function SalaryEditor({
       { code: "CUSTOM", label: "", kind: "earning", amount: 0, taxable: true },
     ]);
   }
+
+  // Live totals — surfaced at the bottom of the modal so admin can see
+  // the breakdown adds up to the CTC they entered.
+  const totals = (() => {
+    const earnings = components
+      .filter((c) => c.kind === "earning")
+      .reduce((s, c) => s + Number(c.amount || 0), 0);
+    const deductions = components
+      .filter((c) => c.kind === "deduction")
+      .reduce((s, c) => s + Number(c.amount || 0), 0);
+    const netMonthly = earnings - deductions;
+    const grossAnnual = earnings * 12;
+    const ctcNum = Number(ctc) || 0;
+    const diff = ctcNum - grossAnnual;
+    return { earnings, deductions, netMonthly, grossAnnual, diff };
+  })();
 
   async function save() {
     setBusy(true);
@@ -1145,6 +1198,49 @@ function SalaryEditor({
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Live totals — helps admin verify the breakdown adds up to CTC */}
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+            <div>
+              <div className="text-slate-500">Gross monthly</div>
+              <div className="mt-0.5 text-base font-semibold text-emerald-700">
+                ₹{totals.earnings.toLocaleString("en-IN")}
+              </div>
+            </div>
+            <div>
+              <div className="text-slate-500">Deductions</div>
+              <div className="mt-0.5 text-base font-semibold text-rose-700">
+                ₹{totals.deductions.toLocaleString("en-IN")}
+              </div>
+            </div>
+            <div>
+              <div className="text-slate-500">Net monthly</div>
+              <div className="mt-0.5 text-base font-semibold text-slate-900">
+                ₹{totals.netMonthly.toLocaleString("en-IN")}
+              </div>
+            </div>
+            <div>
+              <div className="text-slate-500">Gross annual</div>
+              <div className="mt-0.5 text-base font-semibold text-slate-900">
+                ₹{totals.grossAnnual.toLocaleString("en-IN")}
+              </div>
+            </div>
+          </div>
+          {totals.diff !== 0 && Number(ctc) > 0 && (
+            <div
+              className={`mt-2 text-[11px] ${
+                Math.abs(totals.diff) < 12
+                  ? "text-slate-500"
+                  : "text-amber-700"
+              }`}
+            >
+              {Math.abs(totals.diff) < 12
+                ? `± ₹${Math.abs(totals.diff)} rounding difference vs CTC — fine to save.`
+                : `⚠ Gross annual is off from CTC by ₹${totals.diff.toLocaleString("en-IN")}. Click ✨ Autofill from CTC to re-balance.`}
+            </div>
+          )}
         </div>
 
         {err && (
