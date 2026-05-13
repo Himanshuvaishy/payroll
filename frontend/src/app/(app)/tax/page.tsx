@@ -69,8 +69,12 @@ export default function TaxPage() {
   const [active, setActive] = useState<"new" | "old">("new");
   const [err, setErr] = useState<string | null>(null);
 
-  // Default an admin/owner to the "All employees" view when their auth loads
-  // (initial render runs with me=null, so the `useState` initializer can't see role).
+  // Effective view — owners always see "all" (they have no employee record
+  // so /tax/projection 404s for them). Avoids the "Loading…" flicker that
+  // used to happen while waiting for the 404 to fall back.
+  const effectiveView: "mine" | "all" = isOwner ? "all" : view;
+
+  // Default admins to "All employees" view once auth resolves.
   useEffect(() => {
     if (isAdmin) setView("all");
   }, [isAdmin]);
@@ -79,31 +83,37 @@ export default function TaxPage() {
     if (!me) return;
     setErr(null);
 
-    // Owners have no employee record, so /projection will 404 — always use /all
-    // unless they're drilling into someone specific.
-    if ((view === "all" && isAdmin) || (isOwner && !drilldown)) {
+    if (
+      (effectiveView === "all" && isAdmin) ||
+      (isOwner && !drilldown)
+    ) {
       setProj(null);
       void api<{ data: AdminProjectionRow[] }>("/tax/projection/all")
         .then((r) => setAdminRows(r.data))
-        .catch((e: Error) => setErr(e.message || "Could not load projections"));
+        .catch((e: Error) =>
+          setErr(e.message || "Could not load projections")
+        );
     } else {
       const path =
-        drilldown && isAdmin ? `/tax/projection?employee_id=${drilldown}` : "/tax/projection";
+        drilldown && isAdmin
+          ? `/tax/projection?employee_id=${drilldown}`
+          : "/tax/projection";
       void api<{ data: Projection }>(path)
         .then((r) => {
           setProj(r.data);
           setActive(r.data.recommendation);
         })
         .catch((e: Error) => {
-          // For owners hitting /projection (no employee), don't show as a hard error
           if (isOwner) {
+            // Shouldn't reach here since effectiveView forces "all", but
+            // belt-and-braces — bounce them to the admin overview.
             setView("all");
           } else {
             setErr(e.message || "Could not load projection");
           }
         });
     }
-  }, [view, drilldown, me, isAdmin, isOwner]);
+  }, [effectiveView, drilldown, me, isAdmin, isOwner]);
 
   if (err) {
     return (
@@ -114,7 +124,7 @@ export default function TaxPage() {
   }
 
   // Admin: all-employees overview
-  if (isAdmin && view === "all" && !drilldown) {
+  if (isAdmin && effectiveView === "all" && !drilldown) {
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -124,20 +134,24 @@ export default function TaxPage() {
               FY 2025-26 / AY 2026-27 — projected tax for every employee in this company.
             </p>
           </div>
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
-            <Tab active onClick={() => setView("all")}>
-              All employees
-            </Tab>
-            <Tab
-              active={false}
-              onClick={() => {
-                setDrilldown(null);
-                setView("mine");
-              }}
-            >
-              My tax
-            </Tab>
-          </div>
+          {/* Owners don't have a personal tax projection — hide the "My tax"
+              tab for them so they don't see a broken state. */}
+          {!isOwner && (
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
+              <Tab active onClick={() => setView("all")}>
+                All employees
+              </Tab>
+              <Tab
+                active={false}
+                onClick={() => {
+                  setDrilldown(null);
+                  setView("mine");
+                }}
+              >
+                My tax
+              </Tab>
+            </div>
+          )}
         </div>
 
         {!adminRows ? (
