@@ -73,10 +73,10 @@ function shiftLabel(shift: string): string {
 // values change — these are the company-level defaults for The Salad
 // House; a future refactor could fetch them dynamically from /company.
 const CUTOFF_IST_MIN: Record<string, number> = {
-  morning: 8 * 60, // 08:00 — Kitchen AM
-  tech: 9 * 60 + 30, // 09:30 — Tech (9:00 start + 30-min grace)
+  morning: 7 * 60 + 15, // 07:15 — Kitchen AM (07:00 start + 15-min grace)
+  tech: 9 * 60 + 30, // 09:30 — Tech (09:00 start + 30-min grace)
   ops: 9 * 60 + 30, // 09:30 — Ops
-  evening: 14 * 60 + 15, // 14:15 — Kitchen PM
+  evening: 14 * 60 + 15, // 14:15 — Kitchen PM (14:00 start + 15-min grace)
 };
 
 // How long the employee was late vs their shift cutoff, expressed as
@@ -184,6 +184,22 @@ export default function DailyAttendancePage() {
   useEffect(() => {
     void load(date);
     void loadPending();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date]);
+
+  // Live auto-refresh — every 25s pull the latest roll-call + pending
+  // reviews so new check-ins / late requests appear without F5. Pauses
+  // while the tab is hidden to avoid burning API quota in background.
+  // Only polls when viewing today (history doesn't change).
+  useEffect(() => {
+    if (date !== todayIso()) return;
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      void load(date);
+      void loadPending();
+    };
+    const id = window.setInterval(tick, 25_000);
+    return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
 

@@ -127,6 +127,18 @@ export default function DashboardPage() {
       .catch(() => {});
   }, []);
 
+  // Live refresh — pull the dashboard every 30s so check-ins, late
+  // marks, leaves, and pending approvals appear without manual reload.
+  // Pauses while the tab is hidden so we don't burn quota.
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      void load();
+    };
+    const id = window.setInterval(tick, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   async function approveOrReject(id: number, action: "approve" | "reject") {
     setBusyId(id);
     try {

@@ -13,9 +13,9 @@ defmodule Payroll.Accounts.Company do
     field :work_start_time, :string, default: "09:30"
     field :late_after_time, :string, default: "10:00"
     field :morning_start_time, :string, default: "07:00"
-    field :morning_late_after_time, :string, default: "08:00"
+    field :morning_late_after_time, :string, default: "07:15"
     field :evening_start_time, :string, default: "14:00"
-    field :evening_late_after_time, :string, default: "15:00"
+    field :evening_late_after_time, :string, default: "14:15"
     # Tech & Ops teams used to share the morning cutoff — now they have
     # their own so a 9 AM start with a 30-min grace window is possible
     # without affecting kitchen staff.
