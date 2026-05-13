@@ -101,6 +101,7 @@ defmodule PayrollWeb.Router do
     post "/attendance/check-out", AttendanceController, :check_out
     get "/attendance/logs", AttendanceController, :admin_index
     get "/admin/attendance/roll-call", AttendanceController, :roll_call
+    get "/admin/attendance/export.csv", AttendanceController, :export_csv
     post "/admin/attendance/mark", AttendanceController, :mark_daily
     get "/admin/attendance/pending-reviews", AttendanceController, :pending_reviews
     post "/admin/attendance/logs/:id/review", AttendanceController, :review

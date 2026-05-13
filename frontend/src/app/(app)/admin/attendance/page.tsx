@@ -49,6 +49,50 @@ function firstName(full: string | null): string {
   return full.trim().split(/\s+/)[0] ?? "";
 }
 
+// Friendly team name for each shift code. Matches the dashboard helper so
+// admins see "Kitchen team AM" instead of "morning shift" everywhere.
+function shiftLabel(shift: string): string {
+  switch (shift) {
+    case "morning":
+      return "Kitchen team AM";
+    case "evening":
+      return "Kitchen team PM";
+    case "tech":
+      return "Tech team";
+    case "ops":
+      return "Ops team";
+    default:
+      return shift;
+  }
+}
+
+// Cutoff (in IST minutes-since-midnight) for each shift. Must match what
+// the backend's `late?/2` uses in dashboard.ex. Tweak here when those
+// values change.
+const CUTOFF_IST_MIN: Record<string, number> = {
+  morning: 8 * 60, // 08:00
+  tech: 8 * 60,
+  ops: 8 * 60,
+  evening: 14 * 60 + 15, // 14:15
+};
+
+// How long the employee was late vs their shift cutoff, expressed as
+// "1h 12m" / "27m" / "<1m". Used on the pending-review card.
+function lateBy(checkInIso: string, shift: string): string {
+  const cutoff = CUTOFF_IST_MIN[shift] ?? 8 * 60;
+  const utc = new Date(checkInIso);
+  // Convert UTC to IST (UTC+5:30)
+  const istMs = utc.getTime() + 5.5 * 60 * 60 * 1000;
+  const ist = new Date(istMs);
+  const istMin = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const delta = istMin - cutoff;
+  if (delta < 1) return "<1m";
+  const h = Math.floor(delta / 60);
+  const m = delta % 60;
+  if (h === 0) return `${m}m`;
+  return `${h}h ${m}m`;
+}
+
 export default function DailyAttendancePage() {
   const [date, setDate] = useState(todayIso());
   const [entries, setEntries] = useState<RollCallEntry[]>([]);
@@ -141,6 +185,8 @@ export default function DailyAttendancePage() {
   }, [date]);
 
   function setStatus(empId: number, status: Status) {
+    let nextStatus: Status = status;
+    let nextReason = "";
     setEdits((prev) => {
       const current = prev[empId];
       const original = entries.find((e) => e.employee_id === empId);
@@ -149,15 +195,55 @@ export default function DailyAttendancePage() {
       // Absent, so reverting also goes to Absent.
       const originalDisplay: Status =
         original?.status === "no_record" ? "absent" : (original?.status ?? "absent");
-      const nextStatus =
-        current?.status === status ? originalDisplay : status;
-      return { ...prev, [empId]: { ...current, status: nextStatus } };
+      nextStatus = current?.status === status ? originalDisplay : status;
+      nextReason = current?.reason ?? "";
+      return { ...prev, [empId]: { ...current, status: nextStatus, reason: nextReason } };
     });
     setTouched((prev) => {
       const next = new Set(prev);
       next.add(empId);
       return next;
     });
+    // Auto-save the choice immediately — no Save button. If the admin
+    // changes their mind they click another status (or the same one to
+    // toggle off) and that fires another save.
+    void saveOneInline(empId, nextStatus, nextReason);
+  }
+
+  // Internal save used by auto-save on status click. We can't call the
+  // existing `saveOne` because it reads from state, which hasn't flushed
+  // yet (React batches the setEdits update). So we pass the freshly-
+  // computed status + reason explicitly.
+  async function saveOneInline(empId: number, status: Status, reason: string) {
+    const e = entries.find((x) => x.employee_id === empId);
+    if (!e) return;
+    setSavingOne(empId);
+    setErr(null);
+    setInfo(null);
+    try {
+      await api("/admin/attendance/mark", {
+        method: "POST",
+        body: {
+          date,
+          entries: [
+            {
+              employee_id: empId,
+              status,
+              reason: reason || null,
+            },
+          ],
+        },
+      });
+      // Briefly flash a success message but don't block — admin can keep
+      // clicking through the list without waiting.
+      setInfo(`✓ ${e.name || e.employee_code} saved`);
+      // Quietly refresh in the background so the count tile stays in sync.
+      void load(date);
+    } catch (err) {
+      setErr(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      setSavingOne(null);
+    }
   }
 
   function setReason(empId: number, reason: string) {
@@ -279,10 +365,11 @@ export default function DailyAttendancePage() {
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Daily attendance</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Bird&rsquo;s-eye view of your teams.
+            Bird&rsquo;s-eye view of your teams. Pick any past date to review
+            history.
           </p>
         </div>
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-2 flex-wrap">
           <label className="block">
             <span className="text-xs text-slate-600">Date</span>
             <input
@@ -298,6 +385,7 @@ export default function DailyAttendancePage() {
           >
             Today
           </button>
+          <ExportMenu currentDate={date} />
         </div>
       </div>
 
@@ -330,34 +418,44 @@ export default function DailyAttendancePage() {
                     <div className="h-20 w-20 shrink-0 rounded-lg bg-slate-100" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline gap-2">
+                    <div className="flex items-baseline gap-2 flex-wrap">
                       <span className="truncate text-sm font-medium text-slate-900">
                         {p.employee_name || p.employee_code}
                       </span>
                       <span className="text-[10px] uppercase tracking-wider text-slate-500">
-                        {p.shift}
+                        {shiftLabel(p.shift)}
+                      </span>
+                      {/* How late the employee was — calculated against the
+                          shift's official cutoff. Helps admin decide:
+                          a 5-min delay is different from a 2-hour one. */}
+                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                        ⏱ {lateBy(p.check_in_at, p.shift)} late
                       </span>
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-600">
-                      Checked in{" "}
-                      {new Date(p.check_in_at).toLocaleTimeString("en-IN", {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}{" "}
-                      · {new Date(p.work_date).toLocaleDateString("en-IN")}
+                    <div className="mt-1 text-sm text-slate-700">
+                      Checked in at{" "}
+                      <span className="font-semibold">
+                        {new Date(p.check_in_at).toLocaleTimeString("en-IN", {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </span>{" "}
+                      <span className="text-slate-500">
+                        · {new Date(p.work_date).toLocaleDateString("en-IN")}
+                      </span>
                     </div>
-                    <div className="mt-1 line-clamp-3 text-xs text-slate-400">
+                    <div className="mt-1 text-sm text-slate-700">
                       <span className="text-slate-500">Reason: </span>
-                      {p.late_reason || "—"}
+                      <span className="font-medium">{p.late_reason || "—"}</span>
                     </div>
                     {p.latitude != null && p.longitude != null && (
                       <a
                         href={`https://www.google.com/maps?q=${p.latitude},${p.longitude}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-1 inline-block text-[11px] text-indigo-600 hover:underline"
+                        className="mt-1 inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline"
                       >
-                        📍 Map
+                        📍 View location on map
                       </a>
                     )}
                   </div>
@@ -495,14 +593,19 @@ function ShiftColumn(props: {
     <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
       {/* Static header — just a summary, not clickable */}
       <div className="w-full px-4 py-3 border-b border-slate-200 bg-slate-50/60">
-        <div className="text-[11px] uppercase tracking-wider text-slate-500">
+        <div className="text-xs uppercase tracking-wider text-slate-600 font-medium">
           {title}
         </div>
-        <div className="mt-0.5 text-xl font-semibold text-slate-900">
+        <div className="mt-1 text-2xl font-semibold text-slate-900">
           {count.present}/{count.total}
         </div>
-        <div className="mt-0.5 text-[10px] text-slate-500">
-          {count.absent} absent · {count.half} half · {count.notMarked} not marked
+        {/* Larger font so admins can read it at a glance — was text-[10px] */}
+        <div className="mt-1 text-sm text-slate-600">
+          <span className="font-medium text-rose-700">{count.absent}</span> absent
+          {" · "}
+          <span className="font-medium text-amber-700">{count.half}</span> half
+          {" · "}
+          <span className="font-medium text-slate-700">{count.notMarked}</span> not marked
         </div>
       </div>
 
@@ -617,25 +720,26 @@ function RowList({
                 />
               </div>
 
+              {/* Reason field appears only after admin picks Absent or Half.
+                  Auto-save fired on the status click — the input is here
+                  so admin can optionally annotate after the fact, and
+                  blurring/Enter saves the reason via onSaveOne. */}
               {isTouched &&
                 (ed.status === "absent" || ed.status === "half_day") && (
                   <input
                     value={ed.reason}
                     onChange={(ev) => onReason(e.employee_id, ev.target.value)}
+                    onBlur={() => onSaveOne(e.employee_id)}
+                    onKeyDown={(ev) => {
+                      if (ev.key === "Enter") onSaveOne(e.employee_id);
+                    }}
                     placeholder="Reason (optional) — e.g. Sick, Personal"
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
                   />
                 )}
 
-              {isTouched && (
-                <button
-                  type="button"
-                  onClick={() => onSaveOne(e.employee_id)}
-                  disabled={savingId === e.employee_id}
-                  className="mt-1 w-full rounded-lg bg-indigo-500 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-60"
-                >
-                  {savingId === e.employee_id ? "Saving…" : "💾 Save"}
-                </button>
+              {savingId === e.employee_id && (
+                <div className="mt-1 text-[11px] text-slate-500">Saving…</div>
               )}
             </div>
           </li>
@@ -952,4 +1056,177 @@ function Tile({
     );
   }
   return <div className={`rounded-xl border p-3 ${palette}`}>{content}</div>;
+}
+
+// Download attendance CSV for various windows: this week, this month,
+// previous month, or a custom range. Hits /admin/attendance/export.csv
+// with the appropriate from/to params and triggers a browser download
+// with an auth header (so the CSV stays behind login).
+function ExportMenu({ currentDate }: { currentDate: string }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [showCustom, setShowCustom] = useState(false);
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    function onClick(e: MouseEvent) {
+      const t = e.target as HTMLElement;
+      if (!t.closest("[data-export-menu]")) {
+        setOpen(false);
+        setShowCustom(false);
+      }
+    }
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [open]);
+
+  async function download(from: string, to: string) {
+    setBusy(true);
+    try {
+      // We can't use a plain <a> because we need the Authorization header.
+      // Fetch the CSV as a blob then save via a temporary object URL.
+      const base = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
+      const token = typeof window !== "undefined" ? localStorage.getItem("payroll_token") : null;
+      const slug = typeof window !== "undefined" ? localStorage.getItem("payroll_company_slug") : null;
+      const res = await fetch(
+        `${base}/admin/attendance/export.csv?from=${from}&to=${to}`,
+        {
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(slug ? { "X-Company-Slug": slug } : {}),
+          },
+        }
+      );
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `attendance-${from}-to-${to}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Download failed");
+    } finally {
+      setBusy(false);
+      setOpen(false);
+      setShowCustom(false);
+    }
+  }
+
+  // Date helpers — picks ranges relative to `currentDate` so the admin
+  // can also export historical months by changing the date picker first.
+  const ref = currentDate ? new Date(currentDate + "T00:00:00") : new Date();
+  function toIso(d: Date): string {
+    return d.toISOString().slice(0, 10);
+  }
+  function ranges() {
+    const today = ref;
+    // This week (Mon → Sun)
+    const dow = (today.getDay() + 6) % 7; // 0=Mon
+    const monday = new Date(today);
+    monday.setDate(today.getDate() - dow);
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    // This month
+    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    // Previous month
+    const prevStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    const prevEnd = new Date(today.getFullYear(), today.getMonth(), 0);
+    return {
+      week: [toIso(monday), toIso(sunday)] as [string, string],
+      thisMonth: [toIso(monthStart), toIso(monthEnd)] as [string, string],
+      prevMonth: [toIso(prevStart), toIso(prevEnd)] as [string, string],
+    };
+  }
+  const r = ranges();
+
+  return (
+    <div className="relative" data-export-menu>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="rounded-lg bg-indigo-500 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-60"
+        disabled={busy}
+      >
+        {busy ? "Downloading…" : "⬇ Download"}
+      </button>
+
+      {open && (
+        <div className="absolute right-0 z-30 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+          <div className="border-b border-slate-200 px-4 py-2 text-[10px] uppercase tracking-wider text-slate-500">
+            Attendance CSV
+          </div>
+          <button
+            type="button"
+            onClick={() => download(r.week[0], r.week[1])}
+            className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+          >
+            <div className="font-medium">This week</div>
+            <div className="text-[11px] text-slate-500">{r.week[0]} → {r.week[1]}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => download(r.thisMonth[0], r.thisMonth[1])}
+            className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+          >
+            <div className="font-medium">This month</div>
+            <div className="text-[11px] text-slate-500">{r.thisMonth[0]} → {r.thisMonth[1]}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => download(r.prevMonth[0], r.prevMonth[1])}
+            className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+          >
+            <div className="font-medium">Previous month</div>
+            <div className="text-[11px] text-slate-500">{r.prevMonth[0]} → {r.prevMonth[1]}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCustom((v) => !v)}
+            className="w-full px-4 py-2 text-left text-sm text-indigo-700 hover:bg-indigo-50"
+          >
+            <div className="font-medium">Custom range…</div>
+          </button>
+          {showCustom && (
+            <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 space-y-2">
+              <label className="block text-[11px] text-slate-600">
+                From
+                <input
+                  type="date"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                />
+              </label>
+              <label className="block text-[11px] text-slate-600">
+                To
+                <input
+                  type="date"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  if (customFrom && customTo) download(customFrom, customTo);
+                }}
+                disabled={!customFrom || !customTo}
+                className="w-full rounded-lg bg-indigo-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Download CSV
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

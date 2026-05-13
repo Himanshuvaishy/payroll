@@ -154,6 +154,93 @@ defmodule PayrollWeb.AttendanceController do
   end
 
   @doc """
+  Admin-only attendance export — CSV download covering a date range.
+  Default range is the current calendar month; the admin can pass
+  ?from=YYYY-MM-DD&to=YYYY-MM-DD for any other window (last week, last
+  month, year-to-date, etc.). Rows are sorted by date then employee code.
+
+  GET /api/v1/admin/attendance/export.csv?from=2026-04-01&to=2026-04-30
+  """
+  def export_csv(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      today = Date.utc_today()
+      default_from = %{today | day: 1}
+      default_to = %{today | day: :calendar.last_day_of_the_month(today.year, today.month)}
+
+      from = parse_date(params["from"]) || default_from
+      to = parse_date(params["to"]) || default_to
+
+      rows = Attendance.attendance_export(scope, from, to)
+
+      header =
+        [
+          "date",
+          "employee_code",
+          "name",
+          "shift",
+          "status",
+          "check_in_at",
+          "check_out_at",
+          "hours",
+          "late_minutes",
+          "reason"
+        ]
+        |> Enum.join(",")
+
+      body =
+        rows
+        |> Enum.map(&row_to_csv/1)
+        |> Enum.join("\n")
+
+      csv = header <> "\n" <> body <> "\n"
+
+      filename =
+        "attendance-#{Date.to_iso8601(from)}-to-#{Date.to_iso8601(to)}.csv"
+
+      conn
+      |> put_resp_content_type("text/csv")
+      |> put_resp_header("content-disposition", "attachment; filename=\"#{filename}\"")
+      |> send_resp(200, csv)
+    end
+  end
+
+  defp parse_date(d) when is_binary(d) and d != "" do
+    case Date.from_iso8601(d) do
+      {:ok, parsed} -> parsed
+      _ -> nil
+    end
+  end
+
+  defp parse_date(_), do: nil
+
+  defp row_to_csv(r) do
+    [
+      r.date,
+      r.employee_code,
+      csv_escape(r.name || ""),
+      r.shift || "",
+      r.status || "",
+      r.check_in_at || "",
+      r.check_out_at || "",
+      r.hours || "",
+      r.late_minutes || "",
+      csv_escape(r.reason || "")
+    ]
+    |> Enum.map(&to_string/1)
+    |> Enum.join(",")
+  end
+
+  defp csv_escape(s) do
+    if String.contains?(s, [",", "\"", "\n"]) do
+      "\"" <> String.replace(s, "\"", "\"\"") <> "\""
+    else
+      s
+    end
+  end
+
+  @doc """
   Admin-only "mark daily attendance" — bulk mark Present / Half / Absent.
   POST /api/v1/admin/attendance/mark
   Body: %{ "date" => "2026-05-07", "entries" => [%{"employee_id" => 1, "status" => "absent", "reason" => "Sick"}] }

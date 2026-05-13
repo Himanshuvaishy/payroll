@@ -868,4 +868,160 @@ defmodule Payroll.Attendance do
       {k, v} -> {k, v}
     end)
   end
+
+  @doc """
+  Flat list of attendance rows for every employee × every date in
+  [from..to]. Used by the admin CSV export endpoint. Joins in leave info
+  so absences-via-leave appear as a single status column.
+
+  Each row is a flat map: %{date, employee_code, name, shift, status,
+  check_in_at, check_out_at, hours, late_minutes, reason}.
+  """
+  def attendance_export(%Scope{} = scope, %Date{} = from, %Date{} = to) do
+    company_id = Scope.company_id(scope)
+
+    employees =
+      from(e in Payroll.HR.Employee,
+        where: e.company_id == ^company_id and e.status == "active",
+        preload: [:user],
+        order_by: [asc: e.employee_code]
+      )
+      |> Repo.all()
+
+    logs =
+      from(l in AttendanceLog,
+        join: e in Payroll.HR.Employee,
+        on: l.employee_id == e.id,
+        where:
+          e.company_id == ^company_id and l.work_date >= ^from and
+            l.work_date <= ^to,
+        order_by: [asc: l.work_date, asc: e.employee_code]
+      )
+      |> Repo.all()
+
+    leaves =
+      from(r in LeaveRequest,
+        join: e in Payroll.HR.Employee,
+        on: r.employee_id == e.id,
+        where:
+          e.company_id == ^company_id and r.status in ["pending", "approved"] and
+            r.start_date <= ^to and r.end_date >= ^from,
+        preload: [:leave_type]
+      )
+      |> Repo.all()
+
+    logs_by =
+      Enum.group_by(logs, fn l -> {l.employee_id, l.work_date} end)
+      |> Enum.into(%{}, fn {k, [first | _]} -> {k, first} end)
+
+    leaves_by_emp = Enum.group_by(leaves, & &1.employee_id)
+
+    company = scope.company
+
+    Date.range(from, to)
+    |> Enum.flat_map(fn date ->
+      Enum.map(employees, fn emp ->
+        log = Map.get(logs_by, {emp.id, date})
+        leave = find_leave_on(leaves_by_emp[emp.id] || [], date)
+
+        late_after = late_after_for(emp.shift, company)
+
+        cond do
+          log != nil ->
+            late_minutes =
+              if log.check_in_at && Payroll.Dashboard.late?(log.check_in_at, late_after) do
+                late_minutes_for(log.check_in_at, late_after)
+              else
+                0
+              end
+
+            hours =
+              if log.check_out_at do
+                Float.round(DateTime.diff(log.check_out_at, log.check_in_at) / 3600.0, 2)
+              else
+                nil
+              end
+
+            %{
+              date: Date.to_iso8601(date),
+              employee_code: emp.employee_code,
+              name: emp.user && emp.user.name,
+              shift: emp.shift,
+              status: log.review_status,
+              check_in_at: log.check_in_at && DateTime.to_iso8601(log.check_in_at),
+              check_out_at: log.check_out_at && DateTime.to_iso8601(log.check_out_at),
+              hours: hours,
+              late_minutes: late_minutes,
+              reason: log.late_reason
+            }
+
+          leave != nil ->
+            %{
+              date: Date.to_iso8601(date),
+              employee_code: emp.employee_code,
+              name: emp.user && emp.user.name,
+              shift: emp.shift,
+              status: "leave",
+              check_in_at: nil,
+              check_out_at: nil,
+              hours: nil,
+              late_minutes: 0,
+              reason: leave.reason
+            }
+
+          true ->
+            # No log, no leave — counts as a no-record row. Don't emit a row
+            # if the employee joined after this date.
+            if emp.date_of_joining && Date.compare(emp.date_of_joining, date) == :gt do
+              nil
+            else
+              %{
+                date: Date.to_iso8601(date),
+                employee_code: emp.employee_code,
+                name: emp.user && emp.user.name,
+                shift: emp.shift,
+                status: "no_record",
+                check_in_at: nil,
+                check_out_at: nil,
+                hours: nil,
+                late_minutes: 0,
+                reason: nil
+              }
+            end
+        end
+      end)
+      |> Enum.reject(&is_nil/1)
+    end)
+  end
+
+  defp find_leave_on(leaves, date) do
+    Enum.find(leaves, fn r ->
+      Date.compare(r.start_date, date) != :gt and Date.compare(r.end_date, date) != :lt
+    end)
+  end
+
+  defp late_after_for(shift, company) do
+    case shift do
+      "evening" -> (company && company.evening_late_after_time) || "14:15"
+      _ -> (company && company.morning_late_after_time) || "08:00"
+    end
+  end
+
+  defp late_minutes_for(%DateTime{} = utc_dt, late_after_str) do
+    case String.split(late_after_str, ":", parts: 2) do
+      [h, m] ->
+        with {hh, ""} <- Integer.parse(h), {mm, ""} <- Integer.parse(m) do
+          # IST = UTC+5:30
+          ist_dt = DateTime.add(utc_dt, 19_800, :second)
+          actual = ist_dt.hour * 60 + ist_dt.minute
+          cutoff = hh * 60 + mm
+          max(0, actual - cutoff)
+        else
+          _ -> 0
+        end
+
+      _ ->
+        0
+    end
+  end
 end
