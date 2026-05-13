@@ -55,6 +55,10 @@ defmodule PayrollWeb.CompanyController do
       morning_late_after_time: c.morning_late_after_time,
       evening_start_time: c.evening_start_time,
       evening_late_after_time: c.evening_late_after_time,
+      tech_start_time: c.tech_start_time,
+      tech_late_after_time: c.tech_late_after_time,
+      ops_start_time: c.ops_start_time,
+      ops_late_after_time: c.ops_late_after_time,
       inserted_at: c.inserted_at
     }
   end

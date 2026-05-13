@@ -19,6 +19,10 @@ type CompanyProfile = {
   morning_late_after_time: string;
   evening_start_time: string;
   evening_late_after_time: string;
+  tech_start_time: string;
+  tech_late_after_time: string;
+  ops_start_time: string;
+  ops_late_after_time: string;
   inserted_at: string;
 };
 
@@ -204,8 +208,9 @@ export default function CompanyProfilePage() {
           title="Shift cutoffs (IST)"
           subtitle="Times use 24-hour format. Late marks fire when a check-in is after the cutoff."
         >
+          {/* Kitchen AM */}
           <Row
-            label="Kitchen AM / Tech / Ops — work start"
+            label="🍳 Kitchen AM — work start"
             value={data.morning_start_time}
             editing={editing}
             input={
@@ -220,7 +225,7 @@ export default function CompanyProfilePage() {
             }
           />
           <Row
-            label="Kitchen AM / Tech / Ops — late after"
+            label="🍳 Kitchen AM — late after"
             value={data.morning_late_after_time}
             editing={editing}
             input={
@@ -234,8 +239,10 @@ export default function CompanyProfilePage() {
               />
             }
           />
+
+          {/* Kitchen PM */}
           <Row
-            label="Kitchen PM — work start"
+            label="🍳 Kitchen PM — work start"
             value={data.evening_start_time}
             editing={editing}
             input={
@@ -250,7 +257,7 @@ export default function CompanyProfilePage() {
             }
           />
           <Row
-            label="Kitchen PM — late after"
+            label="🍳 Kitchen PM — late after"
             value={data.evening_late_after_time}
             editing={editing}
             input={
@@ -259,6 +266,70 @@ export default function CompanyProfilePage() {
                 value={draft.evening_late_after_time ?? ""}
                 onChange={(e) =>
                   setDraft({ ...draft, evening_late_after_time: e.target.value })
+                }
+                className={inputCls}
+              />
+            }
+          />
+
+          {/* Tech */}
+          <Row
+            label="💻 Tech — work start"
+            value={data.tech_start_time}
+            editing={editing}
+            input={
+              <input
+                type="time"
+                value={draft.tech_start_time ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, tech_start_time: e.target.value })
+                }
+                className={inputCls}
+              />
+            }
+          />
+          <Row
+            label="💻 Tech — late after"
+            value={data.tech_late_after_time}
+            editing={editing}
+            input={
+              <input
+                type="time"
+                value={draft.tech_late_after_time ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, tech_late_after_time: e.target.value })
+                }
+                className={inputCls}
+              />
+            }
+          />
+
+          {/* Ops */}
+          <Row
+            label="⚙️ Ops — work start"
+            value={data.ops_start_time}
+            editing={editing}
+            input={
+              <input
+                type="time"
+                value={draft.ops_start_time ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, ops_start_time: e.target.value })
+                }
+                className={inputCls}
+              />
+            }
+          />
+          <Row
+            label="⚙️ Ops — late after"
+            value={data.ops_late_after_time}
+            editing={editing}
+            input={
+              <input
+                type="time"
+                value={draft.ops_late_after_time ?? ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, ops_late_after_time: e.target.value })
                 }
                 className={inputCls}
               />

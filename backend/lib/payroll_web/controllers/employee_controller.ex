@@ -114,6 +114,8 @@ defmodule PayrollWeb.EmployeeController do
       late_after =
         case emp.shift do
           "evening" -> (scope.company && scope.company.evening_late_after_time) || "14:15"
+          "tech" -> (scope.company && scope.company.tech_late_after_time) || "09:30"
+          "ops" -> (scope.company && scope.company.ops_late_after_time) || "09:30"
           _ -> (scope.company && scope.company.morning_late_after_time) || "07:15"
         end
 

@@ -716,6 +716,14 @@ defmodule Payroll.Attendance do
     {company.evening_start_time || "14:00", company.evening_late_after_time || "15:00"}
   end
 
+  defp window_for_shift(company, "tech") do
+    {company.tech_start_time || "09:00", company.tech_late_after_time || "09:30"}
+  end
+
+  defp window_for_shift(company, "ops") do
+    {company.ops_start_time || "09:00", company.ops_late_after_time || "09:30"}
+  end
+
   defp window_for_shift(company, _) do
     {company.morning_start_time || "07:00", company.morning_late_after_time || "08:00"}
   end
@@ -1007,6 +1015,8 @@ defmodule Payroll.Attendance do
   defp late_after_for(shift, company) do
     case shift do
       "evening" -> (company && company.evening_late_after_time) || "14:15"
+      "tech" -> (company && company.tech_late_after_time) || "09:30"
+      "ops" -> (company && company.ops_late_after_time) || "09:30"
       _ -> (company && company.morning_late_after_time) || "08:00"
     end
   end

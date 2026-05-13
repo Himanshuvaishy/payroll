@@ -133,6 +133,8 @@ defmodule Payroll.Dashboard do
   defp late_after_for_employee(%Scope{company: company}, %Employee{shift: shift}) do
     case shift do
       "evening" -> (company && company.evening_late_after_time) || "14:15"
+      "tech" -> (company && company.tech_late_after_time) || "09:30"
+      "ops" -> (company && company.ops_late_after_time) || "09:30"
       _ -> (company && company.morning_late_after_time) || "07:15"
     end
   end

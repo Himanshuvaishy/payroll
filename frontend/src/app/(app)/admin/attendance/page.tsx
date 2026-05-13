@@ -70,12 +70,13 @@ function shiftLabel(shift: string): string {
 
 // Cutoff (in IST minutes-since-midnight) for each shift. Must match what
 // the backend's `late?/2` uses in dashboard.ex. Tweak here when those
-// values change.
+// values change — these are the company-level defaults for The Salad
+// House; a future refactor could fetch them dynamically from /company.
 const CUTOFF_IST_MIN: Record<string, number> = {
-  morning: 8 * 60, // 08:00
-  tech: 8 * 60,
-  ops: 8 * 60,
-  evening: 14 * 60 + 15, // 14:15
+  morning: 8 * 60, // 08:00 — Kitchen AM
+  tech: 9 * 60 + 30, // 09:30 — Tech (9:00 start + 30-min grace)
+  ops: 9 * 60 + 30, // 09:30 — Ops
+  evening: 14 * 60 + 15, // 14:15 — Kitchen PM
 };
 
 // How long the employee was late vs their shift cutoff, expressed as
