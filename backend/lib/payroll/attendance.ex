@@ -551,7 +551,11 @@ defmodule Payroll.Attendance do
         check_out_at: l && l.check_out_at,
         days: r && r.days,
         lop_days: r && r.lop_days,
-        check_in_selfie_url: l && l.check_in_selfie_path
+        check_in_selfie_url: l && l.check_in_selfie_path,
+        # GPS coordinates from the selfie check-in, so admin can see where
+        # the employee actually was when they clocked in.
+        check_in_latitude: l && l.check_in_latitude,
+        check_in_longitude: l && l.check_in_longitude
       }
     end)
   end

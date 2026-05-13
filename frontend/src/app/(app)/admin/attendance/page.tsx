@@ -22,6 +22,8 @@ type RollCallEntry = {
   days: string | null;
   lop_days: string | null;
   check_in_selfie_url: string | null;
+  check_in_latitude: number | null;
+  check_in_longitude: number | null;
 };
 
 type Edit = { status: Status; reason: string };
@@ -669,12 +671,24 @@ function RowList({
                       {firstName(e.name) || e.employee_code}
                     </Link>
                     {e.source === "log" && e.check_in_at && (
-                      <span className="text-[11px] text-emerald-700 whitespace-nowrap">
+                      <span className="text-[11px] text-emerald-700 whitespace-nowrap inline-flex items-center gap-1">
                         ✓{" "}
                         {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
                           hour: "numeric",
                           minute: "2-digit",
                         })}
+                        {e.check_in_latitude != null && e.check_in_longitude != null && (
+                          <a
+                            href={`https://www.google.com/maps?q=${e.check_in_latitude},${e.check_in_longitude}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="See check-in location on Google Maps"
+                            className="text-indigo-600 hover:text-indigo-800"
+                            onClick={(ev) => ev.stopPropagation()}
+                          >
+                            📍
+                          </a>
+                        )}
                       </span>
                     )}
                     {e.source === "leave" && (
@@ -1121,8 +1135,14 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
   // Date helpers — picks ranges relative to `currentDate` so the admin
   // can also export historical months by changing the date picker first.
   const ref = currentDate ? new Date(currentDate + "T00:00:00") : new Date();
+  // Format a Date as YYYY-MM-DD using LOCAL components — important
+  // because `toISOString()` converts to UTC first, and an IST May 1
+  // 00:00 ends up as April 30 in UTC, breaking "This month" ranges.
   function toIso(d: Date): string {
-    return d.toISOString().slice(0, 10);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${dd}`;
   }
   function ranges() {
     const today = ref;
@@ -1132,7 +1152,7 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
     monday.setDate(today.getDate() - dow);
     const sunday = new Date(monday);
     sunday.setDate(monday.getDate() + 6);
-    // This month
+    // This month (day 1 → last day of current month, in local time)
     const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
     const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
     // Previous month

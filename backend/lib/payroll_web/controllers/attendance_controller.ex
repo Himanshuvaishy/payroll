@@ -174,18 +174,19 @@ defmodule PayrollWeb.AttendanceController do
 
       rows = Attendance.attendance_export(scope, from, to)
 
+      # Friendly headers that Excel-mortals can scan at a glance.
       header =
         [
-          "date",
-          "employee_code",
-          "name",
-          "shift",
-          "status",
-          "check_in_at",
-          "check_out_at",
-          "hours",
-          "late_minutes",
-          "reason"
+          "Date",
+          "Employee Code",
+          "Name",
+          "Team",
+          "Status",
+          "Check-in Time",
+          "Check-out Time",
+          "Hours Worked",
+          "Minutes Late",
+          "Reason"
         ]
         |> Enum.join(",")
 
@@ -194,13 +195,15 @@ defmodule PayrollWeb.AttendanceController do
         |> Enum.map(&row_to_csv/1)
         |> Enum.join("\n")
 
-      csv = header <> "\n" <> body <> "\n"
+      # Prepend UTF-8 BOM so Excel opens the file with correct encoding
+      # (₹ symbol and accented characters render right).
+      csv = "﻿" <> header <> "\n" <> body <> "\n"
 
       filename =
         "attendance-#{Date.to_iso8601(from)}-to-#{Date.to_iso8601(to)}.csv"
 
       conn
-      |> put_resp_content_type("text/csv")
+      |> put_resp_content_type("text/csv; charset=utf-8")
       |> put_resp_header("content-disposition", "attachment; filename=\"#{filename}\"")
       |> send_resp(200, csv)
     end
@@ -217,15 +220,15 @@ defmodule PayrollWeb.AttendanceController do
 
   defp row_to_csv(r) do
     [
-      r.date,
+      format_date(r.date),
       r.employee_code,
       csv_escape(r.name || ""),
-      r.shift || "",
-      r.status || "",
-      r.check_in_at || "",
-      r.check_out_at || "",
-      r.hours || "",
-      r.late_minutes || "",
+      shift_label(r.shift),
+      status_label(r.status),
+      format_time_ist(r.check_in_at),
+      format_time_ist(r.check_out_at),
+      format_hours(r.hours),
+      r.late_minutes || 0,
       csv_escape(r.reason || "")
     ]
     |> Enum.map(&to_string/1)
@@ -239,6 +242,66 @@ defmodule PayrollWeb.AttendanceController do
       s
     end
   end
+
+  # Convert "2026-05-01" → "01-May-2026" — easy to scan in Excel without
+  # the ######## column-too-narrow issue ISO dates trigger.
+  defp format_date(iso) when is_binary(iso) do
+    case Date.from_iso8601(iso) do
+      {:ok, d} ->
+        m = case d.month do
+              1 -> "Jan"; 2 -> "Feb"; 3 -> "Mar"; 4 -> "Apr"
+              5 -> "May"; 6 -> "Jun"; 7 -> "Jul"; 8 -> "Aug"
+              9 -> "Sep"; 10 -> "Oct"; 11 -> "Nov"; 12 -> "Dec"
+            end
+        "#{String.pad_leading(Integer.to_string(d.day), 2, "0")}-#{m}-#{d.year}"
+
+      _ ->
+        iso
+    end
+  end
+
+  defp format_date(_), do: ""
+
+  # ISO datetime → "9:30 AM" (IST) — readable check-in/out times.
+  defp format_time_ist(iso) when is_binary(iso) do
+    case DateTime.from_iso8601(iso) do
+      {:ok, utc_dt, _} ->
+        ist = DateTime.add(utc_dt, 19_800, :second)
+        h = ist.hour
+        m = ist.minute
+        {hh, ampm} =
+          cond do
+            h == 0 -> {12, "AM"}
+            h < 12 -> {h, "AM"}
+            h == 12 -> {12, "PM"}
+            true -> {h - 12, "PM"}
+          end
+
+        "#{hh}:#{String.pad_leading(Integer.to_string(m), 2, "0")} #{ampm}"
+
+      _ ->
+        ""
+    end
+  end
+
+  defp format_time_ist(_), do: ""
+
+  defp format_hours(nil), do: ""
+  defp format_hours(h), do: to_string(h)
+
+  defp shift_label("morning"), do: "Kitchen AM"
+  defp shift_label("evening"), do: "Kitchen PM"
+  defp shift_label("tech"), do: "Tech"
+  defp shift_label("ops"), do: "Ops"
+  defp shift_label(s), do: s || ""
+
+  defp status_label("approved"), do: "Present"
+  defp status_label("half_day"), do: "Half Day"
+  defp status_label("absent"), do: "Absent"
+  defp status_label("pending"), do: "Pending Review"
+  defp status_label("leave"), do: "On Leave"
+  defp status_label("no_record"), do: "No Record"
+  defp status_label(s), do: s || ""
 
   @doc """
   Admin-only "mark daily attendance" — bulk mark Present / Half / Absent.
