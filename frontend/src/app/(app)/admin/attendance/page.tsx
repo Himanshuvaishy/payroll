@@ -430,8 +430,7 @@ export default function DailyAttendancePage() {
             )}
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            Bird&rsquo;s-eye view of your teams. Pick any past date to review
-            history.
+            Bird&rsquo;s-eye view of your teams.
           </p>
         </div>
         <div className="flex items-end gap-2 flex-wrap">
