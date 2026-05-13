@@ -148,36 +148,58 @@ export default function DailyAttendancePage() {
     }
   }
 
-  async function load(d: string) {
-    setLoading(true);
-    setErr(null);
-    setInfo(null);
+  // `silent=true` is used by the background auto-refresh so the page
+  // doesn't flash a "Loading…" placeholder or reset the admin's in-
+  // progress reason text every 10 seconds.
+  async function load(d: string, opts?: { silent?: boolean }) {
+    const silent = opts?.silent === true;
+    if (!silent) {
+      setLoading(true);
+      setErr(null);
+      setInfo(null);
+    }
     try {
       const r = await api<{ data: { date: string; entries: RollCallEntry[] } }>(
         `/admin/attendance/roll-call?date=${d}`
       );
       setEntries(r.data.entries);
-      // Reset edits to mirror server state — but treat "no_record" as
-      // Absent so the red button is pre-highlighted for anyone who
-      // hasn't checked in. Admin can override to Present / Half before
-      // saving; if they don't, hitting Save persists "absent".
-      const initial: Record<number, Edit> = {};
-      r.data.entries.forEach((e) => {
-        const displayStatus: Status =
-          e.status === "no_record" ? "absent" : e.status;
-        initial[e.employee_id] = {
-          status: displayStatus,
-          reason: e.reason ?? "",
-        };
-      });
-      setEdits(initial);
-      // Clear the touched set — none of the rows have been interacted
-      // with yet on this freshly-loaded page.
-      setTouched(new Set());
+
+      if (silent) {
+        // Background refresh: only patch rows the admin hasn't touched.
+        // This preserves any local Present/Half/Absent click + reason
+        // typing that hasn't been saved yet.
+        setEdits((prev) => {
+          const next = { ...prev };
+          r.data.entries.forEach((e) => {
+            if (touched.has(e.employee_id)) return; // don't clobber edits
+            const displayStatus: Status =
+              e.status === "no_record" ? "absent" : e.status;
+            next[e.employee_id] = {
+              status: displayStatus,
+              reason: e.reason ?? "",
+            };
+          });
+          return next;
+        });
+      } else {
+        // Full reload: reset edits to mirror server. Treat "no_record"
+        // as Absent so the red button is pre-highlighted.
+        const initial: Record<number, Edit> = {};
+        r.data.entries.forEach((e) => {
+          const displayStatus: Status =
+            e.status === "no_record" ? "absent" : e.status;
+          initial[e.employee_id] = {
+            status: displayStatus,
+            reason: e.reason ?? "",
+          };
+        });
+        setEdits(initial);
+        setTouched(new Set());
+      }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not load");
+      if (!silent) setErr(e instanceof Error ? e.message : "Could not load");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
@@ -188,22 +210,20 @@ export default function DailyAttendancePage() {
   }, [date]);
 
   // Live auto-refresh — every 10s pull the latest roll-call + pending
-  // reviews so new check-ins / late requests appear without F5. Pauses
-  // while the tab is hidden to avoid burning API quota in background.
-  // Only polls when viewing today (history doesn't change).
+  // reviews in the background WITHOUT flashing a Loading… placeholder
+  // or clobbering the admin's in-progress edits. Pauses while the tab
+  // is hidden. Only polls when viewing today (history doesn't change).
   useEffect(() => {
     if (date !== todayIso()) return;
     const tick = () => {
       if (document.visibilityState !== "visible") return;
-      void load(date);
+      void load(date, { silent: true });
       void loadPending();
     };
     const id = window.setInterval(tick, 10_000);
-    // Also re-poll right when the tab regains focus so a quick "come
-    // back to the tab" feels instant rather than waiting up to 10s.
     const onVis = () => {
       if (document.visibilityState === "visible") {
-        void load(date);
+        void load(date, { silent: true });
         void loadPending();
       }
     };
@@ -1161,7 +1181,6 @@ function RangeBlock({
 function ExportMenu({ currentDate }: { currentDate: string }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [showCustom, setShowCustom] = useState(false);
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
 
@@ -1171,7 +1190,6 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
       const t = e.target as HTMLElement;
       if (!t.closest("[data-export-menu]")) {
         setOpen(false);
-        setShowCustom(false);
       }
     }
     document.addEventListener("click", onClick);
@@ -1214,7 +1232,6 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
     } finally {
       setBusy(false);
       setOpen(false);
-      setShowCustom(false);
     }
   }
 
@@ -1260,13 +1277,63 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
         className="rounded-lg bg-indigo-500 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-60"
         disabled={busy}
       >
-        {busy ? "Downloading…" : "⬇ Download"}
+        {busy ? "Downloading…" : "⬇ Download attendance"}
       </button>
 
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
-          <div className="border-b border-slate-200 px-4 py-2 text-[10px] uppercase tracking-wider text-slate-500">
-            Download as PDF — pick range &amp; flavour
+          {/* Custom range comes FIRST per Divya — most monthly reviews
+              use specific from/to dates, not a preset range. */}
+          <div className="bg-indigo-50 px-4 py-2 text-[10px] uppercase tracking-wider text-indigo-700 font-semibold">
+            ★ Custom range
+          </div>
+          <div className="px-4 py-3 space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-[11px] text-slate-600">
+                From
+                <input
+                  type="date"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                />
+              </label>
+              <label className="block text-[11px] text-slate-600">
+                To
+                <input
+                  type="date"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (customFrom && customTo) download(customFrom, customTo, "summary");
+                }}
+                disabled={!customFrom || !customTo}
+                className="rounded-lg bg-emerald-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                📄 Summary PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (customFrom && customTo) download(customFrom, customTo, "detail");
+                }}
+                disabled={!customFrom || !customTo}
+                className="rounded-lg bg-indigo-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                📄 Daily detail PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-200 px-4 py-2 text-[10px] uppercase tracking-wider text-slate-500">
+            Or pick a preset range
           </div>
 
           {/* Each range row offers BOTH downloads side-by-side so admin
@@ -1289,58 +1356,6 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
             to={r.prevMonth[1]}
             onDownload={download}
           />
-
-          <button
-            type="button"
-            onClick={() => setShowCustom((v) => !v)}
-            className="w-full border-t border-slate-200 px-4 py-2 text-left text-sm text-indigo-700 hover:bg-indigo-50"
-          >
-            <div className="font-medium">Custom range…</div>
-          </button>
-          {showCustom && (
-            <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 space-y-2">
-              <label className="block text-[11px] text-slate-600">
-                From
-                <input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                />
-              </label>
-              <label className="block text-[11px] text-slate-600">
-                To
-                <input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                />
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (customFrom && customTo) download(customFrom, customTo, "summary");
-                  }}
-                  disabled={!customFrom || !customTo}
-                  className="rounded-lg bg-emerald-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                >
-                  📄 Summary PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (customFrom && customTo) download(customFrom, customTo, "detail");
-                  }}
-                  disabled={!customFrom || !customTo}
-                  className="rounded-lg bg-indigo-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                >
-                  📄 Daily detail PDF
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       )}
     </div>
