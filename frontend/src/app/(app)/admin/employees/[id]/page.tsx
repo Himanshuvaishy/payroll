@@ -997,22 +997,22 @@ function SalaryEditor({
     ];
   }
 
-  const lastCtcRef = useRef<string>(ctc);
+  // Debounce timer ref — shared by the CTC onChange handler so a fresh
+  // keystroke cancels the pending recalc and we only fire once admin
+  // stops typing for ~400ms.
+  const recalcTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Auto-recalculate components when CTC changes (debounced 400ms so we
-  // don't recompute on every keystroke while admin is mid-typing). The
-  // first render skips — only react to actual CTC edits, not the initial
-  // value that came from the server.
-  useEffect(() => {
-    if (ctc === lastCtcRef.current) return;
-    lastCtcRef.current = ctc;
-    const n = Number(ctc);
+  /// Called from the CTC input's onChange. Always runs after admin
+  /// actually edits the field — no mount-time false positives.
+  function onCtcChange(raw: string) {
+    setCtc(raw);
+    const n = Number(raw);
     if (!n || isNaN(n)) return;
-    const t = setTimeout(() => {
+    if (recalcTimerRef.current) clearTimeout(recalcTimerRef.current);
+    recalcTimerRef.current = setTimeout(() => {
       setComponents(localBreakdown(n));
     }, 400);
-    return () => clearTimeout(t);
-  }, [ctc]);
+  }
 
   function updateComponent(i: number, patch: Partial<PayComponent>) {
     setComponents((prev) => prev.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
@@ -1092,7 +1092,7 @@ function SalaryEditor({
             <input
               type="number"
               value={ctc}
-              onChange={(e) => setCtc(e.target.value)}
+              onChange={(e) => onCtcChange(e.target.value)}
               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
               placeholder="e.g. 600000"
             />
