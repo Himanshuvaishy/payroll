@@ -394,8 +394,15 @@ defmodule Payroll.Dashboard do
   end
 
   @doc """
-  All absences (leave_requests in any non-rejected state) since the
-  employee's joining date — with reason and leave-type name.
+  All absences / leaves (non-rejected, non-cancelled) since the
+  employee's joining date — past, present AND future. Used by the
+  dashboard's "Absent / Leaves" tile + detail panel.
+
+  Future leaves are included so the tile count stays consistent with
+  the upcoming-leave banner above it: an approved leave for next week
+  bumps both the banner AND the tile to 1, instead of the banner
+  showing the booking while the tile still reads 0 (which Divya
+  reported as confusing).
   """
   def absences_since_joining(%Employee{date_of_joining: nil}, _today), do: []
 
@@ -409,8 +416,10 @@ defmodule Payroll.Dashboard do
         left_join: lt in assoc(r, :leave_type),
         where:
           r.employee_id == ^emp.id and r.status != "rejected" and
-            r.status != "cancelled" and r.start_date >= ^joining and
-            r.start_date <= ^today,
+            r.status != "cancelled" and r.start_date >= ^joining,
+        # desc order puts the most recent / upcoming leaves at the
+        # top of the detail panel — that's what the employee usually
+        # wants to verify first.
         order_by: [desc: r.start_date],
         select: %{
           id: r.id,

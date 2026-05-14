@@ -631,10 +631,19 @@ class _LateDetailPanel extends StatelessWidget {
                     ],
                   ),
                 ),
-                TextButton(
-                  onPressed: onClose,
-                  child: Text('${t.tr('Close')} ✕',
-                      style: const TextStyle(fontSize: 11)),
+                // Round close button — was a plain text "Close ✕" that
+                // looked broken; now an obvious tappable circle.
+                Material(
+                  color: kBorderSoft,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: onClose,
+                    customBorder: const CircleBorder(),
+                    child: const Padding(
+                      padding: EdgeInsets.all(6),
+                      child: Icon(Icons.close, size: 16, color: kSubText),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -746,10 +755,18 @@ class _AbsentDetailPanel extends StatelessWidget {
                     ],
                   ),
                 ),
-                TextButton(
-                  onPressed: onClose,
-                  child: Text('${t.tr('Close')} ✕',
-                      style: const TextStyle(fontSize: 11)),
+                // Round close button — same style as the Days-late panel.
+                Material(
+                  color: kBorderSoft,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: onClose,
+                    customBorder: const CircleBorder(),
+                    child: const Padding(
+                      padding: EdgeInsets.all(6),
+                      child: Icon(Icons.close, size: 16, color: kSubText),
+                    ),
+                  ),
                 ),
               ],
             ),
