@@ -437,6 +437,13 @@ function UserMenu() {
   const [open, setOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
+  // After a successful upload we (a) flash a "Saved ✓" overlay for 2s
+  // so the user has visible confirmation even when they re-upload the
+  // same picture, and (b) bump this counter so the avatar <img> src
+  // gets a fresh ?v=N query string, defeating any browser image cache
+  // that might otherwise show the previous picture at the new URL.
+  const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [avatarBust, setAvatarBust] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -467,11 +474,21 @@ function UserMenu() {
     .slice(0, 2);
 
   const isAdmin = me.role === "admin" || me.role === "owner";
-  const avatarUrl = me.user.avatar_url ?? null;
+  // Cache-bust the avatar URL after each successful upload so Chrome
+  // doesn't serve the previous cached image at a new path. Without
+  // this, repeated uploads were succeeding server-side (200 OK in
+  // <15ms per backend logs) but the picture looked unchanged.
+  const avatarBaseUrl = me.user.avatar_url ?? null;
+  const avatarUrl = avatarBaseUrl
+    ? avatarBust > 0
+      ? `${avatarBaseUrl}${avatarBaseUrl.includes("?") ? "&" : "?"}v=${avatarBust}`
+      : avatarBaseUrl
+    : null;
 
   async function onPickFile(file: File) {
     setUploading(true);
     setUploadErr(null);
+    setUploadSuccess(false);
     try {
       // Phone photos straight from the camera roll are 5-12 MB. The
       // backend caps avatars at 5 MB and nginx in front of it has its
@@ -484,6 +501,11 @@ function UserMenu() {
       fd.append("avatar", resized, resized.name);
       await api("/me/avatar", { method: "POST", body: fd });
       await refresh();
+      setAvatarBust(Date.now());
+      setUploadSuccess(true);
+      // Auto-clear the "Saved ✓" overlay so subsequent uploads can
+      // flash it again.
+      window.setTimeout(() => setUploadSuccess(false), 2200);
     } catch (e) {
       setUploadErr(e instanceof Error ? e.message : "Upload failed");
     } finally {
@@ -538,12 +560,29 @@ function UserMenu() {
                 </div>
               )}
 
-              {/* Edit overlay — visible on hover, like GitHub */}
+              {/* Overlay — uploading / saved states are always visible
+                  so the user has clear feedback; the plain "✎ Edit"
+                  hint stays hover-only to keep the avatar clean. */}
               <span
                 aria-hidden
-                className="pointer-events-none absolute inset-0 flex items-end justify-center bg-black/40 pb-2 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100"
+                className={`pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-medium text-white transition-opacity ${
+                  uploading
+                    ? "bg-black/55 opacity-100"
+                    : uploadSuccess
+                      ? "bg-emerald-600/70 opacity-100"
+                      : "bg-black/40 opacity-0 group-hover:opacity-100"
+                }`}
               >
-                {uploading ? "Uploading…" : "✎ Edit"}
+                {uploading ? (
+                  <span className="flex items-center gap-1.5">
+                    <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                    Uploading…
+                  </span>
+                ) : uploadSuccess ? (
+                  <span>✓ Saved</span>
+                ) : (
+                  <span className="pb-2 self-end">✎ Edit</span>
+                )}
               </span>
 
               <input
