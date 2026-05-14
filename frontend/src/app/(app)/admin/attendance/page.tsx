@@ -803,34 +803,36 @@ function RowList({
                   </div>
                   <div className="flex items-center gap-2 text-[10px] text-slate-500 truncate">
                     <span className="font-mono">{e.employee_code}</span>
-                    {/* Inline shift override — admin can move this
-                        employee to a different team without leaving the
-                        roll-call. Permanent change to Employee.shift. */}
-                    <select
-                      value={e.shift}
-                      disabled={savingId === e.employee_id}
-                      onChange={(ev) => {
-                        const next = ev.target.value;
-                        if (next === e.shift) return;
-                        if (
-                          window.confirm(
-                            `Move ${firstName(e.name) || e.employee_code} from ${e.shift} to ${next}? This changes their permanent shift.`
-                          )
-                        ) {
-                          onChangeShift(e.employee_id, next);
-                        } else {
-                          // revert visually since this is a controlled select
-                          ev.target.value = e.shift;
-                        }
-                      }}
-                      className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 focus:border-indigo-500 focus:outline-none"
-                      title="Change this employee's shift"
-                    >
-                      <option value="morning">AM</option>
-                      <option value="evening">PM</option>
-                      <option value="tech">Tech</option>
-                      <option value="ops">Ops</option>
-                    </select>
+                    {/* Inline shift override — ONLY for kitchen team
+                        (morning/evening). Per Divya, tech + ops shifts
+                        are fixed and can't be swapped from this page,
+                        and the dropdown should only offer AM ↔ PM so
+                        a kitchen lead can't accidentally move someone
+                        into a Tech/Ops slot. */}
+                    {(e.shift === "morning" || e.shift === "evening") && (
+                      <select
+                        value={e.shift}
+                        disabled={savingId === e.employee_id}
+                        onChange={(ev) => {
+                          const next = ev.target.value;
+                          if (next === e.shift) return;
+                          if (
+                            window.confirm(
+                              `Move ${firstName(e.name) || e.employee_code} from ${e.shift} to ${next}? This changes their permanent shift.`
+                            )
+                          ) {
+                            onChangeShift(e.employee_id, next);
+                          } else {
+                            ev.target.value = e.shift;
+                          }
+                        }}
+                        className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 focus:border-indigo-500 focus:outline-none"
+                        title="Swap this employee between Kitchen AM and PM"
+                      >
+                        <option value="morning">AM</option>
+                        <option value="evening">PM</option>
+                      </select>
+                    )}
                   </div>
                 </div>
               </div>
