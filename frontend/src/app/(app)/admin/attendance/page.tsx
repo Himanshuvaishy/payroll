@@ -164,32 +164,31 @@ export default function DailyAttendancePage() {
       );
       setEntries(r.data.entries);
 
+      // Mirror server truth exactly — no more auto-converting
+      // "no_record" → "absent" for button pre-highlighting. The task
+      // manager team (using GET /absences) flagged this as misleading:
+      // the red Absent buttons made it look like 5 unmarked rows had
+      // been marked absent, but the API only ever returned the 1 row
+      // actually saved as absent. Now the buttons stay grey for
+      // no_record rows until admin makes an explicit choice, which
+      // matches what the API persists.
       if (silent) {
-        // Background refresh: only patch rows the admin hasn't touched.
-        // This preserves any local Present/Half/Absent click + reason
-        // typing that hasn't been saved yet.
         setEdits((prev) => {
           const next = { ...prev };
           r.data.entries.forEach((e) => {
             if (touched.has(e.employee_id)) return; // don't clobber edits
-            const displayStatus: Status =
-              e.status === "no_record" ? "absent" : e.status;
             next[e.employee_id] = {
-              status: displayStatus,
+              status: e.status,
               reason: e.reason ?? "",
             };
           });
           return next;
         });
       } else {
-        // Full reload: reset edits to mirror server. Treat "no_record"
-        // as Absent so the red button is pre-highlighted.
         const initial: Record<number, Edit> = {};
         r.data.entries.forEach((e) => {
-          const displayStatus: Status =
-            e.status === "no_record" ? "absent" : e.status;
           initial[e.employee_id] = {
-            status: displayStatus,
+            status: e.status,
             reason: e.reason ?? "",
           };
         });
@@ -241,12 +240,12 @@ export default function DailyAttendancePage() {
     setEdits((prev) => {
       const current = prev[empId];
       const original = entries.find((e) => e.employee_id === empId);
-      // Toggle: clicking the already-active button reverts to the server's
-      // original status (un-marks the change). "no_record" is shown as
-      // Absent, so reverting also goes to Absent.
-      const originalDisplay: Status =
-        original?.status === "no_record" ? "absent" : (original?.status ?? "absent");
-      nextStatus = current?.status === status ? originalDisplay : status;
+      // Toggle: clicking the already-active button reverts to the
+      // server's original status. If the original was "no_record"
+      // (no log at all), reverting goes back to no_record so the
+      // three buttons all turn grey again (matching the truth).
+      const originalStatus: Status = original?.status ?? "no_record";
+      nextStatus = current?.status === status ? originalStatus : status;
       nextReason = current?.reason ?? "";
       return { ...prev, [empId]: { ...current, status: nextStatus, reason: nextReason } };
     });
@@ -268,6 +267,13 @@ export default function DailyAttendancePage() {
   async function saveOneInline(empId: number, status: Status, reason: string) {
     const e = entries.find((x) => x.employee_id === empId);
     if (!e) return;
+    // Don't try to POST no_record / pending_review — backend's
+    // mark_daily endpoint only accepts present/absent/half_day and
+    // would return bad_status. These statuses are visual-only on the
+    // client (mean "no decision yet" / "awaiting admin review").
+    if (status !== "present" && status !== "absent" && status !== "half_day") {
+      return;
+    }
     setSavingOne(empId);
     setErr(null);
     setInfo(null);
