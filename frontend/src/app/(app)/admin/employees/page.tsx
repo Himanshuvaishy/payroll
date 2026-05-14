@@ -400,8 +400,16 @@ export default function EmployeesAdminPage() {
               >
                 <td className="py-2 font-mono text-xs">{e.employee_code}</td>
                 <td className="py-2">
-                  <div className="font-bold text-slate-900">{e.user?.name}</div>
-                  <div className="text-xs text-slate-600">{e.user?.email}</div>
+                  <div className="flex items-center gap-2.5">
+                    <EmployeeAvatar
+                      name={e.user?.name || e.employee_code}
+                      avatarUrl={e.user?.avatar_url ?? null}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">{e.user?.name}</div>
+                      <div className="text-xs text-slate-600 truncate">{e.user?.email}</div>
+                    </div>
+                  </div>
                 </td>
                 <td className="py-2">{e.department?.name || "—"}</td>
                 <td className="py-2">{e.designation?.title || "—"}</td>
@@ -718,5 +726,62 @@ function Field({
       />
       {hint && <span className="mt-1 block text-[10px] text-slate-500">{hint}</span>}
     </label>
+  );
+}
+
+/**
+ * Small round avatar for the employee list. Shows the uploaded photo
+ * when present; falls back to colored initials derived deterministically
+ * from the name so two employees with similar names get distinguishable
+ * dummy tiles instead of identical grey circles.
+ */
+function EmployeeAvatar({
+  name,
+  avatarUrl,
+}: {
+  name: string;
+  avatarUrl: string | null;
+}) {
+  if (avatarUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={avatarUrl}
+        alt={name}
+        className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+      />
+    );
+  }
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w.charAt(0))
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+
+  // Deterministic palette so the same person always gets the same
+  // colour across reloads — looks intentional, not random.
+  const palettes = [
+    "bg-indigo-100 text-indigo-700",
+    "bg-emerald-100 text-emerald-700",
+    "bg-amber-100 text-amber-700",
+    "bg-rose-100 text-rose-700",
+    "bg-violet-100 text-violet-700",
+    "bg-sky-100 text-sky-700",
+    "bg-teal-100 text-teal-700",
+    "bg-fuchsia-100 text-fuchsia-700",
+  ];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  const palette = palettes[Math.abs(hash) % palettes.length];
+
+  return (
+    <div
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ring-slate-200 ${palette}`}
+    >
+      {initials || "?"}
+    </div>
   );
 }

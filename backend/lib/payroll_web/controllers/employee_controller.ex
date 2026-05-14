@@ -467,7 +467,16 @@ defmodule PayrollWeb.EmployeeController do
       pan: e.pan,
       user:
         if(Ecto.assoc_loaded?(e.user) and e.user,
-          do: %{id: e.user.id, name: e.user.name, email: e.user.email, phone: e.user.phone}
+          do: %{
+            id: e.user.id,
+            name: e.user.name,
+            email: e.user.email,
+            phone: e.user.phone,
+            # Surfaced so the admin Employees table can show each
+            # person's avatar next to their name (initials fallback
+            # when null). Matches the field the /me endpoint returns.
+            avatar_url: e.user.avatar_path
+          }
         ),
       department:
         if(Ecto.assoc_loaded?(e.department) and e.department,
