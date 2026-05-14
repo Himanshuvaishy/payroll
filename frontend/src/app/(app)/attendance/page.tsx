@@ -445,33 +445,9 @@ export default function AttendancePage() {
         </section>
       </div>
 
-      {attendance && attendance.recent.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h2 className="mb-3 text-sm font-semibold">Recent attendance</h2>
-          <div className="overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[520px]">
-            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="pb-2">Date</th>
-                <th className="pb-2">Check-in</th>
-                <th className="pb-2">Check-out</th>
-                <th className="pb-2 text-right">Hours</th>
-              </tr>
-            </thead>
-            <tbody>
-              {attendance.recent.map((l) => (
-                <tr key={l.id} className="border-b border-slate-200/50">
-                  <td className="py-2">{l.work_date}</td>
-                  <td className="py-2">{new Date(l.check_in_at).toLocaleTimeString()}</td>
-                  <td className="py-2">
-                    {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
-                  </td>
-                  <td className="py-2 text-right">{l.hours ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table></div>
-        </section>
-      )}
+      {/* Second "Recent attendance" block was a duplicate of the one
+          above (line ~352) — both rendered the same attendance.recent
+          data. Removed per Divya's feedback. */}
     </div>
   );
 }
