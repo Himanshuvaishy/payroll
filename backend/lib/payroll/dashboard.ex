@@ -72,7 +72,19 @@ defmodule Payroll.Dashboard do
 
     since_joining_stats = since_joining(scope, employee, today)
     late_history = late_marks_since_joining(employee, today, late_after)
-    absent_history = absences_since_joining(employee, today)
+    # Real leave/admin-marked-absent rows from the DB.
+    recorded_absences = absences_since_joining(employee, today)
+    # Synthesised "ghost" absences — working days with no check-in
+    # AND no approved/pending leave. The employee simply didn't come
+    # and nobody filed a leave or marked them in Daily Attendance.
+    # Surfaced so Divya can see the gap rather than miss it entirely.
+    ghost_absences =
+      ghost_absences_since_joining(employee, today, Scope.company_id(scope))
+
+    absent_history =
+      (recorded_absences ++ ghost_absences)
+      |> Enum.sort_by(& &1.start_date, {:desc, Date})
+
     upcoming_leaves = upcoming_leaves(employee, today)
 
     total_absent_days =
@@ -363,6 +375,92 @@ defmodule Payroll.Dashboard do
       )
       |> Repo.all()
       |> Enum.filter(fn l -> late?(l.check_in_at, late_after) end)
+    end
+  end
+
+  @doc """
+  Synthesised absence records for working days from joining → yesterday
+  where the employee did NOT check in AND has NO approved/pending leave
+  on file. These are "ghost absences" — Divya wants them to surface in
+  the Absent / Leaves detail panel with a default reason rather than
+  silently disappearing.
+
+  Today itself is excluded (the day isn't over yet — the employee might
+  still check in or apply for a half-day). Sundays + company holidays
+  are skipped because they aren't working days.
+
+  Returns the same shape as `absences_since_joining/2` so the two lists
+  can be merged before rendering. `id` is a negative integer derived
+  from the date so React keys stay unique and never collide with real
+  leave_request ids (which are positive).
+  """
+  def ghost_absences_since_joining(%Employee{date_of_joining: nil}, _today, _company_id), do: []
+
+  def ghost_absences_since_joining(%Employee{} = emp, %Date{} = today, company_id) do
+    joining = emp.date_of_joining
+    upto = Date.add(today, -1)
+
+    cond do
+      Date.compare(joining, upto) == :gt ->
+        []
+
+      true ->
+        # Days that DO have an attendance log of any kind — covers
+        # check-ins, half-days, and admin-marked absent rows (which
+        # also write an attendance_log via sync_attendance_log).
+        log_dates =
+          from(a in AttendanceLog,
+            where:
+              a.employee_id == ^emp.id and a.work_date >= ^joining and
+                a.work_date <= ^upto,
+            select: a.work_date
+          )
+          |> Repo.all()
+          |> MapSet.new()
+
+        # Days covered by any non-rejected leave request.
+        leave_dates =
+          from(r in LeaveRequest,
+            where:
+              r.employee_id == ^emp.id and
+                r.status in ["approved", "pending"] and
+                r.start_date <= ^upto and r.end_date >= ^joining,
+            select: {r.start_date, r.end_date}
+          )
+          |> Repo.all()
+          |> Enum.flat_map(fn {s, e} -> Date.range(s, e) |> Enum.to_list() end)
+          |> MapSet.new()
+
+        holidays =
+          from(h in Holiday,
+            where:
+              h.company_id == ^company_id and h.date >= ^joining and
+                h.date <= ^upto,
+            select: h.date
+          )
+          |> Repo.all()
+          |> MapSet.new()
+
+        Date.range(joining, upto)
+        |> Enum.filter(fn d ->
+          Date.day_of_week(d) != 7 and
+            not MapSet.member?(holidays, d) and
+            not MapSet.member?(log_dates, d) and
+            not MapSet.member?(leave_dates, d)
+        end)
+        |> Enum.map(fn d ->
+          %{
+            # Negative id from Gregorian day-count → unique per date,
+            # guaranteed not to collide with real LeaveRequest ids.
+            id: -Date.to_gregorian_days(d),
+            start_date: d,
+            end_date: d,
+            days: Decimal.new(1),
+            reason: "Did not come (no information given)",
+            status: "absent",
+            leave_type: "Absent (no record)"
+          }
+        end)
     end
   end
 
