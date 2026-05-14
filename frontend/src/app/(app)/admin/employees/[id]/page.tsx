@@ -35,6 +35,16 @@ type LifetimeStats = {
   late_reasons: { date: string; reason: string }[];
 };
 
+type EmployeeDoc = {
+  id: number;
+  kind: string;       // "pan" | "aadhaar" | …
+  title: string;      // original filename
+  url: string;        // absolute /uploads/... URL
+  mime: string;
+  size_bytes: number;
+  inserted_at: string;
+};
+
 export default function EmployeeDetailPage({
   params,
 }: {
@@ -48,6 +58,11 @@ export default function EmployeeDetailPage({
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [leaveUsage, setLeaveUsage] = useState<LeaveUsage[]>([]);
   const [lifetime, setLifetime] = useState<LifetimeStats | null>(null);
+  // KYC documents uploaded by this employee (PAN, Aadhaar etc.).
+  // Surfaced for admins via GET /documents?employee_id=N which is
+  // already authorised for owner/admin roles. Lets Divya verify what
+  // each employee has uploaded without making them screenshot it.
+  const [docs, setDocs] = useState<EmployeeDoc[]>([]);
   const [expanded, setExpanded] = useState<"leaves" | "late" | null>(null);
   const [editingPersonal, setEditingPersonal] = useState(false);
   const [savingPersonal, setSavingPersonal] = useState(false);
@@ -164,6 +179,12 @@ export default function EmployeeDetailPage({
     void api<{ data: { lifetime: LifetimeStats } }>(`/employees/${id}/profile`)
       .then((r) => setLifetime(r.data.lifetime))
       .catch(() => setLifetime(null));
+
+    // KYC documents (admin view) — backend allows ?employee_id=N for
+    // owner/admin roles only.
+    void api<{ data: EmployeeDoc[] }>(`/documents?employee_id=${id}`)
+      .then((r) => setDocs(r.data))
+      .catch(() => setDocs([]));
 
     void loadSalary();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -688,6 +709,72 @@ export default function EmployeeDetailPage({
           </table></div>
       </section>
       )}
+
+      {/* KYC documents uploaded by this employee — read-only admin view.
+          Source: GET /documents?employee_id=N (owner/admin authorised).
+          Files open in a new tab; we don't expose delete here so an
+          admin can't accidentally wipe an employee's PAN/Aadhaar. */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <div className="mb-4 flex items-baseline justify-between gap-3">
+          <h2 className="text-sm font-semibold tracking-tight">Documents</h2>
+          <span className="text-xs text-slate-500">{docs.length} on file</span>
+        </div>
+        {docs.length === 0 ? (
+          <p className="text-sm text-slate-600">
+            {emp?.user?.name || "This employee"} hasn&apos;t uploaded any documents yet.
+            Ask them to add their PAN and Aadhaar from the Documents page in the app.
+          </p>
+        ) : (
+          <div className="overflow-x-auto -mx-6 px-6">
+            <table className="w-full text-sm min-w-[560px]">
+              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="pb-2">Type</th>
+                  <th className="pb-2">File</th>
+                  <th className="pb-2 text-right">Size</th>
+                  <th className="pb-2">Uploaded</th>
+                  <th className="pb-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {docs.map((d) => (
+                  <tr key={d.id} className="border-b border-slate-200/50">
+                    <td className="py-2">
+                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700">
+                        {d.kind}
+                      </span>
+                    </td>
+                    <td className="py-2 max-w-[260px] truncate" title={d.title}>
+                      {d.title}
+                    </td>
+                    <td className="py-2 text-right text-slate-600">
+                      {(() => {
+                        const n = d.size_bytes;
+                        if (n < 1024) return `${n} B`;
+                        if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+                        return `${(n / 1024 / 1024).toFixed(1)} MB`;
+                      })()}
+                    </td>
+                    <td className="py-2 text-slate-600">
+                      {new Date(d.inserted_at).toLocaleDateString()}
+                    </td>
+                    <td className="py-2 text-right whitespace-nowrap">
+                      <a
+                        href={d.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-indigo-600 hover:text-indigo-700"
+                      >
+                        View
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

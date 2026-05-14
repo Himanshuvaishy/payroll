@@ -417,16 +417,23 @@ export default function DailyAttendancePage() {
   const tech = entries.filter((e) => e.shift === "tech");
   const ops = entries.filter((e) => e.shift === "ops");
 
-  // Counters from current edits
+  // Counters reflect the SERVER's truth (e.status) — not the local
+  // `edits` map. Previously we used edits, which auto-converted
+  // "no_record" → "absent" for button pre-highlighting; that made the
+  // counter incorrectly report 0 not-marked when the kitchen team
+  // had 5 people with no log on file. Now we count what the DB
+  // actually says.
   function countFor(group: RollCallEntry[]) {
-    const cur = group.map((e) => edits[e.employee_id]?.status ?? e.status);
     return {
       total: group.length,
-      present: cur.filter((s) => s === "present").length,
-      absent: cur.filter((s) => s === "absent").length,
-      half: cur.filter((s) => s === "half_day").length,
-      notMarked: cur.filter((s) => s === "no_record" || s === "pending_review")
-        .length,
+      present: group.filter((e) => e.status === "present").length,
+      absent: group.filter((e) => e.status === "absent").length,
+      half: group.filter((e) => e.status === "half_day").length,
+      // Split pending (late check-in awaiting admin) from no_record
+      // (no log at all). Both block payroll but they're different
+      // problems — admin should see both numbers separately.
+      pending: group.filter((e) => e.status === "pending_review").length,
+      notMarked: group.filter((e) => e.status === "no_record").length,
     };
   }
 
@@ -670,7 +677,7 @@ function ShiftColumn(props: {
   title: string;
   emoji: string;
   shiftKey: "morning" | "evening" | "tech" | "ops";
-  count: { total: number; present: number; absent: number; half: number; notMarked: number };
+  count: { total: number; present: number; absent: number; half: number; pending: number; notMarked: number };
   entries: RollCallEntry[];
   edits: Record<number, Edit>;
   isPast: boolean;
@@ -693,13 +700,34 @@ function ShiftColumn(props: {
         <div className="mt-1 text-2xl font-semibold text-slate-900">
           {count.present}/{count.total}
         </div>
-        {/* Larger font so admins can read it at a glance — was text-[10px] */}
-        <div className="mt-1 text-sm text-slate-600">
-          <span className="font-medium text-rose-700">{count.absent}</span> absent
-          {" · "}
-          <span className="font-medium text-amber-700">{count.half}</span> half
-          {" · "}
-          <span className="font-medium text-slate-700">{count.notMarked}</span> not marked
+        {/* Breakdown reflects DB state. Pending = late check-in awaiting
+            admin review; not marked = no log at all. They block payroll
+            for different reasons so they're shown separately. Zeros are
+            hidden so the header stays clean. */}
+        <div className="mt-1 text-sm text-slate-600 flex flex-wrap gap-x-2 gap-y-0.5">
+          {count.absent > 0 && (
+            <span>
+              <span className="font-medium text-rose-700">{count.absent}</span> absent
+            </span>
+          )}
+          {count.half > 0 && (
+            <span>
+              · <span className="font-medium text-amber-700">{count.half}</span> half
+            </span>
+          )}
+          {count.pending > 0 && (
+            <span>
+              · <span className="font-medium text-amber-700">{count.pending}</span> pending
+            </span>
+          )}
+          {count.notMarked > 0 && (
+            <span>
+              · <span className="font-medium text-slate-700">{count.notMarked}</span> not marked
+            </span>
+          )}
+          {count.absent === 0 && count.half === 0 && count.pending === 0 && count.notMarked === 0 && (
+            <span className="text-emerald-700 font-medium">All present</span>
+          )}
         </div>
       </div>
 
