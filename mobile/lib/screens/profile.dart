@@ -29,6 +29,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _err;
   String? _info;
   final _picker = ImagePicker();
+  // Local file preview shown the instant the user picks a photo and
+  // through the upload. Without this, NetworkImage caches the OLD
+  // server URL and the avatar appears to "stay the same" / disappear
+  // until the cache eventually evicts. Cleared on success or failure.
+  File? _avatarPreview;
+  // Cache-buster appended to NetworkImage url after a successful upload
+  // so Flutter actually re-downloads the new avatar.
+  int _avatarVersion = 0;
 
   @override
   void initState() {
@@ -52,7 +60,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         'phone': normalizeIndianPhone(_phone.text),
       });
       await Auth.instance.refresh();
-      setState(() => _info = 'Profile updated.');
+      setState(() => _info = 'Saved.');
     } on ApiException catch (e) {
       setState(() => _err = e.message);
     } finally {
@@ -62,11 +70,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _savePassword() async {
     if (_pw1.text.length < 8) {
-      setState(() => _err = 'Password must be at least 8 characters.');
+      setState(() => _err = 'Password must be 8 letters or more.');
       return;
     }
     if (_pw1.text != _pw2.text) {
-      setState(() => _err = "Passwords don't match.");
+      setState(() => _err = 'Both passwords are different.');
       return;
     }
     setState(() {
@@ -78,7 +86,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await Api.instance.patch('/me', body: {'password': _pw1.text});
       _pw1.clear();
       _pw2.clear();
-      setState(() => _info = 'Password changed.');
+      setState(() => _info = 'New password saved.');
     } on ApiException catch (e) {
       setState(() => _err = e.message);
     } finally {
@@ -93,22 +101,52 @@ class _ProfileScreenState extends State<ProfileScreen> {
       imageQuality: 85,
     );
     if (picked == null) return;
+    final localFile = File(picked.path);
+    // Show the new image immediately so the user knows their pick was
+    // accepted. This was the bug: previously the UI seemed to "snap
+    // back" because NetworkImage held the old URL in cache.
     setState(() {
+      _avatarPreview = localFile;
       _uploadingAvatar = true;
       _err = null;
+      _info = null;
     });
     try {
       await Api.instance.upload(
         '/me/avatar',
-        file: File(picked.path),
+        file: localFile,
         fileField: 'avatar',
       );
+      // Bust Flutter's image cache so the next NetworkImage call hits
+      // the server again instead of returning the previous avatar.
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
       await Auth.instance.refresh();
-      if (mounted) setState(() => _info = 'Profile picture updated.');
+      if (mounted) {
+        setState(() {
+          _info = 'New photo saved.';
+          _avatarVersion++;
+          // Keep _avatarPreview until the NetworkImage has had a chance
+          // to refetch. Clearing immediately would flash the old cached
+          // image on devices that ignore our cache bust. The next frame
+          // build picks up the new server URL via avatarFullUrl.
+          _avatarPreview = null;
+        });
+      }
     } on ApiException catch (e) {
-      if (mounted) setState(() => _err = e.message);
+      if (mounted) {
+        setState(() {
+          _err = e.message;
+          _avatarPreview = null;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => _err = 'Upload failed.');
+      if (mounted) {
+        setState(() {
+          _err = 'Upload failed. Please try again.';
+          _avatarPreview = null;
+        });
+      }
     } finally {
       if (mounted) setState(() => _uploadingAvatar = false);
     }
@@ -132,10 +170,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 CircleAvatar(
                   radius: 48,
                   backgroundColor: kIndigo.withValues(alpha: 0.15),
-                  backgroundImage: me.avatarFullUrl != null
-                      ? NetworkImage(me.avatarFullUrl!)
-                      : null,
-                  child: me.avatarFullUrl == null
+                  // Priority: live local preview (just picked, mid-upload)
+                  // → server URL with cache-buster → initials fallback.
+                  backgroundImage: _avatarPreview != null
+                      ? FileImage(_avatarPreview!) as ImageProvider
+                      : me.avatarFullUrl != null
+                          ? NetworkImage(_bustedAvatarUrl(me.avatarFullUrl!))
+                          : null,
+                  child: _avatarPreview == null && me.avatarFullUrl == null
                       ? Text(
                           _initials(me.name),
                           style: const TextStyle(
@@ -229,20 +271,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ]),
 
       const SizedBox(height: 12),
-      _section(t.tr('Personal details'), [
-        _field('Full name', _name),
+      _section(t.tr('Your details'), [
+        _field(t.tr('Your name'), _name),
         _field(t.tr('Email'), _email,
-            hint: 'Used for password sign-in.',
+            hint: 'For password sign-in.',
             type: TextInputType.emailAddress),
-        _field('Phone', _phone,
-            hint: 'Used for SMS / OTP. India 10-digit auto-prefixed +91.',
+        _field(t.tr('Phone'), _phone,
+            hint: 'For OTP sign-in. 10-digit India number.',
             type: TextInputType.phone),
         const SizedBox(height: 6),
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(
             onPressed: _busy ? null : _saveProfile,
-            child: Text(_busy ? 'Saving…' : t.tr('Save changes')),
+            child: Text(_busy ? 'Saving…' : t.tr('Save')),
           ),
         ),
       ]),
@@ -251,14 +293,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _section(t.tr('Change password'), [
         _passwordField(t.tr('New password'), _pw1, _pw1Visible,
             () => setState(() => _pw1Visible = !_pw1Visible)),
-        _passwordField(t.tr('Confirm password'), _pw2, _pw2Visible,
+        _passwordField(t.tr('Type password again'), _pw2, _pw2Visible,
             () => setState(() => _pw2Visible = !_pw2Visible)),
         const SizedBox(height: 6),
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(
             onPressed: _busy || _pw1.text.isEmpty ? null : _savePassword,
-            child: Text(_busy ? 'Saving…' : t.tr('Change password')),
+            child: Text(_busy ? 'Saving…' : t.tr('Save password')),
           ),
         ),
       ]),
@@ -286,6 +328,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
         .map((p) => p.isNotEmpty ? p[0] : '')
         .join();
     return letters.toUpperCase();
+  }
+
+  /// Append a ?v=N cache-buster after each successful upload so
+  /// NetworkImage refetches from the server. Without this Flutter
+  /// returns the previously-cached avatar for the same URL.
+  String _bustedAvatarUrl(String url) {
+    if (_avatarVersion == 0) return url;
+    final sep = url.contains('?') ? '&' : '?';
+    return '$url${sep}v=$_avatarVersion';
   }
 
   Widget _section(String title, List<Widget> children) {

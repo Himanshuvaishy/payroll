@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
 import '../auth.dart';
-import '../helpers.dart';
 import '../i18n.dart';
 import '../theme.dart';
 
@@ -60,7 +58,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final d = (_data?['data'] as Map?) ?? {};
     final attendance = (d['attendance'] as Map?) ?? {};
-    final pay = (d['pay'] as Map?) ?? {};
     final today = (d['today'] as Map?) ?? {};
     final settings = (d['settings'] as Map?) ?? {};
     final sinceJoining = (d['since_joining'] as Map?) ?? {};
@@ -74,11 +71,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final lateAfter = (today['late_after'] ?? settings['late_after_time'] ?? '—').toString();
     final activeCheckIn = today['active_check_in'];
     final isLate = today['is_late_today'] == true;
-    final latest = pay['latest_payslip'] as Map?;
-    // Live current-salary breakdown from the backend — surfaced so the
-    // employee sees their up-to-date monthly pay even if last month's
-    // payslip hasn't been regenerated against the new salary structure.
-    final currentSalary = pay['current_salary'] as Map?;
+    // Net pay / current_salary / latest payslip are intentionally NOT
+    // surfaced on the employee home tab — per Divya, kitchen staff don't
+    // need to see salary numbers on their landing screen. Admins see
+    // those numbers on the My Pay tab. Unused `pay` reference removed.
 
     final joiningDate = sinceJoining['joining_date']?.toString();
     final workingDays = sinceJoining['working_days'] ?? 0;
@@ -93,28 +89,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            '${t.tr('Welcome back')}, ${(me?.name ?? '').split(' ').first}',
+            '${t.tr('Hi')}, ${(me?.name ?? '').split(' ').first}',
             style: const TextStyle(
                 fontSize: 20, fontWeight: FontWeight.w700, color: kText),
           ),
           const SizedBox(height: 4),
           Text(
             isOwner
-                ? t.tr("You manage payroll for your team — you're not on payroll yourself.")
+                ? t.tr("You run payroll for your team.")
                 : (today['date']?.toString() ?? ''),
             style: const TextStyle(color: kSubText, fontSize: 12),
           ),
           const SizedBox(height: 16),
 
-          // Top 4-tile grid (matches the web's employee dashboard).
+          // Top tile grid (matches the web's employee dashboard).
           // For owners, show admin-focused tiles (approvals queue, employees,
-          // pay runs, tax). For employees, show personal stats.
+          // pay runs, tax). For employees, show 3 personal stats — no
+          // salary tile.
           if (isOwner)
             _ownerTiles(t, d, pendingApprovals.length)
           else
             _employeeTiles(t, joiningDate, daysWorked, workingDays,
-                lateHistory, absentHistory, totalAbsentDays, latest,
-                currentSalary, shift, lateAfter),
+                lateHistory, absentHistory, totalAbsentDays, shift, lateAfter),
 
           // Expandable detail panels (only for employees, when a clickable
           // tile is active).
@@ -147,16 +143,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Row(children: [
                     _pill('${shift.toUpperCase()} ${t.tr('shift')}', kIndigo),
                     const SizedBox(width: 6),
-                    _pill('${t.tr('cutoff')} $lateAfter', kAmber),
+                    _pill('${t.tr('come by')} $lateAfter', kAmber),
                   ]),
                   const SizedBox(height: 10),
                   if (activeCheckIn == null)
-                    Text(t.tr("You haven't checked in yet."),
+                    Text(t.tr("You have not started work yet."),
                         style: const TextStyle(color: kText, fontSize: 14))
                   else
                     Row(
                       children: [
-                        Text(t.tr('Checked in at'),
+                        Text(t.tr('You started at'),
                             style: const TextStyle(color: kText, fontSize: 14)),
                         const SizedBox(width: 6),
                         Text(_fmtTime(activeCheckIn['check_in_at']),
@@ -177,7 +173,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        t.tr('⚠ Late check-in — counted as a late mark this week and month.'),
+                        t.tr('You came late today.'),
                         style: const TextStyle(color: kAmber, fontSize: 11),
                       ),
                     ),
@@ -186,28 +182,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
 
-          if (!isOwner) const SizedBox(height: 12),
-
-          // Latest payslip — also hidden for owners.
-          if (!isOwner)
-            _card(
-              title: t.tr('Latest payslip'),
-              child: latest == null
-                  ? Text(t.tr('No payslip generated yet.'),
-                      style: const TextStyle(color: kSubText))
-                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${latest['period_start']} → ${latest['period_end']}',
-                          style: const TextStyle(color: kSubText, fontSize: 11)),
-                      const SizedBox(height: 6),
-                      Text(fmtRupees(num.parse(latest['net'].toString())),
-                          style: const TextStyle(
-                              color: kEmerald,
-                              fontSize: 28,
-                              fontWeight: FontWeight.w700)),
-                      Text(t.tr('Net pay this month'),
-                          style: const TextStyle(color: kSubText, fontSize: 11)),
-                    ]),
-            ),
+          // "Latest payslip" / Net Pay section removed for kitchen team
+          // per Divya — they don't need salary info on the home tab.
 
           if (isAdmin && pendingApprovals.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -226,80 +202,62 @@ class _DashboardScreenState extends State<DashboardScreen> {
     List lateHistory,
     List absentHistory,
     String? totalAbsentDays,
-    Map? latest,
-    Map? currentSalary,
     String shift,
     String lateAfter,
   ) {
     final tiles = <Widget>[];
 
-    // Tile 1 — Days worked
+    // Tile 1 — Days you came to work
     if (joiningDate != null) {
       tiles.add(_statTile(
-        label: t.tr('Days worked'),
+        label: t.tr('Days you came'),
         value: '$daysWorked / $workingDays',
         sub: '${t.tr('since')} $joiningDate',
         tone: kEmerald,
       ));
     } else {
       tiles.add(_statTile(
-        label: t.tr('Days worked'),
+        label: t.tr('Days you came'),
         value: '0 / 0',
         sub: t.tr('not started'),
         tone: kEmerald,
       ));
     }
 
-    // Tile 2 — Late (always clickable; opens panel even when 0 so the
-    // user can confirm there's no history rather than wondering if the
-    // tile is broken).
+    // Tile 2 — Late days (always clickable; opens panel even when 0 so
+    // the user can confirm there's no history rather than wondering if
+    // the tile is broken).
     final lateCount = lateHistory.length;
     tiles.add(_statTile(
-      label: t.tr('Late'),
+      label: t.tr('Days late'),
       value: '$lateCount',
-      sub: lateCount > 0 ? t.tr('Tap for reasons') : t.tr('Tap to view'),
+      sub: lateCount > 0 ? t.tr('Tap to see why') : t.tr('Tap to open'),
       tone: lateCount > 0 ? kAmber : kMuted,
       onTap: () =>
           setState(() => _detail = _detail == 'late' ? null : 'late'),
       active: _detail == 'late',
     ));
 
-    // Tile 3 — Absent / Leaves (always clickable, shows TOTAL DAYS)
+    // Tile 3 — Days off (always clickable, shows TOTAL DAYS)
     final absentRecords = absentHistory.length;
     final totalDaysNum = num.tryParse(totalAbsentDays ?? '0') ?? 0;
     tiles.add(_statTile(
-      label: t.tr('Absent / Leaves'),
+      label: t.tr('Days off'),
       value: '$totalDaysNum',
       sub: absentRecords > 0
-          ? '$absentRecords ${t.tr('records')} · ${t.tr('Tap for reasons')}'
-          : t.tr('Tap to view'),
+          ? '$absentRecords ${t.tr('records')} · ${t.tr('Tap to see why')}'
+          : t.tr('Tap to open'),
       tone: absentRecords > 0 ? kRose : kMuted,
       onTap: () =>
           setState(() => _detail = _detail == 'absent' ? null : 'absent'),
       active: _detail == 'absent',
     ));
 
-    // Tile 4 — Monthly net pay with hide/show toggle for privacy.
-    // Prefer the LIVE current_salary breakdown over the frozen last
-    // payslip so the employee sees the up-to-date salary.
-    num? netAmount;
-    if (currentSalary != null && currentSalary['monthly_net'] != null) {
-      netAmount = num.tryParse(currentSalary['monthly_net'].toString());
-    } else if (latest != null) {
-      netAmount = num.tryParse(latest['net'].toString());
-    }
-
-    if (netAmount != null) {
-      tiles.add(_NetPayTile(amount: netAmount, label: t.tr('Net pay')));
-    } else {
-      tiles.add(_statTile(
-        label: t.tr('Shift'),
-        value: shift.toUpperCase(),
-        sub: '${t.tr('Late after')} $lateAfter',
-        tone: kIndigo,
-      ));
-    }
-
+    // 3 tiles total for plain employees — Net Pay tile removed per Divya.
+    // Layout: 2-column grid → 3rd tile spans full width on its row,
+    // which a GridView.count handles automatically by wrapping. We bump
+    // childAspectRatio slightly so the 2nd-row single tile doesn't look
+    // stretched. Shift info moves into the "Today" card below.
     return GridView.count(
       crossAxisCount: 2,
       shrinkWrap: true,
@@ -556,11 +514,11 @@ class _LateDetailPanel extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(t.tr('Late check-ins'),
+                      Text(t.tr('Days you came late'),
                           style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 15)),
                       Text(
-                        '${entries.length} ${t.tr('record(s) since you joined · cutoff')} $lateAfter',
+                        '${entries.length} ${t.tr('time(s) since you joined · come by')} $lateAfter',
                         style:
                             const TextStyle(color: kSubText, fontSize: 11),
                       ),
@@ -581,7 +539,7 @@ class _LateDetailPanel extends StatelessWidget {
             child: entries.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.all(20),
-                    child: Text(t.tr('No late marks yet.')),
+                    child: Text(t.tr('You have not come late yet.')),
                   )
                 : ListView.separated(
                     shrinkWrap: true,
@@ -606,11 +564,11 @@ class _LateDetailPanel extends StatelessWidget {
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w600,
                                         fontSize: 13)),
-                                Text('${t.tr('Checked in at')} $tStr',
+                                Text('${t.tr('You started at')} $tStr',
                                     style: const TextStyle(
                                         color: kSubText, fontSize: 11)),
                                 Text(
-                                  '${t.tr('Reason')}: ${(l['late_reason']?.toString().isEmpty ?? true) ? '—' : l['late_reason']}',
+                                  '${t.tr('Why')}: ${(l['late_reason']?.toString().isEmpty ?? true) ? '—' : l['late_reason']}',
                                   style: const TextStyle(
                                       color: kSubText, fontSize: 11),
                                 ),
@@ -672,11 +630,11 @@ class _AbsentDetailPanel extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(t.tr('Absences & leaves'),
+                      Text(t.tr('Days you took off'),
                           style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 15)),
                       Text(
-                        '${totalDays ?? 0} ${t.tr('day(s) across')} ${entries.length} ${t.tr('record(s) since you joined')}',
+                        '${totalDays ?? 0} ${t.tr('day(s) over')} ${entries.length} ${t.tr('time(s) since you joined')}',
                         style: const TextStyle(color: kSubText, fontSize: 11),
                       ),
                     ],
@@ -696,7 +654,7 @@ class _AbsentDetailPanel extends StatelessWidget {
             child: entries.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.all(20),
-                    child: Text(t.tr('No absences yet.')),
+                    child: Text(t.tr('You have not taken any days off yet.')),
                   )
                 : ListView.separated(
                     shrinkWrap: true,
@@ -742,7 +700,7 @@ class _AbsentDetailPanel extends StatelessWidget {
                                       color: kSubText, fontSize: 11),
                                 ),
                                 Text(
-                                  '${t.tr('Reason')}: ${(a['reason']?.toString().isEmpty ?? true) ? '—' : a['reason']}',
+                                  '${t.tr('Why')}: ${(a['reason']?.toString().isEmpty ?? true) ? '—' : a['reason']}',
                                   style: const TextStyle(
                                       color: kSubText, fontSize: 11),
                                 ),
@@ -774,95 +732,6 @@ class _AbsentDetailPanel extends StatelessWidget {
   }
 }
 
-
-/// Net Pay tile with an eye-icon toggle so the employee can hide the
-/// salary number on the spot (useful when someone's looking at their
-/// phone). The hidden/shown state is persisted in SharedPreferences
-/// so the choice survives app restarts.
-class _NetPayTile extends StatefulWidget {
-  const _NetPayTile({required this.amount, required this.label});
-  final num amount;
-  final String label;
-
-  @override
-  State<_NetPayTile> createState() => _NetPayTileState();
-}
-
-class _NetPayTileState extends State<_NetPayTile> {
-  static const _prefKey = 'amigo_hide_pay';
-  bool _hidden = false;
-  bool _loaded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPref();
-  }
-
-  Future<void> _loadPref() async {
-    final p = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _hidden = p.getBool(_prefKey) ?? false;
-      _loaded = true;
-    });
-  }
-
-  Future<void> _toggle() async {
-    final next = !_hidden;
-    setState(() => _hidden = next);
-    final p = await SharedPreferences.getInstance();
-    await p.setBool(_prefKey, next);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = BoxDecoration(
-      color: kEmerald.withValues(alpha: 0.08),
-      border: Border.all(color: kEmerald.withValues(alpha: 0.3)),
-      borderRadius: BorderRadius.circular(12),
-    );
-
-    return Container(
-      decoration: palette,
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  widget.label.toUpperCase(),
-                  style: const TextStyle(
-                      color: kMuted, fontSize: 10, letterSpacing: 1.1),
-                ),
-              ),
-              if (_loaded)
-                InkWell(
-                  onTap: _toggle,
-                  borderRadius: BorderRadius.circular(20),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      _hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                      size: 16,
-                      color: kEmerald,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _hidden ? '₹••••••' : fmtRupees(widget.amount),
-            style: const TextStyle(
-                color: kEmerald, fontSize: 20, fontWeight: FontWeight.w700),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-}
+// The _NetPayTile widget that used to live here was removed when Divya
+// asked us to hide salary numbers from the kitchen team's home tab.
+// Admins/owners still see salary on the My Pay tab.

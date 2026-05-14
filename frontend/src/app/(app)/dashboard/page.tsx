@@ -169,11 +169,12 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-          {isOwner ? "Owner dashboard" : "Dashboard"}
+          {isOwner ? "Owner dashboard" : "Home"}
         </h1>
         <p className="text-sm text-slate-600">
-          Welcome back, {me?.user.name.split(" ")[0]}.
-          {isOwner && " You manage payroll for your team — you're not on payroll yourself."}
+          {isOwner
+            ? `Welcome back, ${me?.user.name.split(" ")[0]}. You run payroll for your team.`
+            : `Hi ${me?.user.name.split(" ")[0]} — here is your work info.`}
         </p>
       </div>
 
@@ -233,28 +234,30 @@ export default function DashboardPage() {
         </div>
       ) : (
       <>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {/* Plain employees see 3 tiles (no Net Pay) so use cols-3 on desktop
+          to avoid an empty 4th slot. Admins still see 4. */}
+      <div className={`grid grid-cols-2 gap-3 ${isAdmin ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
         {data.since_joining && data.since_joining.joining_date ? (
           <StatTile
-            label="Days worked"
+            label={isAdmin ? "Days worked" : "Days you came"}
             value={`${data.since_joining.days_worked} / ${data.since_joining.working_days}`}
             sub={`since ${data.since_joining.joining_date}`}
             tone="emerald"
           />
         ) : (
           <StatTile
-            label="Days logged"
+            label={isAdmin ? "Days logged" : "Days you came"}
             value={`${data.attendance.days_logged_this_week} / ${data.attendance.days_logged_this_month}`}
             sub="this week / month"
           />
         )}
         <StatTile
-          label="Late"
+          label={isAdmin ? "Late" : "Days late"}
           value={data.attendance.late_history?.length ?? data.attendance.late_marks_this_month}
           sub={
             (data.attendance.late_history?.length ?? data.attendance.late_marks_this_month) > 0
-              ? "click for reasons"
-              : "no late marks"
+              ? (isAdmin ? "click for reasons" : "tap to see why")
+              : (isAdmin ? "no late marks" : "no late days")
           }
           tone={
             (data.attendance.late_history?.length ?? data.attendance.late_marks_this_month) > 0
@@ -277,12 +280,14 @@ export default function DashboardPage() {
           const hasAny = records > 0;
           return (
             <StatTile
-              label="Absent / Leaves"
+              label={isAdmin ? "Absent / Leaves" : "Days off"}
               value={totalDays}
               sub={
                 hasAny
-                  ? `${records} record${records === 1 ? "" : "s"} · click for reasons`
-                  : "none on record"
+                  ? (isAdmin
+                      ? `${records} record${records === 1 ? "" : "s"} · click for reasons`
+                      : `${records} time${records === 1 ? "" : "s"} · tap to see why`)
+                  : (isAdmin ? "none on record" : "none yet")
               }
               tone={hasAny ? "rose" : undefined}
               arrow={hasAny}
@@ -295,15 +300,18 @@ export default function DashboardPage() {
             />
           );
         })()}
-        {data.pay.current_salary ? (
+        {/* Net Pay tile hidden for plain employees per Divya — kitchen
+            staff don't need to see salary on their landing screen.
+            Admins/owners still see it. */}
+        {isAdmin && data.pay.current_salary ? (
           <NetPayTile
             value={`₹${Number(data.pay.current_salary.monthly_net).toLocaleString("en-IN")}`}
           />
-        ) : latest ? (
+        ) : isAdmin && latest ? (
           <NetPayTile
             value={`₹${Number(latest.net).toLocaleString("en-IN")}`}
           />
-        ) : (
+        ) : !isAdmin ? null : (
           <StatTile
             label="Shift"
             value={shiftLabel(data.today.shift ?? "morning")}
@@ -316,12 +324,18 @@ export default function DashboardPage() {
           tile is active. Late or Absent rows with their reasons. */}
       {detail === "late" && data.attendance.late_history && (
         <DetailPanel
-          title="Late check-ins"
-          subtitle={`${data.attendance.late_history.length} record(s) since you joined · cutoff ${data.settings.late_after_time}`}
+          title={isAdmin ? "Late check-ins" : "Days you came late"}
+          subtitle={
+            isAdmin
+              ? `${data.attendance.late_history.length} record(s) since you joined · cutoff ${data.settings.late_after_time}`
+              : `${data.attendance.late_history.length} time${data.attendance.late_history.length === 1 ? "" : "s"} since you joined · come by ${data.settings.late_after_time}`
+          }
           onClose={() => setDetail(null)}
         >
           {data.attendance.late_history.length === 0 ? (
-            <li className="text-sm text-slate-500">No late marks yet.</li>
+            <li className="text-sm text-slate-500">
+              {isAdmin ? "No late marks yet." : "You have not come late yet."}
+            </li>
           ) : (
             data.attendance.late_history.map((l) => (
               <li
@@ -333,19 +347,19 @@ export default function DashboardPage() {
                     {l.work_date}
                   </div>
                   <div className="text-xs text-slate-600">
-                    Checked in at{" "}
+                    {isAdmin ? "Checked in at" : "You came at"}{" "}
                     {new Date(l.check_in_at).toLocaleTimeString("en-IN", {
                       hour: "numeric",
                       minute: "2-digit",
                     })}
                     {l.review_status === "pending" && (
                       <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700">
-                        pending review
+                        {isAdmin ? "pending review" : "waiting for manager"}
                       </span>
                     )}
                   </div>
                   <div className="mt-0.5 text-xs text-slate-500">
-                    <span className="text-slate-500">Reason: </span>
+                    <span className="text-slate-500">{isAdmin ? "Reason: " : "Why: "}</span>
                     {l.late_reason || <span className="italic text-slate-400">—</span>}
                   </div>
                 </div>
@@ -360,12 +374,18 @@ export default function DashboardPage() {
 
       {detail === "absent" && data.attendance.absent_history && (
         <DetailPanel
-          title="Absences & leaves"
-          subtitle={`${data.attendance.total_absent_days ?? 0} day(s) across ${data.attendance.absent_history.length} record(s) since you joined`}
+          title={isAdmin ? "Absences & leaves" : "Days you took off"}
+          subtitle={
+            isAdmin
+              ? `${data.attendance.total_absent_days ?? 0} day(s) across ${data.attendance.absent_history.length} record(s) since you joined`
+              : `${data.attendance.total_absent_days ?? 0} day${Number(data.attendance.total_absent_days ?? 0) === 1 ? "" : "s"} over ${data.attendance.absent_history.length} time${data.attendance.absent_history.length === 1 ? "" : "s"} since you joined`
+          }
           onClose={() => setDetail(null)}
         >
           {data.attendance.absent_history.length === 0 ? (
-            <li className="text-sm text-slate-500">No absences yet.</li>
+            <li className="text-sm text-slate-500">
+              {isAdmin ? "No absences yet." : "You have not taken any days off yet."}
+            </li>
           ) : (
             data.attendance.absent_history.map((a) => (
               <li
@@ -386,12 +406,12 @@ export default function DashboardPage() {
                     {a.leave_type || "Leave"}
                     {a.status === "pending" && (
                       <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700">
-                        pending approval
+                        {isAdmin ? "pending approval" : "waiting for manager"}
                       </span>
                     )}
                   </div>
                   <div className="mt-0.5 text-xs text-slate-500">
-                    <span className="text-slate-500">Reason: </span>
+                    <span className="text-slate-500">{isAdmin ? "Reason: " : "Why: "}</span>
                     {a.reason || <span className="italic text-slate-400">—</span>}
                   </div>
                 </div>
@@ -428,7 +448,7 @@ export default function DashboardPage() {
           {data.today.active_check_in ? (
             <div className="space-y-2">
               <div className="text-sm">
-                Checked in at{" "}
+                {isAdmin ? "Checked in at" : "You started at"}{" "}
                 <span
                   className={`font-semibold ${
                     data.today.is_late_today ? "text-amber-600" : "text-emerald-700"
@@ -439,15 +459,19 @@ export default function DashboardPage() {
               </div>
               {data.today.is_late_today && (
                 <div className="rounded-lg border border-amber-700 bg-amber-50 px-3 py-2 text-xs text-amber-700">
-                  ⚠ Late check-in — counted as a late mark this week and month.
+                  {isAdmin
+                    ? "⚠ Late check-in — counted as a late mark this week and month."
+                    : "You came late today."}
                 </div>
               )}
             </div>
           ) : (
             <div className="space-y-2">
-              <div className="text-sm text-slate-600">Not checked in yet.</div>
+              <div className="text-sm text-slate-600">
+                {isAdmin ? "Not checked in yet." : "You have not started work yet."}
+              </div>
               <Link href="/attendance" className="text-xs text-indigo-600 hover:underline">
-                Go to Attendance →
+                {isAdmin ? "Go to Attendance →" : "Open attendance →"}
               </Link>
             </div>
           )}
@@ -579,8 +603,10 @@ export default function DashboardPage() {
           </Card>
         )}
 
-        {/* Late marks list */}
-        {data.attendance.late_marks_this_month > 0 && (
+        {/* Late marks list — admin/owner only. Plain employees see their
+            late count in the clickable Late tile above; the cutoff time
+            is intentionally hidden from them too. */}
+        {isAdmin && data.attendance.late_marks_this_month > 0 && (
           <Card
             title="Late marks"
             subtitle={`${data.attendance.late_marks_this_week} this week · ${data.attendance.late_marks_this_month} this month · cutoff ${data.settings.late_after_time} IST`}

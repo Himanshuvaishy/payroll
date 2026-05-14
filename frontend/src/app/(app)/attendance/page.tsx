@@ -200,10 +200,10 @@ export default function AttendancePage() {
         <section className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-white p-5 shadow-sm">
           <div className="mb-3 flex items-baseline justify-between">
             <h2 className="text-sm font-semibold tracking-tight text-indigo-700">
-              My attendance summary
+              {isAdmin ? "My attendance summary" : "Your attendance"}
             </h2>
             <span className="text-[11px] text-slate-500">
-              Joined {summary.date_of_joining}
+              {isAdmin ? "Joined" : "You joined on"} {summary.date_of_joining}
             </span>
           </div>
 
@@ -212,64 +212,100 @@ export default function AttendancePage() {
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <SummaryTile
-              label="Present"
+              label={isAdmin ? "Present" : "You came"}
               value={summary.this_month.present}
               tone="emerald"
-              info="Days you checked in this month and admin approved as a full day."
+              info={
+                isAdmin
+                  ? "Days you checked in this month and admin approved as a full day."
+                  : "Full days you came to work this month and the manager approved."
+              }
             />
             <SummaryTile
-              label="Half-day"
+              label={isAdmin ? "Half-day" : "Half day"}
               value={summary.this_month.half_day}
               tone="amber"
-              info="Days counted as half — either you left early or admin downgraded a late check-in to half-day."
+              info={
+                isAdmin
+                  ? "Days counted as half — either you left early or admin downgraded a late check-in to half-day."
+                  : "Days that count as half — you left early or came too late."
+              }
             />
             <SummaryTile
-              label="Absent"
+              label={isAdmin ? "Absent" : "You did not come"}
               value={summary.this_month.absent}
               tone="rose"
-              info="Days admin marked you absent (no check-in, no approved leave)."
+              info={
+                isAdmin
+                  ? "Days admin marked you absent (no check-in, no approved leave)."
+                  : "Days the manager marked you absent — no check-in and no leave."
+              }
             />
             <SummaryTile
-              label="Pending"
+              label={isAdmin ? "Pending" : "Waiting for manager"}
               value={summary.this_month.pending_review}
               tone="amber"
-              info="Late check-ins this month that are still waiting for admin to decide: full day, half day, or absent."
+              info={
+                isAdmin
+                  ? "Late check-ins this month that are still waiting for admin to decide: full day, half day, or absent."
+                  : "Late check-ins this month the manager has not decided on yet."
+              }
             />
             <SummaryTile
-              label="Leave days"
+              label={isAdmin ? "Leave days" : "Days off"}
               value={Number(summary.this_month.leave_days)}
               tone="indigo"
-              info="Total leave days you applied for this month (approved + pending). Casual, sick, all types combined."
+              info={
+                isAdmin
+                  ? "Total leave days you applied for this month (approved + pending). Casual, sick, all types combined."
+                  : "Leave days you asked for this month — both approved and waiting."
+              }
             />
           </div>
 
           <div className="mt-5 mb-2 text-[10px] uppercase tracking-wider text-slate-500">
-            Lifetime
+            {isAdmin ? "Lifetime" : "Since you joined"}
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <SummaryTile
-              label="Days worked"
+              label={isAdmin ? "Days worked" : "Days you came"}
               value={summary.total_days_worked}
               tone="emerald"
-              info="Every approved full day you've checked in since joining."
+              info={
+                isAdmin
+                  ? "Every approved full day you've checked in since joining."
+                  : "Every full day you came to work since you joined."
+              }
             />
             <SummaryTile
-              label="Leaves taken"
+              label={isAdmin ? "Leaves taken" : "Days off taken"}
               value={`${Number(summary.total_leaves_taken)} days`}
               tone="indigo"
-              info="Total days off you've taken since joining — only counts approved leaves (not pending or rejected)."
+              info={
+                isAdmin
+                  ? "Total days off you've taken since joining — only counts approved leaves (not pending or rejected)."
+                  : "All approved days off you have taken since you joined."
+              }
             />
             <SummaryTile
-              label="Half-days"
+              label={isAdmin ? "Half-days" : "Half days"}
               value={summary.total_half_days}
               tone="amber"
-              info="Every half-day on record since you joined."
+              info={
+                isAdmin
+                  ? "Every half-day on record since you joined."
+                  : "Every half day since you joined."
+              }
             />
             <SummaryTile
-              label="Late marks"
+              label={isAdmin ? "Late marks" : "Days late"}
               value={summary.total_late_days}
               tone={summary.total_late_days > 0 ? "rose" : "slate"}
-              info="Every check-in after your shift's late cutoff. Tech & Kitchen-AM cutoff is 08:00 IST; Kitchen-PM is 14:15 IST."
+              info={
+                isAdmin
+                  ? "Every check-in after your shift's late cutoff. Tech & Kitchen-AM cutoff is 08:00 IST; Kitchen-PM is 14:15 IST."
+                  : "Every day you came after your shift cutoff time since you joined."
+              }
             />
           </div>
         </section>

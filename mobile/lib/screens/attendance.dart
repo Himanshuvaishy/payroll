@@ -345,10 +345,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     );
   }
 
-  /// Mirrors the web's "My attendance summary" card — 5 "This month" tiles
-  /// and 4 "Lifetime" tiles, each with an info icon that opens a quick
-  /// explanation in a bottom-sheet (the mobile-friendly equivalent of the
-  /// web's hover tooltip).
+  /// Cleaner attendance summary — replaces the cramped 2-column tile grid
+  /// with a row-list design. Each line: colored dot + simple English label
+  /// on the left, big number on the right. Tap a row for an explanation
+  /// in plain language. Two sections: "This month" and "Since you joined".
   Widget _attendanceSummary() {
     final t = I18n.of(context);
     final lifetime = _profile?['data']?['lifetime'] as Map? ?? {};
@@ -356,192 +356,272 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
     final doj = lifetime['date_of_joining']?.toString() ?? '—';
 
+    final monthItems = <_SummaryItem>[
+      _SummaryItem(
+        label: t.tr('You came'),
+        value: '${stats['present'] ?? 0}',
+        unit: t.tr('days'),
+        tone: kEmerald,
+        icon: Icons.check_circle,
+        info: t.tr(
+            'Full days you came to work this month and the manager approved.'),
+      ),
+      _SummaryItem(
+        label: t.tr('Half day'),
+        value: '${stats['half_day'] ?? 0}',
+        unit: t.tr('days'),
+        tone: kAmber,
+        icon: Icons.timelapse,
+        info: t.tr(
+            'Days that count as half — you left early or came too late.'),
+      ),
+      _SummaryItem(
+        label: t.tr('You did not come'),
+        value: '${stats['absent'] ?? 0}',
+        unit: t.tr('days'),
+        tone: kRose,
+        icon: Icons.cancel,
+        info: t.tr(
+            'Days the manager marked you absent — no check-in and no leave.'),
+      ),
+      _SummaryItem(
+        label: t.tr('Waiting for manager'),
+        value: '${stats['pending_review'] ?? 0}',
+        unit: t.tr('days'),
+        tone: kAmber,
+        icon: Icons.hourglass_bottom,
+        info: t.tr(
+            'Late check-ins this month the manager has not decided on yet.'),
+      ),
+      _SummaryItem(
+        label: t.tr('Days off'),
+        value: '${_decToInt(stats['leave_days'])}',
+        unit: t.tr('days'),
+        tone: kIndigo,
+        icon: Icons.beach_access,
+        info: t.tr(
+            'Leave days you asked for this month — both approved and waiting.'),
+      ),
+    ];
+
+    final lifetimeItems = <_SummaryItem>[
+      _SummaryItem(
+        label: t.tr('Days you came'),
+        value: '${lifetime['total_days_worked'] ?? 0}',
+        unit: t.tr('days'),
+        tone: kEmerald,
+        icon: Icons.check_circle,
+        info: t.tr('Every full day you came to work since you joined.'),
+      ),
+      _SummaryItem(
+        label: t.tr('Days off taken'),
+        value: '${_decToInt(lifetime['total_leaves_taken'])}',
+        unit: t.tr('days'),
+        tone: kIndigo,
+        icon: Icons.beach_access,
+        info: t.tr(
+            'All approved days off you have taken since you joined.'),
+      ),
+      _SummaryItem(
+        label: t.tr('Half days'),
+        value: '${lifetime['total_half_days'] ?? 0}',
+        unit: t.tr('days'),
+        tone: kAmber,
+        icon: Icons.timelapse,
+        info: t.tr('Every half day since you joined.'),
+      ),
+      _SummaryItem(
+        label: t.tr('Days late'),
+        value: '${lifetime['total_late_days'] ?? 0}',
+        unit: t.tr('days'),
+        tone: (lifetime['total_late_days'] ?? 0) > 0 ? kRose : kMuted,
+        icon: Icons.access_time,
+        info: t.tr(
+            'Every day you came after your shift cutoff time since you joined.'),
+      ),
+    ];
+
     return Container(
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            kIndigo.withValues(alpha: 0.08),
-            Colors.white,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        border: Border.all(color: kIndigo.withValues(alpha: 0.3)),
-        borderRadius: BorderRadius.circular(14),
+        color: kCard,
+        border: Border.all(color: kBorder),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: kIndigo.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  t.tr('My attendance summary'),
-                  style: TextStyle(
-                    color: kIndigo,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+          // Header band — indigo tint, title + joined date.
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  kIndigo.withValues(alpha: 0.10),
+                  kIndigo.withValues(alpha: 0.02),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(16)),
+              border: Border(
+                  bottom: BorderSide(color: kIndigo.withValues(alpha: 0.15))),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: kIndigo.withValues(alpha: 0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.calendar_month, color: kIndigo, size: 18),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t.tr('Your attendance'),
+                        style: TextStyle(
+                          color: kText,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text('${t.tr('You joined on')} $doj',
+                          style: const TextStyle(
+                              fontSize: 11, color: kSubText)),
+                    ],
                   ),
                 ),
-              ),
-              Text('${t.tr('Joined')} $doj',
-                  style: const TextStyle(fontSize: 10, color: kSubText)),
-            ],
+              ],
+            ),
           ),
+
+          // This month section
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text(
+              t.tr('This month'),
+              style: TextStyle(
+                fontSize: 12,
+                color: kIndigo,
+                letterSpacing: 0.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          ...monthItems.asMap().entries.map((e) =>
+              _summaryRow(e.value, isLast: e.key == monthItems.length - 1)),
+
+          // Since-you-joined section
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              t.tr('Since you joined'),
+              style: TextStyle(
+                fontSize: 12,
+                color: kIndigo,
+                letterSpacing: 0.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          ...lifetimeItems.asMap().entries.map((e) =>
+              _summaryRow(e.value,
+                  isLast: e.key == lifetimeItems.length - 1)),
           const SizedBox(height: 10),
-
-          // This-month label
-          Text(t.tr('THIS MONTH'),
-              style: const TextStyle(
-                  fontSize: 9, color: kMuted, letterSpacing: 1.2)),
-          const SizedBox(height: 6),
-          _summaryGrid([
-            _SummaryItem(
-              label: t.tr('Present'),
-              value: '${stats['present'] ?? 0}',
-              tone: kEmerald,
-              info: t.tr(
-                  'Days you checked in this month and admin approved as a full day.'),
-            ),
-            _SummaryItem(
-              label: t.tr('Half-day'),
-              value: '${stats['half_day'] ?? 0}',
-              tone: kAmber,
-              info: t.tr(
-                  'Days counted as half — either you left early or admin downgraded a late check-in.'),
-            ),
-            _SummaryItem(
-              label: t.tr('Absent'),
-              value: '${stats['absent'] ?? 0}',
-              tone: kRose,
-              info: t.tr(
-                  'Days admin marked you absent (no check-in, no approved leave).'),
-            ),
-            _SummaryItem(
-              label: t.tr('Pending'),
-              value: '${stats['pending_review'] ?? 0}',
-              tone: kAmber,
-              info: t.tr(
-                  'Late check-ins this month that are still waiting for admin to decide.'),
-            ),
-            _SummaryItem(
-              label: t.tr('Leave days'),
-              value: '${_decToInt(stats['leave_days'])}',
-              tone: kIndigo,
-              info: t.tr(
-                  'Total leave days you applied for this month (approved + pending).'),
-            ),
-          ]),
-
-          const SizedBox(height: 16),
-          Text(t.tr('LIFETIME'),
-              style: const TextStyle(
-                  fontSize: 9, color: kMuted, letterSpacing: 1.2)),
-          const SizedBox(height: 6),
-          _summaryGrid([
-            _SummaryItem(
-              label: t.tr('Days worked'),
-              value: '${lifetime['total_days_worked'] ?? 0}',
-              tone: kEmerald,
-              info: t.tr(
-                  'Every approved full day you\'ve checked in since joining.'),
-            ),
-            _SummaryItem(
-              label: t.tr('Leaves taken'),
-              value:
-                  '${_decToInt(lifetime['total_leaves_taken'])} ${t.tr('days')}',
-              tone: kIndigo,
-              info: t.tr(
-                  'Total days off you\'ve taken since joining — only approved leaves.'),
-            ),
-            _SummaryItem(
-              label: t.tr('Half-days'),
-              value: '${lifetime['total_half_days'] ?? 0}',
-              tone: kAmber,
-              info: t.tr('Every half-day on record since you joined.'),
-            ),
-            _SummaryItem(
-              label: t.tr('Late marks'),
-              value: '${lifetime['total_late_days'] ?? 0}',
-              tone: (lifetime['total_late_days'] ?? 0) > 0 ? kRose : kMuted,
-              info: t.tr(
-                  'Every check-in after your shift\'s late cutoff (08:00 IST for morning/tech/ops; 14:15 IST for evening).'),
-            ),
-          ]),
         ],
       ),
     );
   }
 
-  Widget _summaryGrid(List<_SummaryItem> items) {
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: 8,
-      mainAxisSpacing: 8,
-      childAspectRatio: 2.4,
-      children: items.map((it) => _summaryTile(it)).toList(),
-    );
-  }
-
-  Widget _summaryTile(_SummaryItem it) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-      decoration: BoxDecoration(
-        color: it.tone.withValues(alpha: 0.08),
-        border: Border.all(color: it.tone.withValues(alpha: 0.3)),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  it.label.toUpperCase(),
+  /// One row in the redesigned attendance summary. Tappable — opens an
+  /// explanation bottom-sheet so the employee can confirm what each
+  /// number means.
+  Widget _summaryRow(_SummaryItem it, {bool isLast = false}) {
+    return InkWell(
+      onTap: () => _showInfo(it.label, it.info),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        decoration: BoxDecoration(
+          border: isLast
+              ? null
+              : Border(
+                  bottom: BorderSide(color: kBorderSoft, width: 0.5)),
+        ),
+        child: Row(
+          children: [
+            // Colored circle with icon
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: it.tone.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(it.icon, color: it.tone, size: 18),
+            ),
+            const SizedBox(width: 12),
+            // Label + tap hint
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    it.label,
+                    style: const TextStyle(
+                      color: kText,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    'Tap to see what this means',
+                    style: TextStyle(
+                      color: kSubText,
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Big value + unit
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  it.value,
                   style: TextStyle(
                     color: it.tone,
-                    fontSize: 9,
-                    letterSpacing: 1,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    height: 1,
                   ),
                 ),
-              ),
-              InkWell(
-                onTap: () => _showInfo(it.label, it.info),
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                        color: it.tone.withValues(alpha: 0.7), width: 1),
-                  ),
-                  child: Center(
-                    child: Text('i',
-                        style: TextStyle(
-                            color: it.tone.withValues(alpha: 0.8),
-                            fontSize: 9,
-                            fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(
+                  it.unit,
+                  style: TextStyle(
+                    color: kSubText,
+                    fontSize: 10,
+                    letterSpacing: 0.4,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            it.value,
-            style: TextStyle(
-                color: it.tone, fontSize: 16, fontWeight: FontWeight.w700),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -611,10 +691,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         const SizedBox(height: 8),
         Text(
           active == null
-              ? "You haven't checked in yet."
+              ? "You have not started work yet."
               : active['check_out_at'] == null
-                  ? 'Checked in. Don\'t forget to check out.'
-                  : 'Done for the day.',
+                  ? 'You are at work. Remember to mark end of day.'
+                  : 'You are done for today.',
           style: const TextStyle(color: kText, fontSize: 14),
         ),
         const SizedBox(height: 14),
@@ -622,7 +702,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           Expanded(
             child: ElevatedButton.icon(
               icon: const Icon(Icons.login),
-              label: Text(_busy ? 'Working…' : 'Check In'),
+              label: Text(_busy ? 'Please wait…' : 'Start work'),
               onPressed: _busy ||
                       (active != null && active['check_out_at'] == null)
                   ? null
@@ -634,7 +714,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           Expanded(
             child: ElevatedButton.icon(
               icon: const Icon(Icons.logout),
-              label: const Text('Check Out'),
+              label: const Text('End work'),
               onPressed: _busy ||
                       active == null ||
                       active['check_out_at'] != null
@@ -677,13 +757,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
           child: Row(children: [
-            Text('My calendar', style: const TextStyle(color: kText, fontWeight: FontWeight.w600)),
+            Text('Your calendar', style: const TextStyle(color: kText, fontWeight: FontWeight.w600)),
             const Spacer(),
-            _miniStat('Present', stats['present'] ?? 0, kEmerald),
+            _miniStat('Came', stats['present'] ?? 0, kEmerald),
             const SizedBox(width: 6),
-            _miniStat('Absent', stats['absent'] ?? 0, kRose),
+            _miniStat('Did not come', stats['absent'] ?? 0, kRose),
             const SizedBox(width: 6),
-            _miniStat('Leave', _decToInt(stats['leave_days']), kViolet),
+            _miniStat('Off', _decToInt(stats['leave_days']), kViolet),
           ]),
         ),
         TableCalendar(
@@ -794,7 +874,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       width: double.infinity,
       child: OutlinedButton.icon(
         icon: const Icon(Icons.event_note),
-        label: const Text('Apply for leave'),
+        label: const Text('Ask for a day off'),
         onPressed: () async {
           final ok = await Navigator.push<bool>(context,
               MaterialPageRoute(builder: (_) => const LeaveApplyScreen()));
@@ -810,18 +890,24 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 }
 
-/// Internal value-object describing one of the 9 summary tiles on the
-/// employee attendance page.
+/// Internal value-object describing one of the 9 summary rows on the
+/// employee attendance page. `icon` shows in a colored circle on the
+/// left, `value` + `unit` on the right, `info` is the plain-English
+/// explanation shown when the row is tapped.
 class _SummaryItem {
   const _SummaryItem({
     required this.label,
     required this.value,
+    required this.unit,
     required this.tone,
+    required this.icon,
     required this.info,
   });
 
   final String label;
   final String value;
+  final String unit;
   final Color tone;
+  final IconData icon;
   final String info;
 }

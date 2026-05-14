@@ -57,7 +57,7 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
 
   Future<void> _submit() async {
     if (_typeId == null || _start == null || _end == null) {
-      setState(() => _err = 'Pick leave type and dates.');
+      setState(() => _err = 'Please pick a type and dates.');
       return;
     }
     setState(() {
@@ -83,9 +83,9 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Apply for leave')),
+      appBar: AppBar(title: const Text('Ask for a day off')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Leave type',
+        const Text('Type of leave',
             style: TextStyle(color: kSubText, fontSize: 12)),
         const SizedBox(height: 6),
         Container(
@@ -112,19 +112,19 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
         ),
         const SizedBox(height: 16),
         Row(children: [
-          Expanded(child: _dateField('Start', _start, () => _pick(true))),
+          Expanded(child: _dateField('From', _start, () => _pick(true))),
           const SizedBox(width: 10),
-          Expanded(child: _dateField('End', _end, () => _pick(false))),
+          Expanded(child: _dateField('To', _end, () => _pick(false))),
         ]),
         const SizedBox(height: 16),
-        const Text('Reason',
+        const Text('Why',
             style: TextStyle(color: kSubText, fontSize: 12)),
         const SizedBox(height: 6),
         TextField(
           controller: _reason,
           maxLines: 3,
           decoration:
-              const InputDecoration(hintText: 'e.g. Family wedding, sick'),
+              const InputDecoration(hintText: 'e.g. Wedding, sick, family'),
         ),
         const SizedBox(height: 16),
         if (_err != null)
@@ -139,7 +139,7 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
         const SizedBox(height: 12),
         ElevatedButton(
           onPressed: _busy ? null : _submit,
-          child: Text(_busy ? 'Submitting…' : 'Submit leave request'),
+          child: Text(_busy ? 'Sending…' : 'Send request'),
         ),
       ]),
     );
@@ -151,7 +151,7 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
       child: InputDecorator(
         decoration: InputDecoration(labelText: label),
         child: Text(
-          value == null ? 'Pick date' : DateFormat('d MMM yyyy').format(value),
+          value == null ? 'Pick a date' : DateFormat('d MMM yyyy').format(value),
           style: TextStyle(color: value == null ? kSubText : kText),
         ),
       ),
