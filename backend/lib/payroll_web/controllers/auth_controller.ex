@@ -545,6 +545,21 @@ defmodule PayrollWeb.AuthController do
       |> put_status(:bad_request)
       |> json(%{error: "avatar file (multipart field 'avatar') is required"})
 
+  @doc """
+  DELETE /api/v1/me/avatar — revert the user's profile picture to the
+  default initials fallback. We only nil-out `avatar_path` on the user
+  row; the underlying file is left on disk so an admin can recover it
+  later if needed (and to keep this endpoint cheap).
+  """
+  def delete_avatar(%Plug.Conn{assigns: %{current_user: user}} = conn, _params) do
+    case Accounts.update_profile(user, %{"avatar_path" => nil}) do
+      {:ok, updated} -> json(conn, %{user: render_user(updated)})
+
+      {:error, cs} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{errors: changeset_errors(cs)})
+    end
+  end
+
   defp save_avatar(%Plug.Upload{path: tmp_path, content_type: ct}, user_id) do
     cond do
       not String.starts_with?(to_string(ct), "image/") ->

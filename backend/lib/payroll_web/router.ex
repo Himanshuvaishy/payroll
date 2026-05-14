@@ -59,6 +59,7 @@ defmodule PayrollWeb.Router do
     patch "/me", AuthController, :update_me
     put "/me", AuthController, :update_me
     post "/me/avatar", AuthController, :upload_avatar
+    delete "/me/avatar", AuthController, :delete_avatar
     get "/dashboard", DashboardController, :show
     get "/compliance", ComplianceController, :index
 

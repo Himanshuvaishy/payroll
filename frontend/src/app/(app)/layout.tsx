@@ -543,6 +543,30 @@ function UserMenu() {
     }
   }
 
+  // Clear the user's avatar back to default initials. Reuses the
+  // "uploading" spinner so the corner feedback is consistent.
+  async function onRemoveAvatar() {
+    if (!window.confirm("Remove your profile photo? You can always upload a new one later.")) return;
+    setUploading(true);
+    setUploadErr(null);
+    setUploadSuccess(false);
+    // Clear any stale local preview so we don't keep showing the
+    // just-picked file after a remove.
+    setLocalPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    try {
+      await api("/me/avatar", { method: "DELETE" });
+      await refresh();
+      setAvatarBust(Date.now());
+    } catch (e) {
+      setUploadErr(e instanceof Error ? e.message : "Could not remove photo");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <div className="relative" data-user-menu>
       <button
@@ -671,6 +695,18 @@ function UserMenu() {
                   </span>
                 )}
               </div>
+              {/* "Remove photo" — shown only when an avatar is set so
+                  the user can revert to initials. Local preview is
+                  also cleared so the dropdown updates immediately. */}
+              {avatarBaseUrl && !uploading && (
+                <button
+                  type="button"
+                  onClick={onRemoveAvatar}
+                  className="mt-2 text-[11px] text-rose-600 hover:text-rose-700 hover:underline"
+                >
+                  Remove photo
+                </button>
+              )}
               {uploadErr && (
                 <div className="mt-2 text-[11px] text-rose-600">{uploadErr}</div>
               )}
