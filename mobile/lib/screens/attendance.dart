@@ -780,9 +780,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         const SizedBox(height: 8),
         Text(
           active == null
-              ? "You have not started work yet."
+              ? "You haven't checked in yet."
               : active['check_out_at'] == null
-                  ? 'You are at work. Remember to mark end of day.'
+                  ? 'Checked in. Remember to check out at end of day.'
                   : 'You are done for today.',
           style: const TextStyle(color: kText, fontSize: 14),
         ),
@@ -791,7 +791,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           Expanded(
             child: ElevatedButton.icon(
               icon: const Icon(Icons.login),
-              label: Text(_busy ? 'Please wait…' : 'Start work'),
+              label: Text(_busy ? 'Please wait…' : 'Check in'),
               onPressed: _busy ||
                       (active != null && active['check_out_at'] == null)
                   ? null
@@ -803,7 +803,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           Expanded(
             child: ElevatedButton.icon(
               icon: const Icon(Icons.logout),
-              label: const Text('End work'),
+              label: const Text('Check out'),
               onPressed: _busy ||
                       active == null ||
                       active['check_out_at'] != null

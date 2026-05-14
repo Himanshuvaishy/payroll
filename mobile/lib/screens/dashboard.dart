@@ -150,12 +150,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ]),
                   const SizedBox(height: 10),
                   if (activeCheckIn == null)
-                    Text(t.tr("You have not started work yet."),
+                    Text(t.tr("You haven't checked in yet."),
                         style: const TextStyle(color: kText, fontSize: 14))
                   else
                     Row(
                       children: [
-                        Text(t.tr('You started at'),
+                        Text(t.tr('Checked in at'),
                             style: const TextStyle(color: kText, fontSize: 14)),
                         const SizedBox(width: 6),
                         Text(_fmtTime(activeCheckIn['check_in_at']),
@@ -670,7 +670,7 @@ class _LateDetailPanel extends StatelessWidget {
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w600,
                                         fontSize: 13)),
-                                Text('${t.tr('You started at')} $tStr',
+                                Text('${t.tr('Checked in at')} $tStr',
                                     style: const TextStyle(
                                         color: kSubText, fontSize: 11)),
                                 Text(
