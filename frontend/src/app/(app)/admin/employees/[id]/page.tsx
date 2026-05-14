@@ -594,11 +594,12 @@ export default function EmployeeDetailPage({
         )}
       </section>
 
+      {/* Recent attendance — hidden entirely when there's nothing to
+          show. Previously rendered a card with "No attendance logs
+          yet." which Divya found redundant for newer employees. */}
+      {logs.length > 0 && (
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <h2 className="mb-4 text-sm font-semibold tracking-tight">Recent attendance</h2>
-        {logs.length === 0 ? (
-          <p className="text-sm text-slate-600">No attendance logs yet.</p>
-        ) : (
           <div className="overflow-x-auto -mx-6 px-6"><table className="w-full text-sm min-w-[760px]">
             <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
               <tr>
@@ -685,8 +686,8 @@ export default function EmployeeDetailPage({
               ))}
             </tbody>
           </table></div>
-        )}
       </section>
+      )}
     </div>
   );
 }
