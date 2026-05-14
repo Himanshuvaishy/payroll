@@ -959,20 +959,24 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   Widget _leaveBtn() {
+    // Light amber/orange filled button so it stands out from the
+    // emerald Check in / rose Check out clock card. Says "Apply for
+    // leave" — matches the wording on the web admin side.
     return SizedBox(
       width: double.infinity,
-      child: OutlinedButton.icon(
+      child: ElevatedButton.icon(
         icon: const Icon(Icons.event_note),
-        label: const Text('Ask for a day off'),
+        label: const Text('Apply for leave'),
         onPressed: () async {
           final ok = await Navigator.push<bool>(context,
               MaterialPageRoute(builder: (_) => const LeaveApplyScreen()));
           if (ok == true) _load();
         },
-        style: OutlinedButton.styleFrom(
+        style: ElevatedButton.styleFrom(
           padding: const EdgeInsets.symmetric(vertical: 14),
-          side: const BorderSide(color: kBorder),
-          foregroundColor: kIndigoSoft,
+          backgroundColor: const Color(0xFFFFD18C), // light orange
+          foregroundColor: const Color(0xFF8B4A00), // dark amber text for contrast
+          elevation: 0,
         ),
       ),
     );

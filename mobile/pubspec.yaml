@@ -68,8 +68,9 @@ flutter_launcher_icons:
   # `flutter pub run flutter_launcher_icons:main` to slice the iOS icons.
   ios: false
   image_path: "assets/icon/app_icon.png"
-  # Solid indigo background for adaptive icons on Android 8+
-  adaptive_icon_background: "#4F46E5"
+  # Solid emerald background for adaptive icons on Android 8+ — matches
+  # the new green "P$ + attendance checks" icon (Tailwind emerald-600).
+  adaptive_icon_background: "#059669"
   adaptive_icon_foreground: "assets/icon/app_icon.png"
   remove_alpha_ios: true
 

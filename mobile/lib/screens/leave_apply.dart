@@ -83,7 +83,7 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Ask for a day off')),
+      appBar: AppBar(title: const Text('Apply for leave')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Type of leave',
             style: TextStyle(color: kSubText, fontSize: 12)),
