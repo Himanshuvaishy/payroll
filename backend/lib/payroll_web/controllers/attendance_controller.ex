@@ -1047,18 +1047,19 @@ defmodule PayrollWeb.AttendanceController do
     import Ecto.Query
     company_id = Scope.company_id(scope)
 
-    # Late-check-in dialog shows the people the employee can call when
-    # their attendance is held for review. Per Divya:
-    #   * only show contacts who have a PHONE — email is useless for an
-    #     urgent ping ("call your manager")
-    #   * include HR + manager roles too, not just owner/admin, so Om
-    #     (HR) shows up for The Salad House.
+    # Late-check-in escalation contacts — the "ops team" that handles
+    # attendance disputes. Per Divya:
+    #   * MUST have a phone (email is useless for an urgent ping)
+    #   * roles owner/admin/hr ONLY — outlet/kitchen managers
+    #     (`manager` role) are NOT included. For Salad House this
+    #     resolves to Divya (owner) + Om (HR); Shashank (owner, no
+    #     phone) and the outlet managers Nandani/Vinod are excluded.
     from(m in Payroll.Accounts.Membership,
       join: u in Payroll.Accounts.User,
       on: m.user_id == u.id,
       where:
         m.company_id == ^company_id and m.active == true and
-          m.role in ["owner", "admin", "manager", "hr"] and
+          m.role in ["owner", "admin", "hr"] and
           not is_nil(u.phone) and u.phone != "",
       select: %{name: u.name, phone: u.phone}
     )
