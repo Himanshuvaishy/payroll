@@ -241,12 +241,18 @@ defmodule Payroll.Accounts do
   end
 
   @doc """
-  Update a user's own profile fields (name, phone, email).
+  Update a user's own profile fields (name, phone, email, avatar_path).
   Validates via the registration changeset (which enforces email-or-phone +
   format + uniqueness). Returns `{:ok, user}` or `{:error, changeset}`.
+
+  `avatar_path` is included in the allow-list so the /me/avatar upload
+  endpoint can persist the saved file path here. Without it the upload
+  silently no-op'd: file landed on disk, response was 200, but the
+  user's avatar_path stayed blank — so the picture never showed up in
+  the UI.
   """
   def update_profile(%User{} = user, attrs) do
-    allowed = Map.take(stringify(attrs), ["name", "phone", "email"])
+    allowed = Map.take(stringify(attrs), ["name", "phone", "email", "avatar_path"])
 
     user
     |> User.profile_changeset(allowed)
