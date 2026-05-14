@@ -295,14 +295,17 @@ export default function DashboardPage() {
           const hasAny = records > 0;
           return (
             <StatTile
-              label={isAdmin ? "Absent / Leaves" : "Days off"}
+              // Per Divya — keep the original "Absent / Leaves" label.
+              // It conveys both unauthorised absences AND approved leave
+              // in one tile; "Days off" sounded like only leaves and
+              // confused the kitchen team. Tap opens the same detail
+              // panel listing every absent/leave record with reason.
+              label="Absent / Leaves"
               value={totalDays}
               sub={
                 hasAny
-                  ? (isAdmin
-                      ? `${records} record${records === 1 ? "" : "s"} · click for reasons`
-                      : `${records} time${records === 1 ? "" : "s"} · tap to see why`)
-                  : (isAdmin ? "none on record" : "none yet")
+                  ? `${records} record${records === 1 ? "" : "s"} · ${isAdmin ? "click" : "tap"} for reasons`
+                  : "none yet"
               }
               tone={hasAny ? "rose" : undefined}
               arrow={hasAny}

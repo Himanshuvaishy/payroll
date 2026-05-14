@@ -239,15 +239,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
       active: _detail == 'late',
     ));
 
-    // Tile 3 — Days off (always clickable, shows TOTAL DAYS)
+    // Tile 3 — Absent / Leaves (always clickable, shows TOTAL DAYS).
+    // Label kept as "Absent / Leaves" per Divya — see the matching
+    // comment on the web dashboard.
     final absentRecords = absentHistory.length;
     final totalDaysNum = num.tryParse(totalAbsentDays ?? '0') ?? 0;
     tiles.add(_statTile(
-      label: t.tr('Days off'),
+      label: t.tr('Absent / Leaves'),
       value: '$totalDaysNum',
       sub: absentRecords > 0
-          ? '$absentRecords ${t.tr('records')} · ${t.tr('Tap to see why')}'
-          : t.tr('Tap to open'),
+          ? '$absentRecords ${t.tr('records')} · ${t.tr('Tap for reasons')}'
+          : t.tr('Tap to view'),
       tone: absentRecords > 0 ? kRose : kMuted,
       onTap: () =>
           setState(() => _detail = _detail == 'absent' ? null : 'absent'),
