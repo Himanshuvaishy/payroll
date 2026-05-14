@@ -437,13 +437,17 @@ function UserMenu() {
   const [open, setOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
-  // After a successful upload we (a) flash a "Saved ✓" overlay for 2s
-  // so the user has visible confirmation even when they re-upload the
-  // same picture, and (b) bump this counter so the avatar <img> src
-  // gets a fresh ?v=N query string, defeating any browser image cache
-  // that might otherwise show the previous picture at the new URL.
+  // After a successful upload we briefly show a small "✓" badge in
+  // the bottom-right corner of the avatar — confirms the change
+  // without hiding the picture itself. Bumped counter cache-busts
+  // the <img> src so Chrome re-downloads the saved picture.
   const [uploadSuccess, setUploadSuccess] = useState(false);
   const [avatarBust, setAvatarBust] = useState(0);
+  // Object-URL preview of the file the user just picked. Shown
+  // immediately (before the upload finishes) AND held through the
+  // success window so the avatar is never blank during the
+  // re-fetch from server. Cleared once the server URL has caught up.
+  const [localPreview, setLocalPreview] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -479,13 +483,25 @@ function UserMenu() {
   // this, repeated uploads were succeeding server-side (200 OK in
   // <15ms per backend logs) but the picture looked unchanged.
   const avatarBaseUrl = me.user.avatar_url ?? null;
-  const avatarUrl = avatarBaseUrl
+  const serverAvatarUrl = avatarBaseUrl
     ? avatarBust > 0
       ? `${avatarBaseUrl}${avatarBaseUrl.includes("?") ? "&" : "?"}v=${avatarBust}`
       : avatarBaseUrl
     : null;
+  // Display priority: local file preview (during/just-after upload)
+  // → cache-busted server URL → initials fallback. This guarantees
+  // the user always sees an image, never a white gap while Chrome
+  // re-fetches the new server URL.
+  const avatarUrl = localPreview ?? serverAvatarUrl;
 
   async function onPickFile(file: File) {
+    // Show the picked file IMMEDIATELY via an object URL — no waiting
+    // for the upload to finish. Old preview revoked first to avoid
+    // leaks.
+    setLocalPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
     setUploading(true);
     setUploadErr(null);
     setUploadSuccess(false);
@@ -503,11 +519,25 @@ function UserMenu() {
       await refresh();
       setAvatarBust(Date.now());
       setUploadSuccess(true);
-      // Auto-clear the "Saved ✓" overlay so subsequent uploads can
-      // flash it again.
-      window.setTimeout(() => setUploadSuccess(false), 2200);
+      // Hold the local preview for the duration of the success badge,
+      // then swap to the server URL (cache-busted) once Chrome has had
+      // time to fetch it. 1.6s is enough for the success flash while
+      // keeping the swap-over snappy.
+      window.setTimeout(() => {
+        setUploadSuccess(false);
+        setLocalPreview((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
+      }, 1600);
     } catch (e) {
       setUploadErr(e instanceof Error ? e.message : "Upload failed");
+      // Failed upload — drop the local preview so the avatar reverts
+      // to whatever the server still has.
+      setLocalPreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
     } finally {
       setUploading(false);
     }
@@ -560,30 +590,50 @@ function UserMenu() {
                 </div>
               )}
 
-              {/* Overlay — uploading / saved states are always visible
-                  so the user has clear feedback; the plain "✎ Edit"
-                  hint stays hover-only to keep the avatar clean. */}
+              {/* Hover-only "✎ Edit" hint — invisible during upload
+                  and right after, so the new photo stays visible. */}
               <span
                 aria-hidden
-                className={`pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-medium text-white transition-opacity ${
-                  uploading
-                    ? "bg-black/55 opacity-100"
-                    : uploadSuccess
-                      ? "bg-emerald-600/70 opacity-100"
-                      : "bg-black/40 opacity-0 group-hover:opacity-100"
+                className={`pointer-events-none absolute inset-0 flex items-end justify-center bg-black/40 pb-2 text-[11px] font-medium text-white transition-opacity ${
+                  uploading || uploadSuccess ? "opacity-0" : "opacity-0 group-hover:opacity-100"
                 }`}
               >
-                {uploading ? (
-                  <span className="flex items-center gap-1.5">
-                    <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                    Uploading…
-                  </span>
-                ) : uploadSuccess ? (
-                  <span>✓ Saved</span>
-                ) : (
-                  <span className="pb-2 self-end">✎ Edit</span>
-                )}
+                ✎ Edit
               </span>
+
+              {/* Uploading spinner — sits in the bottom-right corner so
+                  the picture stays fully visible. */}
+              {uploading && (
+                <span
+                  aria-label="Uploading"
+                  className="pointer-events-none absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-white shadow ring-2 ring-white"
+                >
+                  <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                </span>
+              )}
+
+              {/* Success badge — small green check in the bottom-right
+                  for a beat so confirmation is visible WITHOUT hiding
+                  the freshly-saved picture. */}
+              {!uploading && uploadSuccess && (
+                <span
+                  aria-label="Saved"
+                  className="pointer-events-none absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500 text-white text-sm font-semibold shadow ring-2 ring-white animate-[ping_1s_ease-out_1]"
+                  style={{ animationFillMode: "both" }}
+                >
+                  ✓
+                </span>
+              )}
+              {/* Stable, non-pinging copy of the ✓ that stays visible
+                  even while the ping animation runs above it. */}
+              {!uploading && uploadSuccess && (
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500 text-white text-sm font-semibold shadow ring-2 ring-white"
+                >
+                  ✓
+                </span>
+              )}
 
               <input
                 type="file"
