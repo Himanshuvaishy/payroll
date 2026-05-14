@@ -73,6 +73,7 @@ defmodule Payroll.Dashboard do
     since_joining_stats = since_joining(scope, employee, today)
     late_history = late_marks_since_joining(employee, today, late_after)
     absent_history = absences_since_joining(employee, today)
+    upcoming_leaves = upcoming_leaves(employee, today)
 
     total_absent_days =
       absent_history
@@ -106,7 +107,13 @@ defmodule Payroll.Dashboard do
       },
       leave: %{
         usage_this_month: leave_usage,
-        my_pending_requests: length(pending_my_requests)
+        my_pending_requests: length(pending_my_requests),
+        # Approved + pending leaves that start today or later. Drives
+        # the "🌴 Casual leave on 16 May — Approved" banner on the
+        # employee dashboard so they see their booked time off before
+        # the date arrives. Auto-disappears once the leave end date
+        # has passed (no more rows match).
+        upcoming: upcoming_leaves
       },
       pay: %{
         latest_payslip:
@@ -357,6 +364,33 @@ defmodule Payroll.Dashboard do
       |> Repo.all()
       |> Enum.filter(fn l -> late?(l.check_in_at, late_after) end)
     end
+  end
+
+  @doc """
+  Leaves that are either currently in progress or scheduled for a
+  future date — i.e. `end_date >= today` and status is approved or
+  pending. Used by the dashboard to render an upcoming-leave banner
+  that auto-clears once the leave end date has passed.
+  """
+  def upcoming_leaves(%Employee{} = emp, %Date{} = today) do
+    from(r in LeaveRequest,
+      left_join: lt in assoc(r, :leave_type),
+      where:
+        r.employee_id == ^emp.id and
+          r.status in ["approved", "pending"] and
+          r.end_date >= ^today,
+      order_by: [asc: r.start_date],
+      select: %{
+        id: r.id,
+        start_date: r.start_date,
+        end_date: r.end_date,
+        days: r.days,
+        reason: r.reason,
+        status: r.status,
+        leave_type: lt.name
+      }
+    )
+    |> Repo.all()
   end
 
   @doc """

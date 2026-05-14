@@ -66,6 +66,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final lateHistory = (attendance['late_history'] as List?) ?? [];
     final absentHistory = (attendance['absent_history'] as List?) ?? [];
     final totalAbsentDays = attendance['total_absent_days']?.toString();
+    final leave = (d['leave'] as Map?) ?? {};
+    final upcomingLeaves = (leave['upcoming'] as List?) ?? [];
 
     final shift = (today['shift'] ?? settings['shift'] ?? 'morning').toString();
     final lateAfter = (today['late_after'] ?? settings['late_after_time'] ?? '—').toString();
@@ -182,6 +184,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
             ),
+
+          // Upcoming leave banner — shows approved + pending leaves
+          // that start today or later. Auto-disappears once the leave
+          // ends (backend filters by end_date >= today).
+          if (!isOwner && upcomingLeaves.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _upcomingLeaveCard(t, upcomingLeaves.cast<Map>()),
+          ],
 
           // "Latest payslip" / Net Pay section removed for kitchen team
           // per Divya — they don't need salary info on the home tab.
@@ -394,6 +404,101 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
     }
     return container;
+  }
+
+  /// Banner shown on the employee home tab for leaves that haven't
+  /// happened yet (end_date >= today). Status badge tells them whether
+  /// the manager has decided. Tapping a row could open the leave
+  /// detail page in future; for now it's read-only.
+  Widget _upcomingLeaveCard(I18n t, List<Map> leaves) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kIndigo.withValues(alpha: 0.06),
+        border: Border.all(color: kIndigo.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Icon(Icons.beach_access, color: kIndigo, size: 18),
+            const SizedBox(width: 8),
+            Text(
+              t.tr('Your upcoming leave'),
+              style: TextStyle(
+                color: kIndigo,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.3,
+              ),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          ...leaves.map((l) {
+            final start = l['start_date']?.toString() ?? '';
+            final end = l['end_date']?.toString();
+            final dateLabel = (end != null && end != start)
+                ? '$start → $end'
+                : start;
+            final days = l['days']?.toString() ?? '1';
+            final approved = l['status'] == 'approved';
+            final type = l['leave_type']?.toString() ?? t.tr('Leave');
+            return Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              decoration: BoxDecoration(
+                color: kCard,
+                border: Border.all(color: kBorderSoft),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$type · $dateLabel',
+                        style: const TextStyle(
+                          color: kText,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '$days ${t.tr('day')}${num.tryParse(days) != null && num.parse(days) > 1 ? 's' : ''}',
+                        style:
+                            const TextStyle(color: kSubText, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: (approved ? kEmerald : kAmber)
+                        .withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    approved
+                        ? t.tr('Approved').toUpperCase()
+                        : t.tr('Waiting').toUpperCase(),
+                    style: TextStyle(
+                      color: approved ? kEmerald : kAmber,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ),
+              ]),
+            );
+          }),
+        ],
+      ),
+    );
   }
 
   Widget _pendingApprovalsCard(I18n t, List<Map> approvals) {

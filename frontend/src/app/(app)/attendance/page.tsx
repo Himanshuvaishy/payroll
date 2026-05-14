@@ -232,7 +232,7 @@ export default function AttendancePage() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                 <SummaryTile
                   icon="check"
-                  label={isAdmin ? "Present" : "You came"}
+                  label="Present"
                   value={summary.this_month.present}
                   tone="emerald"
                   info={
@@ -254,7 +254,7 @@ export default function AttendancePage() {
                 />
                 <SummaryTile
                   icon="cross"
-                  label={isAdmin ? "Absent" : "You did not come"}
+                  label="Absent"
                   value={summary.this_month.absent}
                   tone="rose"
                   info={
@@ -300,7 +300,7 @@ export default function AttendancePage() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <SummaryTile
                   icon="check"
-                  label={isAdmin ? "Days worked" : "Days you came"}
+                  label={isAdmin ? "Days worked" : "Days present"}
                   value={summary.total_days_worked}
                   tone="emerald"
                   info={

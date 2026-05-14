@@ -28,6 +28,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
   DateTime _focused = DateTime.now();
 
+  // Attendance-summary section toggles. Collapsed by default so the
+  // page is short — tap the section header to expand. Reduces scroll
+  // for users who just want to check in/out and don't always need to
+  // see the breakdown.
+  bool _showMonth = false;
+  bool _showLifetime = false;
+
   @override
   void initState() {
     super.initState();
@@ -355,7 +362,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
     final monthItems = <_SummaryItem>[
       _SummaryItem(
-        label: t.tr('You came'),
+        label: t.tr('Present'),
         value: '${stats['present'] ?? 0}',
         unit: t.tr('days'),
         tone: kEmerald,
@@ -373,7 +380,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             'Days that count as half — you left early or came too late.'),
       ),
       _SummaryItem(
-        label: t.tr('You did not come'),
+        label: t.tr('Absent'),
         value: '${stats['absent'] ?? 0}',
         unit: t.tr('days'),
         tone: kRose,
@@ -403,7 +410,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
     final lifetimeItems = <_SummaryItem>[
       _SummaryItem(
-        label: t.tr('Days you came'),
+        label: t.tr('Days present'),
         value: '${lifetime['total_days_worked'] ?? 0}',
         unit: t.tr('days'),
         tone: kEmerald,
@@ -505,65 +512,91 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ),
           ),
 
-          // This month section — small dot prefix to match web design.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          // Collapsible "This month" section — tap header to expand.
+          _collapsibleSection(
+            label: t.tr('This month'),
+            dotColor: kIndigo,
+            labelColor: kIndigo,
+            expanded: _showMonth,
+            onToggle: () => setState(() => _showMonth = !_showMonth),
+            child: _summaryGrid(monthItems),
+          ),
+
+          // Collapsible "Since you joined" section.
+          _collapsibleSection(
+            label: t.tr('Since you joined'),
+            dotColor: kMuted,
+            labelColor: kSubText,
+            expanded: _showLifetime,
+            onToggle: () => setState(() => _showLifetime = !_showLifetime),
+            child: _summaryGrid(lifetimeItems),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  /// A section header that's tappable to expand/collapse its content.
+  /// The grid stays hidden by default so the attendance page is short
+  /// — users only see the tiles when they want them. Chevron rotates
+  /// to indicate state.
+  Widget _collapsibleSection({
+    required String label,
+    required Color dotColor,
+    required Color labelColor,
+    required bool expanded,
+    required VoidCallback onToggle,
+    required Widget child,
+  }) {
+    return Column(
+      children: [
+        InkWell(
+          onTap: onToggle,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             child: Row(children: [
               Container(
                 width: 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: kIndigo,
+                  color: dotColor,
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                t.tr('This month').toUpperCase(),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: kIndigo,
-                  letterSpacing: 1.0,
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: Text(
+                  label.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: labelColor,
+                    letterSpacing: 1.0,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
+              ),
+              AnimatedRotation(
+                duration: const Duration(milliseconds: 180),
+                turns: expanded ? 0.5 : 0,
+                child: Icon(Icons.keyboard_arrow_down,
+                    size: 18, color: labelColor),
               ),
             ]),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-            child: _summaryGrid(monthItems),
+        ),
+        AnimatedCrossFade(
+          firstChild: const SizedBox(width: double.infinity, height: 0),
+          secondChild: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: child,
           ),
-
-          // Since-you-joined section
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: const BoxDecoration(
-                  color: kMuted,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                t.tr('Since you joined').toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: kSubText,
-                  letterSpacing: 1.0,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
-            child: _summaryGrid(lifetimeItems),
-          ),
-        ],
-      ),
+          crossFadeState: expanded
+              ? CrossFadeState.showSecond
+              : CrossFadeState.showFirst,
+          duration: const Duration(milliseconds: 220),
+        ),
+      ],
     );
   }
 
@@ -815,9 +848,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           child: Row(children: [
             Text('Your calendar', style: const TextStyle(color: kText, fontWeight: FontWeight.w600)),
             const Spacer(),
-            _miniStat('Came', stats['present'] ?? 0, kEmerald),
+            _miniStat('Present', stats['present'] ?? 0, kEmerald),
             const SizedBox(width: 6),
-            _miniStat('Did not come', stats['absent'] ?? 0, kRose),
+            _miniStat('Absent', stats['absent'] ?? 0, kRose),
             const SizedBox(width: 6),
             _miniStat('Off', _decToInt(stats['leave_days']), kViolet),
           ]),

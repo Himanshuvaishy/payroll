@@ -85,6 +85,15 @@ type DashboardData = {
   leave: {
     usage_this_month: LeaveUsageRow[];
     my_pending_requests: number;
+    upcoming?: {
+      id: number;
+      start_date: string;
+      end_date: string;
+      days: string;
+      reason: string | null;
+      status: "approved" | "pending";
+      leave_type: string | null;
+    }[];
   };
   pay: {
     latest_payslip: {
@@ -448,6 +457,56 @@ export default function DashboardPage() {
         </DetailPanel>
       )}
       </>
+      )}
+
+      {/* Upcoming leave banner — shows approved + pending leaves that
+          start today or later. Backend filters by end_date >= today
+          so it auto-disappears once the leave ends. Hidden for owners
+          (they're not on payroll). */}
+      {!isOwner && data.leave.upcoming && data.leave.upcoming.length > 0 && (
+        <section className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <span aria-hidden className="text-lg">🌴</span>
+            <h2 className="text-sm font-semibold tracking-tight text-indigo-800">
+              Your upcoming leave
+            </h2>
+          </div>
+          <ul className="space-y-2">
+            {data.leave.upcoming.map((l) => {
+              const sameDay = l.start_date === l.end_date;
+              const dateLabel = sameDay
+                ? l.start_date
+                : `${l.start_date} → ${l.end_date}`;
+              const days = Number(l.days);
+              const approved = l.status === "approved";
+              return (
+                <li
+                  key={l.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-slate-900">
+                      {(l.leave_type || "Leave") + " · " + dateLabel}
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      {days} day{days > 1 ? "s" : ""}
+                      {l.reason && <span className="ml-2 text-slate-500">· {l.reason}</span>}
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                      approved
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-amber-100 text-amber-700"
+                    }`}
+                  >
+                    {approved ? "Approved" : "Waiting"}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:gap-6 sm:grid-cols-2 lg:grid-cols-3">
