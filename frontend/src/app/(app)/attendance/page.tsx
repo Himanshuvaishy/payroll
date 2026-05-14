@@ -284,6 +284,7 @@ export default function AttendancePage() {
                       ? "Total leave days you applied for this month (approved + pending). Casual, sick, all types combined."
                       : "Leave days you asked for this month — both approved and waiting."
                   }
+                  infoAlign="right"
                 />
               </div>
             </div>
@@ -340,6 +341,7 @@ export default function AttendancePage() {
                       ? "Every check-in after the employee's shift cutoff. Cutoffs are set per shift in Company settings."
                       : "Every day you came after your shift cutoff time since you joined."
                   }
+                  infoAlign="right"
                 />
               </div>
             </div>
@@ -559,12 +561,18 @@ function SummaryTile({
   value,
   tone,
   info,
+  infoAlign,
 }: {
   icon: "check" | "half" | "cross" | "hourglass" | "palm" | "clock";
   label: string;
   value: number | string;
   tone: "indigo" | "emerald" | "amber" | "rose" | "slate";
   info?: string;
+  /** Hover-tooltip alignment relative to the info icon. Pass "right"
+   *  on the rightmost tile of a row so the bubble doesn't get clipped
+   *  by the viewport. Pass "left" on the leftmost tile if the same
+   *  issue ever surfaces there. */
+  infoAlign?: "left" | "center" | "right";
 }) {
   const iconBg = {
     emerald: "bg-emerald-100 text-emerald-600",
@@ -587,7 +595,7 @@ function SummaryTile({
         <span className={`flex h-10 w-10 items-center justify-center rounded-full ${iconBg}`}>
           <SummaryIcon kind={icon} />
         </span>
-        {info && <InfoIcon text={info} />}
+        {info && <InfoIcon text={info} align={infoAlign} />}
       </div>
       <div>
         <div className={`text-2xl sm:text-3xl font-bold tracking-tight tabular-nums ${valueColor}`}>
@@ -661,10 +669,36 @@ function SummaryIcon({ kind }: { kind: "check" | "half" | "cross" | "hourglass" 
   }
 }
 
-// Small info icon — pure CSS hover tooltip. The bubble appears DIRECTLY
-// above the icon (horizontally centered on the icon) so it sits right on
-// top of it. The downward-pointing arrow makes the connection unambiguous.
-function InfoIcon({ text }: { text: string }) {
+// Small info icon — pure CSS hover tooltip. The bubble's horizontal
+// alignment is controllable so tooltips on the rightmost / leftmost
+// tiles don't get clipped by the viewport edge.
+//   align="center" (default): bubble centered on the icon
+//   align="right":  bubble's right edge aligns with icon's right edge
+//                   (use on right-edge tiles so the bubble extends left)
+//   align="left":   mirror of right
+function InfoIcon({
+  text,
+  align = "center",
+}: {
+  text: string;
+  align?: "left" | "center" | "right";
+}) {
+  // Bubble position relative to the icon.
+  const bubblePos =
+    align === "right"
+      ? "right-0"
+      : align === "left"
+        ? "left-0"
+        : "left-1/2 -translate-x-1/2";
+  // Arrow position — needs to land roughly under the icon, not under
+  // the bubble's centre, when we shift the bubble sideways.
+  const arrowPos =
+    align === "right"
+      ? "right-1.5"
+      : align === "left"
+        ? "left-1.5"
+        : "left-1/2 -translate-x-1/2";
+
   return (
     <span className="group/info relative shrink-0">
       <span
@@ -676,13 +710,13 @@ function InfoIcon({ text }: { text: string }) {
       </span>
       <span
         role="tooltip"
-        className="pointer-events-none absolute left-1/2 bottom-full mb-2 -translate-x-1/2 z-30 w-48 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-normal normal-case tracking-normal leading-snug text-slate-700 shadow-lg opacity-0 transition-opacity group-hover/info:opacity-100"
+        className={`pointer-events-none absolute bottom-full mb-2 z-30 w-48 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-normal normal-case tracking-normal leading-snug text-slate-700 shadow-lg opacity-0 transition-opacity group-hover/info:opacity-100 ${bubblePos}`}
       >
         {text}
-        {/* Down-pointing arrow centered under the bubble, on the icon */}
+        {/* Down-pointing arrow positioned under the icon (not centre of bubble) */}
         <span
           aria-hidden
-          className="absolute left-1/2 top-full -translate-x-1/2 -mt-px h-2 w-2 rotate-45 border-b border-r border-slate-200 bg-white"
+          className={`absolute top-full -mt-px h-2 w-2 rotate-45 border-b border-r border-slate-200 bg-white ${arrowPos}`}
         />
       </span>
     </span>
