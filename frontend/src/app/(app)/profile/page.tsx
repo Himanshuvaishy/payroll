@@ -24,8 +24,14 @@ export default function ProfilePage() {
   const [pw1, setPw1] = useState("");
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  // Per-form toast state. Previously a single (info, err) pair was
+  // rendered as a banner above BOTH forms, so feedback for a password
+  // change appeared far away from the password form. Splitting it so
+  // each toast sits next to the form it belongs to.
+  const [profileErr, setProfileErr] = useState<string | null>(null);
+  const [profileInfo, setProfileInfo] = useState<string | null>(null);
+  const [passwordErr, setPasswordErr] = useState<string | null>(null);
+  const [passwordInfo, setPasswordInfo] = useState<string | null>(null);
 
   useEffect(() => {
     if (me) {
@@ -37,8 +43,8 @@ export default function ProfilePage() {
 
   async function saveProfile(e: FormEvent) {
     e.preventDefault();
-    setErr(null);
-    setInfo(null);
+    setProfileErr(null);
+    setProfileInfo(null);
 
     setBusy(true);
     try {
@@ -49,9 +55,9 @@ export default function ProfilePage() {
       };
       await api("/me", { method: "PATCH", body });
       await refresh();
-      setInfo("Profile updated.");
+      setProfileInfo("Profile updated.");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not save");
+      setProfileErr(e instanceof Error ? e.message : "Could not save");
     } finally {
       setBusy(false);
     }
@@ -59,15 +65,15 @@ export default function ProfilePage() {
 
   async function savePassword(e: FormEvent) {
     e.preventDefault();
-    setErr(null);
-    setInfo(null);
+    setPasswordErr(null);
+    setPasswordInfo(null);
 
     if (pw1.length < 8) {
-      setErr("Password must be at least 8 characters.");
+      setPasswordErr("Password must be at least 8 characters.");
       return;
     }
     if (pw1 !== pw2) {
-      setErr("Passwords don't match.");
+      setPasswordErr("Passwords don't match.");
       return;
     }
 
@@ -76,9 +82,9 @@ export default function ProfilePage() {
       await api("/me", { method: "PATCH", body: { password: pw1 } });
       setPw1("");
       setPw2("");
-      setInfo("Password changed.");
+      setPasswordInfo("Password changed.");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not change password");
+      setPasswordErr(e instanceof Error ? e.message : "Could not change password");
     } finally {
       setBusy(false);
     }
@@ -94,17 +100,6 @@ export default function ProfilePage() {
           Update your name, email, phone, and password.
         </p>
       </div>
-
-      {info && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-          {info}
-        </div>
-      )}
-      {err && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-          {err}
-        </div>
-      )}
 
       <form
         onSubmit={saveProfile}
@@ -131,6 +126,18 @@ export default function ProfilePage() {
             {busy ? "Saving…" : "Save changes"}
           </button>
         </div>
+
+        {/* Inline feedback under the Save button for this form. */}
+        {profileInfo && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+            {profileInfo}
+          </div>
+        )}
+        {profileErr && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {profileErr}
+          </div>
+        )}
       </form>
 
       <form
@@ -151,6 +158,18 @@ export default function ProfilePage() {
             {busy ? "Saving…" : "Change password"}
           </button>
         </div>
+
+        {/* Inline feedback under the password Save button. */}
+        {passwordInfo && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+            {passwordInfo}
+          </div>
+        )}
+        {passwordErr && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {passwordErr}
+          </div>
+        )}
       </form>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs text-slate-500">

@@ -26,8 +26,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _pw2Visible = false;
   bool _busy = false;
   bool _uploadingAvatar = false;
-  String? _err;
-  String? _info;
+  // Per-section toast state. Previously a single (_info, _err) pair
+  // was shown as a banner above ALL sections, far away from whichever
+  // form the user actually submitted. Divya asked for the feedback to
+  // appear right where the change was made, so we split it into three
+  // independent (info, err) pairs:
+  //   _avatar… → next to the avatar in the header
+  //   _profile…→ next to the Save button in "Your details"
+  //   _password→ next to the Save password button
+  String? _avatarErr;
+  String? _profileInfo;
+  String? _profileErr;
+  String? _passwordInfo;
+  String? _passwordErr;
   final _picker = ImagePicker();
   // Local file preview shown the instant the user picks a photo and
   // through the upload. Without this, NetworkImage caches the OLD
@@ -50,8 +61,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _saveProfile() async {
     setState(() {
       _busy = true;
-      _err = null;
-      _info = null;
+      _profileErr = null;
+      _profileInfo = null;
     });
     try {
       await Api.instance.patch('/me', body: {
@@ -60,9 +71,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         'phone': normalizeIndianPhone(_phone.text),
       });
       await Auth.instance.refresh();
-      setState(() => _info = 'Saved.');
+      setState(() => _profileInfo = 'Saved.');
     } on ApiException catch (e) {
-      setState(() => _err = e.message);
+      setState(() => _profileErr = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -70,25 +81,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _savePassword() async {
     if (_pw1.text.length < 8) {
-      setState(() => _err = 'Password must be 8 letters or more.');
+      setState(() => _passwordErr = 'Password must be 8 letters or more.');
       return;
     }
     if (_pw1.text != _pw2.text) {
-      setState(() => _err = 'Both passwords are different.');
+      setState(() => _passwordErr = 'Both passwords are different.');
       return;
     }
     setState(() {
       _busy = true;
-      _err = null;
-      _info = null;
+      _passwordErr = null;
+      _passwordInfo = null;
     });
     try {
       await Api.instance.patch('/me', body: {'password': _pw1.text});
       _pw1.clear();
       _pw2.clear();
-      setState(() => _info = 'New password saved.');
+      setState(() => _passwordInfo = 'New password saved.');
     } on ApiException catch (e) {
-      setState(() => _err = e.message);
+      setState(() => _passwordErr = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -108,8 +119,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() {
       _avatarPreview = localFile;
       _uploadingAvatar = true;
-      _err = null;
-      _info = null;
+      _avatarErr = null;
     });
     try {
       await Api.instance.upload(
@@ -124,26 +134,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await Auth.instance.refresh();
       if (mounted) {
         setState(() {
-          _info = 'New photo saved.';
           _avatarVersion++;
-          // Keep _avatarPreview until the NetworkImage has had a chance
-          // to refetch. Clearing immediately would flash the old cached
-          // image on devices that ignore our cache bust. The next frame
-          // build picks up the new server URL via avatarFullUrl.
           _avatarPreview = null;
         });
       }
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
-          _err = e.message;
+          _avatarErr = e.message;
           _avatarPreview = null;
         });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
-          _err = 'Upload failed. Please try again.';
+          _avatarErr = 'Upload failed. Please try again.';
           _avatarPreview = null;
         });
       }
@@ -246,12 +251,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
       ),
-      const SizedBox(height: 20),
-
-      if (_info != null) _banner(_info!, kEmerald),
-      if (_err != null) ...[
-        const SizedBox(height: 8),
-        _banner(_err!, kRose),
+      // Avatar-specific error banner — only shown when an upload
+      // failed. Success is communicated by the avatar visibly changing,
+      // no text needed.
+      if (_avatarErr != null) ...[
+        const SizedBox(height: 12),
+        _banner(_avatarErr!, kRose),
       ],
 
       const SizedBox(height: 12),
@@ -287,6 +292,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Text(_busy ? 'Saving…' : t.tr('Save')),
           ),
         ),
+        // Inline feedback for the Save above. Lives inside this section
+        // so the user doesn't have to scroll up to find it.
+        if (_profileInfo != null) ...[
+          const SizedBox(height: 8),
+          _banner(_profileInfo!, kEmerald),
+        ],
+        if (_profileErr != null) ...[
+          const SizedBox(height: 8),
+          _banner(_profileErr!, kRose),
+        ],
       ]),
 
       const SizedBox(height: 12),
@@ -299,10 +314,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(
+            // Bug fix: was `_pw1.text.isEmpty` which only re-evaluated
+            // when the parent rebuilt — typing into the field didn't
+            // trigger a rebuild, so the button stayed disabled until
+            // the user clicked the eye-icon (which DOES setState). Now
+            // the password field has onChanged → setState, so the
+            // button enables as soon as a character is typed.
             onPressed: _busy || _pw1.text.isEmpty ? null : _savePassword,
             child: Text(_busy ? 'Saving…' : t.tr('Save password')),
           ),
         ),
+        if (_passwordInfo != null) ...[
+          const SizedBox(height: 8),
+          _banner(_passwordInfo!, kEmerald),
+        ],
+        if (_passwordErr != null) ...[
+          const SizedBox(height: 8),
+          _banner(_passwordErr!, kRose),
+        ],
       ]),
 
       const SizedBox(height: 16),
@@ -388,6 +417,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: TextField(
         controller: ctrl,
         obscureText: !visible,
+        // Trigger a rebuild on every keystroke so the Save password
+        // button can react to _pw1.text.isEmpty in real-time. Without
+        // this, the button only enabled after some other setState
+        // (e.g. clicking the eye icon) had already fired.
+        onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
           labelText: label,
           suffixIcon: IconButton(
