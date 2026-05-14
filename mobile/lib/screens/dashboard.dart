@@ -118,7 +118,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(height: 12),
             _LateDetailPanel(
               entries: lateHistory.cast<Map>().map((m) => m.cast<String, dynamic>()).toList(),
-              lateAfter: lateAfter,
               onClose: () => setState(() => _detail = null),
             ),
           ],
@@ -142,8 +141,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 children: [
                   Row(children: [
                     _pill('${shift.toUpperCase()} ${t.tr('shift')}', kIndigo),
-                    const SizedBox(width: 6),
-                    _pill('${t.tr('come by')} $lateAfter', kAmber),
+                    // Cutoff time pill removed — tech team's cutoff is
+                    // kept private per Divya, and showing it on the
+                    // dashboard would expose it through the employee's
+                    // own home tab.
                   ]),
                   const SizedBox(height: 10),
                   if (activeCheckIn == null)
@@ -486,12 +487,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 class _LateDetailPanel extends StatelessWidget {
   const _LateDetailPanel({
     required this.entries,
-    required this.lateAfter,
     required this.onClose,
   });
 
   final List<Map<String, dynamic>> entries;
-  final String lateAfter;
   final VoidCallback onClose;
 
   @override
@@ -518,7 +517,7 @@ class _LateDetailPanel extends StatelessWidget {
                           style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 15)),
                       Text(
-                        '${entries.length} ${t.tr('time(s) since you joined · come by')} $lateAfter',
+                        '${entries.length} ${t.tr('time(s) since you joined')}',
                         style:
                             const TextStyle(color: kSubText, fontSize: 11),
                       ),

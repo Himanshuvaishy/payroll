@@ -356,6 +356,31 @@ export default function DailyAttendancePage() {
     }
   }
 
+  // Inline shift override — admin can change an employee's shift right
+  // from the daily roll-call. Useful when someone says "today I'm
+  // covering the evening shift" and Divya wants their attendance to
+  // count against the right cutoff. Note: this updates the EMPLOYEE's
+  // permanent shift, not just today's. If they're switching for one
+  // day only, the admin will need to switch them back tomorrow.
+  async function changeShift(empId: number, newShift: string) {
+    setSavingOne(empId);
+    setErr(null);
+    setInfo(null);
+    try {
+      await api(`/employees/${empId}`, {
+        method: "PATCH",
+        body: { shift: newShift },
+      });
+      setInfo("Shift updated.");
+      // Reload roll-call so the employee moves to the new shift section.
+      await load(date);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not change shift");
+    } finally {
+      setSavingOne(null);
+    }
+  }
+
   async function save() {
     if (changed.length === 0) {
       setInfo("Nothing to save.");
@@ -584,6 +609,7 @@ export default function DailyAttendancePage() {
               onStatus={setStatus}
               onReason={setReason}
               onSaveOne={saveOne}
+              onChangeShift={changeShift}
               savingId={savingOne}
               touched={touched}
             />
@@ -598,6 +624,7 @@ export default function DailyAttendancePage() {
               onStatus={setStatus}
               onReason={setReason}
               onSaveOne={saveOne}
+              onChangeShift={changeShift}
               savingId={savingOne}
               touched={touched}
             />
@@ -612,6 +639,7 @@ export default function DailyAttendancePage() {
               onStatus={setStatus}
               onReason={setReason}
               onSaveOne={saveOne}
+              onChangeShift={changeShift}
               savingId={savingOne}
               touched={touched}
             />
@@ -626,6 +654,7 @@ export default function DailyAttendancePage() {
               onStatus={setStatus}
               onReason={setReason}
               onSaveOne={saveOne}
+              onChangeShift={changeShift}
               savingId={savingOne}
               touched={touched}
             />
@@ -648,6 +677,7 @@ function ShiftColumn(props: {
   onStatus: (empId: number, status: Status) => void;
   onReason: (empId: number, reason: string) => void;
   onSaveOne: (empId: number) => void;
+  onChangeShift: (empId: number, newShift: string) => void;
   savingId: number | null;
   touched: Set<number>;
 }) {
@@ -692,6 +722,7 @@ function RowList({
   onStatus,
   onReason,
   onSaveOne,
+  onChangeShift,
   savingId,
   touched,
 }: {
@@ -701,6 +732,7 @@ function RowList({
   onStatus: (empId: number, status: Status) => void;
   onReason: (empId: number, reason: string) => void;
   onSaveOne: (empId: number) => void;
+  onChangeShift: (empId: number, newShift: string) => void;
   savingId: number | null;
   touched: Set<number>;
 }) {
@@ -769,8 +801,36 @@ function RowList({
                       </span>
                     )}
                   </div>
-                  <div className="text-[10px] text-slate-500 font-mono truncate">
-                    {e.employee_code}
+                  <div className="flex items-center gap-2 text-[10px] text-slate-500 truncate">
+                    <span className="font-mono">{e.employee_code}</span>
+                    {/* Inline shift override — admin can move this
+                        employee to a different team without leaving the
+                        roll-call. Permanent change to Employee.shift. */}
+                    <select
+                      value={e.shift}
+                      disabled={savingId === e.employee_id}
+                      onChange={(ev) => {
+                        const next = ev.target.value;
+                        if (next === e.shift) return;
+                        if (
+                          window.confirm(
+                            `Move ${firstName(e.name) || e.employee_code} from ${e.shift} to ${next}? This changes their permanent shift.`
+                          )
+                        ) {
+                          onChangeShift(e.employee_id, next);
+                        } else {
+                          // revert visually since this is a controlled select
+                          ev.target.value = e.shift;
+                        }
+                      }}
+                      className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 focus:border-indigo-500 focus:outline-none"
+                      title="Change this employee's shift"
+                    >
+                      <option value="morning">AM</option>
+                      <option value="evening">PM</option>
+                      <option value="tech">Tech</option>
+                      <option value="ops">Ops</option>
+                    </select>
                   </div>
                 </div>
               </div>

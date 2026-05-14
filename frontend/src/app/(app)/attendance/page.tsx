@@ -303,7 +303,7 @@ export default function AttendancePage() {
               tone={summary.total_late_days > 0 ? "rose" : "slate"}
               info={
                 isAdmin
-                  ? "Every check-in after your shift's late cutoff. Tech & Kitchen-AM cutoff is 08:00 IST; Kitchen-PM is 14:15 IST."
+                  ? "Every check-in after the employee's shift cutoff. Cutoffs are set per shift in Company settings."
                   : "Every day you came after your shift cutoff time since you joined."
               }
             />
@@ -442,7 +442,10 @@ function PendingReviewModal({
   admins,
   onClose,
 }: {
-  admins: { name: string | null; phone: string | null; email: string | null }[];
+  // Backend now returns only {name, phone}. Email was dropped per Divya
+  // — the modal is for "call your manager" moments where email isn't
+  // useful.
+  admins: { name: string | null; phone: string | null }[];
   onClose: () => void;
 }) {
   return (
@@ -485,24 +488,15 @@ function PendingReviewModal({
                   {a.name || "(admin)"}
                 </div>
                 <div className="mt-0.5 flex flex-col gap-0.5 text-xs text-slate-600">
-                  {a.phone && (
+                  {a.phone ? (
                     <a
                       href={`tel:${a.phone}`}
                       className="inline-flex items-center gap-1 text-indigo-600 hover:underline w-fit"
                     >
                       📞 {a.phone}
                     </a>
-                  )}
-                  {a.email && (
-                    <a
-                      href={`mailto:${a.email}`}
-                      className="inline-flex items-center gap-1 text-indigo-600 hover:underline w-fit"
-                    >
-                      ✉️ {a.email}
-                    </a>
-                  )}
-                  {!a.phone && !a.email && (
-                    <span className="text-slate-400">no contact details</span>
+                  ) : (
+                    <span className="text-slate-400">no phone on file</span>
                   )}
                 </div>
               </li>

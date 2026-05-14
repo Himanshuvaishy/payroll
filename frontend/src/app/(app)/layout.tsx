@@ -377,6 +377,57 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Resize a user-picked image down to `maxSide` px on its longest edge
+ * and re-encode it as JPEG at `quality` (0..1). Returns a File whose
+ * size is typically 30-80 KB regardless of the source.
+ *
+ * Why this exists: previously we sent the raw camera roll image, which
+ * is routinely 5-12 MB. nginx's 8 MB body limit (and the backend's 5
+ * MB avatar cap) silently rejected large uploads, so the user saw
+ * "Uploading…" forever. Downscaling here is cheaper than bumping both
+ * limits and saves bandwidth.
+ */
+async function downscaleImage(
+  file: File,
+  maxSide: number,
+  quality: number
+): Promise<File> {
+  // Use createImageBitmap when available (fast, off-main-thread) and
+  // fall back to <img> for older browsers. Both yield drawable sources.
+  const bitmap: ImageBitmap | HTMLImageElement = await (typeof createImageBitmap !== "undefined"
+    ? createImageBitmap(file)
+    : new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("Could not read image"));
+        img.src = URL.createObjectURL(file);
+      }));
+
+  const w = (bitmap as ImageBitmap).width || (bitmap as HTMLImageElement).naturalWidth;
+  const h = (bitmap as ImageBitmap).height || (bitmap as HTMLImageElement).naturalHeight;
+  const scale = Math.min(1, maxSide / Math.max(w, h));
+  const targetW = Math.max(1, Math.round(w * scale));
+  const targetH = Math.max(1, Math.round(h * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D not available");
+  ctx.drawImage(bitmap as CanvasImageSource, 0, 0, targetW, targetH);
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", quality)
+  );
+  if (!blob) throw new Error("Could not encode image");
+
+  // Keep the file extension consistent with the new MIME type so the
+  // backend's content-type sniff continues to work.
+  const baseName = file.name.replace(/\.[^.]+$/, "") || "avatar";
+  return new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
+}
+
 // Avatar in the top header. Click → dropdown opens with a large picture
 // preview. Click the picture inside the dropdown → opens the OS file picker
 // to upload a new avatar (uploaded immediately).
@@ -422,8 +473,15 @@ function UserMenu() {
     setUploading(true);
     setUploadErr(null);
     try {
+      // Phone photos straight from the camera roll are 5-12 MB. The
+      // backend caps avatars at 5 MB and nginx in front of it has its
+      // own request-body limit — both routinely reject raw selfies,
+      // which used to look like a silent hang to the user. Downscale
+      // to 512px JPEG (~80% quality) client-side first: a profile
+      // avatar never needs more than that.
+      const resized = await downscaleImage(file, 512, 0.82);
       const fd = new FormData();
-      fd.append("avatar", file, file.name);
+      fd.append("avatar", resized, resized.name);
       await api("/me/avatar", { method: "POST", body: fd });
       await refresh();
     } catch (e) {

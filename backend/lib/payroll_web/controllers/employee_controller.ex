@@ -334,7 +334,11 @@ defmodule PayrollWeb.EmployeeController do
           "department_id",
           "designation_id",
           "manager_id",
-          "status"
+          "status",
+          # Admin can change an employee's shift inline from the Daily
+          # Attendance page — used when someone occasionally swaps from
+          # the morning kitchen team to the evening one.
+          "shift"
         ])
         |> maybe_resolve_department(params["department_name"], scope)
         |> maybe_resolve_designation(params["designation_title"], scope)

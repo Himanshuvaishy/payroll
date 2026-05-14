@@ -190,7 +190,22 @@ export default function DashboardPage() {
       {/* TOP STATS */}
       {isOwner ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Link href="/attendance" className="block">
+          {/* Approvals queue: send admin to whichever page has the bulk
+              of pending items. Late check-in reviews live on the Daily
+              Attendance page (/admin/attendance). Pending leaves +
+              reimbursements live on /attendance. If the only pending
+              item is a late review, /attendance is the wrong landing
+              page — caller-screenshot bug Divya hit. */}
+          <Link
+            href={
+              (data.approvals_summary?.late_reviews ?? 0) > 0 &&
+              (data.approvals_summary?.leaves ?? 0) === 0 &&
+              (data.approvals_summary?.reimbursements ?? 0) === 0
+                ? "/admin/attendance"
+                : "/attendance"
+            }
+            className="block"
+          >
             <StatTile
               label="Approvals queue"
               value={data.approvals_summary?.total ?? data.pending_approvals?.length ?? 0}
@@ -327,8 +342,8 @@ export default function DashboardPage() {
           title={isAdmin ? "Late check-ins" : "Days you came late"}
           subtitle={
             isAdmin
-              ? `${data.attendance.late_history.length} record(s) since you joined · cutoff ${data.settings.late_after_time}`
-              : `${data.attendance.late_history.length} time${data.attendance.late_history.length === 1 ? "" : "s"} since you joined · come by ${data.settings.late_after_time}`
+              ? `${data.attendance.late_history.length} record(s) since you joined`
+              : `${data.attendance.late_history.length} time${data.attendance.late_history.length === 1 ? "" : "s"} since you joined`
           }
           onClose={() => setDetail(null)}
         >
@@ -605,11 +620,13 @@ export default function DashboardPage() {
 
         {/* Late marks list — admin/owner only. Plain employees see their
             late count in the clickable Late tile above; the cutoff time
-            is intentionally hidden from them too. */}
+            is intentionally hidden from them too. Tech-team cutoff is
+            kept private per Divya, so we don't render it on this card
+            either — it's only visible in Company settings. */}
         {isAdmin && data.attendance.late_marks_this_month > 0 && (
           <Card
             title="Late marks"
-            subtitle={`${data.attendance.late_marks_this_week} this week · ${data.attendance.late_marks_this_month} this month · cutoff ${data.settings.late_after_time} IST`}
+            subtitle={`${data.attendance.late_marks_this_week} this week · ${data.attendance.late_marks_this_month} this month`}
           >
             <ul className="space-y-1 text-sm">
               {data.attendance.late_dates.slice(0, 10).map((d) => (

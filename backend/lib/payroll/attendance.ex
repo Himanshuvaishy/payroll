@@ -646,9 +646,12 @@ defmodule Payroll.Attendance do
           :ok ->
             do_insert_check_in(employee_id, attrs_str, "approved", nil)
 
-          {:error, {:too_early, _}} = err ->
-            # Hard block — shift hasn't started yet, no late-reason override.
-            err
+          {:error, {:too_early, _}} ->
+            # Per Divya — early check-ins are NOT blocked any more. If
+            # someone scheduled for 09:00 arrives at 08:30 (e.g. kitchen
+            # prep), they can still mark attendance. Counted as a
+            # normal approved day; no reason required.
+            do_insert_check_in(employee_id, attrs_str, "approved", nil)
 
           {:error, {:window_closed, _, _}} = err ->
             cond do

@@ -658,8 +658,13 @@ function EditForm({
           onChange={(e) => upd("shift", e.target.value)}
           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         >
-          <option value="morning">Morning (cutoff 7:15 AM)</option>
-          <option value="evening">Evening (cutoff 2:15 PM)</option>
+          {/* Shift labels intentionally do NOT show cutoff times — per
+              Divya, cutoffs are private team policy. Configure them in
+              Company settings. */}
+          <option value="morning">Morning (Kitchen AM)</option>
+          <option value="evening">Evening (Kitchen PM)</option>
+          <option value="tech">Tech</option>
+          <option value="ops">Ops</option>
         </select>
       </label>
 

@@ -205,10 +205,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   style: TextStyle(color: kSubText, fontSize: 12)),
             ),
             const SizedBox(height: 10),
+            // Backend only returns admins WITH a phone now (email
+            // dropped per Divya — useless for an "I'm running late"
+            // ping). Render phone-only cards.
             ...admins.map((a) {
               final name = (a['name'] as String?) ?? '(admin)';
               final phone = a['phone'] as String?;
-              final email = a['email'] as String?;
               return Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(10),
@@ -229,14 +231,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                       if (phone != null && phone.isNotEmpty)
                         Text('📞 $phone',
                             style: const TextStyle(
-                                color: kIndigo, fontSize: 12)),
-                      if (email != null && email.isNotEmpty)
-                        Text('✉️ $email',
-                            style: const TextStyle(
-                                color: kIndigo, fontSize: 12)),
-                      if ((phone == null || phone.isEmpty) &&
-                          (email == null || email.isEmpty))
-                        const Text('no contact details',
+                                color: kIndigo, fontSize: 12))
+                      else
+                        const Text('no phone on file',
                             style: TextStyle(color: kMuted, fontSize: 11)),
                     ]),
               );

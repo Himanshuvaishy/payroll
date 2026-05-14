@@ -39,6 +39,14 @@ export function CheckCaptureModal({
   const [locReady, setLocReady] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // Detect iOS so we can surface Safari-specific instructions when
+  // location fails. Three Salad House owners use iPhone — 2 of 3 were
+  // hitting silent timeouts before, which is iOS Safari's behaviour
+  // when high-accuracy GPS doesn't fix within 15s.
+  const isIOS =
+    typeof navigator !== "undefined" &&
+    /iPhone|iPad|iPod/i.test(navigator.userAgent);
+
   function requestLocation() {
     if (!("geolocation" in navigator)) {
       setErr("Your browser doesn't support location services.");
@@ -46,23 +54,46 @@ export function CheckCaptureModal({
     }
     setErr(null);
     setLocReady(false);
+
+    // iOS Safari: high-accuracy GPS frequently times out indoors. Try
+    // low-accuracy first (network/WiFi positioning is fast and good
+    // enough for attendance), then upgrade to high accuracy in the
+    // background if it succeeds. Chrome/desktop get high accuracy
+    // directly because they typically have it ready.
+    const opts: PositionOptions = isIOS
+      ? { enableHighAccuracy: false, timeout: 25000, maximumAge: 60_000 }
+      : { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 };
+
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setCoords(pos.coords);
         setLocReady(true);
+        // iOS background-upgrade to high-accuracy. If it fires within
+        // a few seconds we replace the coarse coords; if it doesn't,
+        // the coarse fix is still good enough to submit.
+        if (isIOS) {
+          navigator.geolocation.getCurrentPosition(
+            (better) => setCoords(better.coords),
+            () => {},
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+          );
+        }
       },
       (e) => {
+        const safariFix = isIOS
+          ? " On iPhone: Settings → Safari → Location → Allow, then come back and tap Retry."
+          : " In Chrome: click the lock icon next to the URL → Site settings → Location → Allow, then tap Retry.";
         const friendly =
           e.code === 1
-            ? "Permission denied. In Chrome: click the lock icon next to the URL → Site settings → Location → Allow, then click Retry."
+            ? "Permission denied." + safariFix
             : e.code === 2
-              ? "Position unavailable. Move somewhere with GPS / WiFi signal and try again."
+              ? "Could not find your location. Make sure GPS / Location Services are ON, then tap Retry."
               : e.code === 3
-                ? "Timed out fetching your location. Try again."
+                ? "Timed out while finding your location. Tap Retry — sometimes it works on the second attempt."
                 : e.message;
         setErr(`Location: ${friendly}`);
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      opts
     );
   }
 
@@ -163,6 +194,21 @@ export function CheckCaptureModal({
   useEffect(() => {
     if (needsReason) setStep("reason");
   }, [needsReason]);
+
+  // BUGFIX (retake): the <video> element only renders when step==="prep",
+  // so going preview → retake → prep mounts a FRESH video tag whose
+  // srcObject is null. The original startCamera() effect runs once and
+  // doesn't re-attach. Re-attach the live MediaStream every time we land
+  // on prep so retake shows a working camera preview again.
+  useEffect(() => {
+    if (step !== "prep") return;
+    const v = videoRef.current;
+    const s = streamRef.current;
+    if (v && s && v.srcObject !== s) {
+      v.srcObject = s;
+      v.play().catch(() => {});
+    }
+  }, [step]);
 
   const ready = cameraReady && locReady && !err;
 
