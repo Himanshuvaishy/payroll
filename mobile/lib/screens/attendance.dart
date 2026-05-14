@@ -505,39 +505,61 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ),
           ),
 
-          // This month section
+          // This month section — small dot prefix to match web design.
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-            child: Text(
-              t.tr('This month'),
-              style: TextStyle(
-                fontSize: 12,
-                color: kIndigo,
-                letterSpacing: 0.5,
-                fontWeight: FontWeight.w700,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+            child: Row(children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: kIndigo,
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Text(
+                t.tr('This month').toUpperCase(),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: kIndigo,
+                  letterSpacing: 1.0,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ]),
           ),
           ...monthItems.asMap().entries.map((e) =>
               _summaryRow(e.value, isLast: e.key == monthItems.length - 1)),
 
           // Since-you-joined section
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text(
-              t.tr('Since you joined'),
-              style: TextStyle(
-                fontSize: 12,
-                color: kIndigo,
-                letterSpacing: 0.5,
-                fontWeight: FontWeight.w700,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+            child: Row(children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: const BoxDecoration(
+                  color: kMuted,
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Text(
+                t.tr('Since you joined').toUpperCase(),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: kSubText,
+                  letterSpacing: 1.0,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ]),
           ),
           ...lifetimeItems.asMap().entries.map((e) =>
               _summaryRow(e.value,
                   isLast: e.key == lifetimeItems.length - 1)),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
         ],
       ),
     );
@@ -545,77 +567,90 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
   /// One row in the redesigned attendance summary. Tappable — opens an
   /// explanation bottom-sheet so the employee can confirm what each
-  /// number means.
+  /// number means. The per-row "tap to see what this means" hint is
+  /// gone (it was repetitive); replaced with a small ⓘ icon at the
+  /// right edge, mirroring the web design.
   Widget _summaryRow(_SummaryItem it, {bool isLast = false}) {
     return InkWell(
       onTap: () => _showInfo(it.label, it.info),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
         decoration: BoxDecoration(
           border: isLast
               ? null
               : Border(
-                  bottom: BorderSide(color: kBorderSoft, width: 0.5)),
+                  bottom: BorderSide(
+                      color: kBorderSoft.withValues(alpha: 0.6), width: 0.5)),
         ),
         child: Row(
           children: [
             // Colored circle with icon
             Container(
-              width: 36,
-              height: 36,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 color: it.tone.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: Icon(it.icon, color: it.tone, size: 18),
+              child: Icon(it.icon, color: it.tone, size: 19),
             ),
-            const SizedBox(width: 12),
-            // Label + tap hint
+            const SizedBox(width: 14),
+            // Label
             Expanded(
+              child: Text(
+                it.label,
+                style: const TextStyle(
+                  color: kText,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            // Big value + unit
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    it.label,
-                    style: const TextStyle(
-                      color: kText,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                    it.value,
+                    style: TextStyle(
+                      color: it.tone,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      height: 1,
                     ),
                   ),
+                  const SizedBox(height: 2),
                   Text(
-                    'Tap to see what this means',
+                    it.unit,
                     style: TextStyle(
                       color: kSubText,
                       fontSize: 10,
+                      letterSpacing: 0.4,
                     ),
                   ),
                 ],
               ),
             ),
-            // Big value + unit
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  it.value,
-                  style: TextStyle(
-                    color: it.tone,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    height: 1,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  it.unit,
-                  style: TextStyle(
-                    color: kSubText,
-                    fontSize: 10,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-              ],
+            // Subtle info icon at the right — mirrors the web design.
+            Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                    color: kMuted.withValues(alpha: 0.4), width: 1),
+              ),
+              child: Center(
+                child: Text('i',
+                    style: TextStyle(
+                        color: kMuted.withValues(alpha: 0.7),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700)),
+              ),
             ),
           ],
         ),

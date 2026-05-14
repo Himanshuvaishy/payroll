@@ -194,119 +194,155 @@ export default function AttendancePage() {
         />
       )}
 
-      {/* Simple summary — replaces the previous calendar grid. Only shown
-          when the user has an employee record (owners don't have one). */}
+      {/* Attendance summary card — modern redesign per Divya's
+          "make it beautiful" request. Each metric is a white tile with
+          a colored icon circle, big number, and label. Subtle hover
+          lift gives the page life without being garish. Aligned with
+          the mobile app's icon-led row design for visual parity. */}
       {summary && (
-        <section className="rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-white p-5 shadow-sm">
-          <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold tracking-tight text-indigo-700">
-              {isAdmin ? "My attendance summary" : "Your attendance"}
-            </h2>
-            <span className="text-[11px] text-slate-500">
-              {isAdmin ? "Joined" : "You joined on"} {summary.date_of_joining}
-            </span>
+        <section className="relative overflow-hidden rounded-3xl border border-indigo-100 bg-white shadow-sm">
+          {/* Gradient header band — indigo tint with a soft fade */}
+          <div className="relative border-b border-indigo-100 bg-gradient-to-br from-indigo-50 via-white to-white px-5 py-4 sm:px-6 sm:py-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-600">
+                  <CalendarIcon />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold tracking-tight text-slate-900">
+                    {isAdmin ? "My attendance" : "Your attendance"}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {isAdmin ? "Joined" : "You joined on"} {summary.date_of_joining}
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="mb-2 text-[10px] uppercase tracking-wider text-slate-500">
-            This month
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <SummaryTile
-              label={isAdmin ? "Present" : "You came"}
-              value={summary.this_month.present}
-              tone="emerald"
-              info={
-                isAdmin
-                  ? "Days you checked in this month and admin approved as a full day."
-                  : "Full days you came to work this month and the manager approved."
-              }
-            />
-            <SummaryTile
-              label={isAdmin ? "Half-day" : "Half day"}
-              value={summary.this_month.half_day}
-              tone="amber"
-              info={
-                isAdmin
-                  ? "Days counted as half — either you left early or admin downgraded a late check-in to half-day."
-                  : "Days that count as half — you left early or came too late."
-              }
-            />
-            <SummaryTile
-              label={isAdmin ? "Absent" : "You did not come"}
-              value={summary.this_month.absent}
-              tone="rose"
-              info={
-                isAdmin
-                  ? "Days admin marked you absent (no check-in, no approved leave)."
-                  : "Days the manager marked you absent — no check-in and no leave."
-              }
-            />
-            <SummaryTile
-              label={isAdmin ? "Pending" : "Waiting for manager"}
-              value={summary.this_month.pending_review}
-              tone="amber"
-              info={
-                isAdmin
-                  ? "Late check-ins this month that are still waiting for admin to decide: full day, half day, or absent."
-                  : "Late check-ins this month the manager has not decided on yet."
-              }
-            />
-            <SummaryTile
-              label={isAdmin ? "Leave days" : "Days off"}
-              value={Number(summary.this_month.leave_days)}
-              tone="indigo"
-              info={
-                isAdmin
-                  ? "Total leave days you applied for this month (approved + pending). Casual, sick, all types combined."
-                  : "Leave days you asked for this month — both approved and waiting."
-              }
-            />
-          </div>
+          <div className="space-y-5 p-5 sm:p-6">
+            {/* This month */}
+            <div>
+              <div className="mb-3 flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-700">
+                  This month
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                <SummaryTile
+                  icon="check"
+                  label={isAdmin ? "Present" : "You came"}
+                  value={summary.this_month.present}
+                  tone="emerald"
+                  info={
+                    isAdmin
+                      ? "Days you checked in this month and admin approved as a full day."
+                      : "Full days you came to work this month and the manager approved."
+                  }
+                />
+                <SummaryTile
+                  icon="half"
+                  label={isAdmin ? "Half-day" : "Half day"}
+                  value={summary.this_month.half_day}
+                  tone="amber"
+                  info={
+                    isAdmin
+                      ? "Days counted as half — either you left early or admin downgraded a late check-in to half-day."
+                      : "Days that count as half — you left early or came too late."
+                  }
+                />
+                <SummaryTile
+                  icon="cross"
+                  label={isAdmin ? "Absent" : "You did not come"}
+                  value={summary.this_month.absent}
+                  tone="rose"
+                  info={
+                    isAdmin
+                      ? "Days admin marked you absent (no check-in, no approved leave)."
+                      : "Days the manager marked you absent — no check-in and no leave."
+                  }
+                />
+                <SummaryTile
+                  icon="hourglass"
+                  label={isAdmin ? "Pending" : "Waiting for manager"}
+                  value={summary.this_month.pending_review}
+                  tone="amber"
+                  info={
+                    isAdmin
+                      ? "Late check-ins this month that are still waiting for admin to decide: full day, half day, or absent."
+                      : "Late check-ins this month the manager has not decided on yet."
+                  }
+                />
+                <SummaryTile
+                  icon="palm"
+                  label={isAdmin ? "Leave days" : "Days off"}
+                  value={Number(summary.this_month.leave_days)}
+                  tone="indigo"
+                  info={
+                    isAdmin
+                      ? "Total leave days you applied for this month (approved + pending). Casual, sick, all types combined."
+                      : "Leave days you asked for this month — both approved and waiting."
+                  }
+                />
+              </div>
+            </div>
 
-          <div className="mt-5 mb-2 text-[10px] uppercase tracking-wider text-slate-500">
-            {isAdmin ? "Lifetime" : "Since you joined"}
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <SummaryTile
-              label={isAdmin ? "Days worked" : "Days you came"}
-              value={summary.total_days_worked}
-              tone="emerald"
-              info={
-                isAdmin
-                  ? "Every approved full day you've checked in since joining."
-                  : "Every full day you came to work since you joined."
-              }
-            />
-            <SummaryTile
-              label={isAdmin ? "Leaves taken" : "Days off taken"}
-              value={`${Number(summary.total_leaves_taken)} days`}
-              tone="indigo"
-              info={
-                isAdmin
-                  ? "Total days off you've taken since joining — only counts approved leaves (not pending or rejected)."
-                  : "All approved days off you have taken since you joined."
-              }
-            />
-            <SummaryTile
-              label={isAdmin ? "Half-days" : "Half days"}
-              value={summary.total_half_days}
-              tone="amber"
-              info={
-                isAdmin
-                  ? "Every half-day on record since you joined."
-                  : "Every half day since you joined."
-              }
-            />
-            <SummaryTile
-              label={isAdmin ? "Late marks" : "Days late"}
-              value={summary.total_late_days}
-              tone={summary.total_late_days > 0 ? "rose" : "slate"}
-              info={
-                isAdmin
-                  ? "Every check-in after the employee's shift cutoff. Cutoffs are set per shift in Company settings."
-                  : "Every day you came after your shift cutoff time since you joined."
-              }
-            />
+            {/* Lifetime */}
+            <div>
+              <div className="mb-3 flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                  {isAdmin ? "Lifetime" : "Since you joined"}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <SummaryTile
+                  icon="check"
+                  label={isAdmin ? "Days worked" : "Days you came"}
+                  value={summary.total_days_worked}
+                  tone="emerald"
+                  info={
+                    isAdmin
+                      ? "Every approved full day you've checked in since joining."
+                      : "Every full day you came to work since you joined."
+                  }
+                />
+                <SummaryTile
+                  icon="palm"
+                  label={isAdmin ? "Leaves taken" : "Days off taken"}
+                  value={Number(summary.total_leaves_taken)}
+                  tone="indigo"
+                  info={
+                    isAdmin
+                      ? "Total days off you've taken since joining — only counts approved leaves (not pending or rejected)."
+                      : "All approved days off you have taken since you joined."
+                  }
+                />
+                <SummaryTile
+                  icon="half"
+                  label={isAdmin ? "Half-days" : "Half days"}
+                  value={summary.total_half_days}
+                  tone="amber"
+                  info={
+                    isAdmin
+                      ? "Every half-day on record since you joined."
+                      : "Every half day since you joined."
+                  }
+                />
+                <SummaryTile
+                  icon="clock"
+                  label={isAdmin ? "Late marks" : "Days late"}
+                  value={summary.total_late_days}
+                  tone={summary.total_late_days > 0 ? "rose" : "slate"}
+                  info={
+                    isAdmin
+                      ? "Every check-in after the employee's shift cutoff. Cutoffs are set per shift in Company settings."
+                      : "Every day you came after your shift cutoff time since you joined."
+                  }
+                />
+              </div>
+            </div>
           </div>
         </section>
       )}
@@ -516,36 +552,113 @@ function PendingReviewModal({
   );
 }
 
+/** Modern stat tile — icon circle on top, big number, label below. */
 function SummaryTile({
+  icon,
   label,
   value,
   tone,
   info,
 }: {
+  icon: "check" | "half" | "cross" | "hourglass" | "palm" | "clock";
   label: string;
   value: number | string;
   tone: "indigo" | "emerald" | "amber" | "rose" | "slate";
   info?: string;
 }) {
-  const palette =
-    tone === "emerald"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-      : tone === "indigo"
-        ? "border-indigo-200 bg-indigo-50 text-indigo-700"
-        : tone === "amber"
-          ? "border-amber-200 bg-amber-50 text-amber-700"
-          : tone === "rose"
-            ? "border-rose-200 bg-rose-50 text-rose-700"
-            : "border-slate-200 bg-white text-slate-700";
+  const iconBg = {
+    emerald: "bg-emerald-100 text-emerald-600",
+    indigo: "bg-indigo-100 text-indigo-600",
+    amber: "bg-amber-100 text-amber-600",
+    rose: "bg-rose-100 text-rose-600",
+    slate: "bg-slate-100 text-slate-500",
+  }[tone];
+  const valueColor = {
+    emerald: "text-emerald-700",
+    indigo: "text-indigo-700",
+    amber: "text-amber-700",
+    rose: "text-rose-700",
+    slate: "text-slate-700",
+  }[tone];
+
   return (
-    <div className={`relative rounded-xl border p-3 ${palette}`}>
-      <div className="flex items-start justify-between gap-1.5">
-        <div className="text-[10px] uppercase tracking-wider opacity-80">{label}</div>
+    <div className="group relative flex flex-col gap-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
+      <div className="flex items-start justify-between">
+        <span className={`flex h-10 w-10 items-center justify-center rounded-full ${iconBg}`}>
+          <SummaryIcon kind={icon} />
+        </span>
         {info && <InfoIcon text={info} />}
       </div>
-      <div className="mt-1 text-lg sm:text-xl font-semibold">{value}</div>
+      <div>
+        <div className={`text-2xl sm:text-3xl font-bold tracking-tight tabular-nums ${valueColor}`}>
+          {value}
+        </div>
+        <div className="mt-1 text-sm font-medium text-slate-700 leading-tight">{label}</div>
+      </div>
     </div>
   );
+}
+
+function CalendarIcon() {
+  return (
+    <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <line x1="16" y1="2" x2="16" y2="6" />
+      <line x1="8" y1="2" x2="8" y2="6" />
+      <line x1="3" y1="10" x2="21" y2="10" />
+    </svg>
+  );
+}
+
+function SummaryIcon({ kind }: { kind: "check" | "half" | "cross" | "hourglass" | "palm" | "clock" }) {
+  // Single colour via currentColor so we can recolour by parent class.
+  const stroke = { stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", fill: "none" } as const;
+  switch (kind) {
+    case "check":
+      return (
+        <svg className="h-5 w-5" viewBox="0 0 24 24" {...stroke}>
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      );
+    case "half":
+      return (
+        <svg className="h-5 w-5" viewBox="0 0 24 24" {...stroke}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case "cross":
+      return (
+        <svg className="h-5 w-5" viewBox="0 0 24 24" {...stroke}>
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      );
+    case "hourglass":
+      return (
+        <svg className="h-5 w-5" viewBox="0 0 24 24" {...stroke}>
+          <path d="M6 2h12" />
+          <path d="M6 22h12" />
+          <path d="M6 2c0 5 6 6 6 10s-6 5-6 10" />
+          <path d="M18 2c0 5-6 6-6 10s6 5 6 10" />
+        </svg>
+      );
+    case "palm":
+      return (
+        <svg className="h-5 w-5" viewBox="0 0 24 24" {...stroke}>
+          <path d="M22 12a10.06 10.06 0 0 0-20 0z" />
+          <path d="M12 12v8a2 2 0 0 0 4 0" />
+          <line x1="2" y1="12" x2="22" y2="12" />
+        </svg>
+      );
+    case "clock":
+      return (
+        <svg className="h-5 w-5" viewBox="0 0 24 24" {...stroke}>
+          <circle cx="12" cy="12" r="9" />
+          <polyline points="12 7 12 12 15 14" />
+        </svg>
+      );
+  }
 }
 
 // Small info icon — pure CSS hover tooltip. The bubble appears DIRECTLY
