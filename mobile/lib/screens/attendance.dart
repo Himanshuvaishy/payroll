@@ -507,7 +507,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
           // This month section — small dot prefix to match web design.
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Row(children: [
               Container(
                 width: 6,
@@ -529,12 +529,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               ),
             ]),
           ),
-          ...monthItems.asMap().entries.map((e) =>
-              _summaryRow(e.value, isLast: e.key == monthItems.length - 1)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: _summaryGrid(monthItems),
+          ),
 
           // Since-you-joined section
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Row(children: [
               Container(
                 width: 6,
@@ -556,101 +558,123 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               ),
             ]),
           ),
-          ...lifetimeItems.asMap().entries.map((e) =>
-              _summaryRow(e.value,
-                  isLast: e.key == lifetimeItems.length - 1)),
-          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+            child: _summaryGrid(lifetimeItems),
+          ),
         ],
       ),
     );
   }
 
-  /// One row in the redesigned attendance summary. Tappable — opens an
-  /// explanation bottom-sheet so the employee can confirm what each
-  /// number means. The per-row "tap to see what this means" hint is
-  /// gone (it was repetitive); replaced with a small ⓘ icon at the
-  /// right edge, mirroring the web design.
-  Widget _summaryRow(_SummaryItem it, {bool isLast = false}) {
+  /// Compact 2-column grid of tappable tiles — replaces the previous
+  /// tall row-list. Each tile shows: icon circle (top-left) + value +
+  /// unit + label. Tap → bottom-sheet with the explanation.
+  Widget _summaryGrid(List<_SummaryItem> items) {
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisSpacing: 8,
+      mainAxisSpacing: 8,
+      // Width / height ratio. Tweak this to control tile height — 1.65
+      // gives roughly 110px tall on a 360-dp phone, fitting icon +
+      // number + label without feeling cramped.
+      childAspectRatio: 1.65,
+      children: items.map(_summaryTile).toList(),
+    );
+  }
+
+  Widget _summaryTile(_SummaryItem it) {
     return InkWell(
       onTap: () => _showInfo(it.label, it.info),
+      borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
         decoration: BoxDecoration(
-          border: isLast
-              ? null
-              : Border(
-                  bottom: BorderSide(
-                      color: kBorderSoft.withValues(alpha: 0.6), width: 0.5)),
+          color: it.tone.withValues(alpha: 0.06),
+          border: Border.all(color: it.tone.withValues(alpha: 0.25)),
+          borderRadius: BorderRadius.circular(16),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            // Colored circle with icon
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: it.tone.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(it.icon, color: it.tone, size: 19),
-            ),
-            const SizedBox(width: 14),
-            // Label
-            Expanded(
-              child: Text(
-                it.label,
-                style: const TextStyle(
-                  color: kText,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
+            // Top row: icon circle + tiny ⓘ in the opposite corner.
+            Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: it.tone.withValues(alpha: 0.18),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(it.icon, color: it.tone, size: 16),
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            // Big value + unit
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    it.value,
-                    style: TextStyle(
-                      color: it.tone,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      height: 1,
+                const Spacer(),
+                Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                        color: it.tone.withValues(alpha: 0.4), width: 1),
+                  ),
+                  child: Center(
+                    child: Text(
+                      'i',
+                      style: TextStyle(
+                        color: it.tone.withValues(alpha: 0.8),
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    it.unit,
-                    style: TextStyle(
-                      color: kSubText,
-                      fontSize: 10,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            // Subtle info icon at the right — mirrors the web design.
-            Container(
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                    color: kMuted.withValues(alpha: 0.4), width: 1),
-              ),
-              child: Center(
-                child: Text('i',
-                    style: TextStyle(
-                        color: kMuted.withValues(alpha: 0.7),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700)),
-              ),
+            // Bottom row: big number + unit on one baseline, label
+            // underneath. Keeps the visual hierarchy "number first".
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      it.value,
+                      style: TextStyle(
+                        color: it.tone,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                        height: 1,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      it.unit,
+                      style: TextStyle(
+                        color: it.tone.withValues(alpha: 0.7),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  it.label,
+                  style: const TextStyle(
+                    color: kText,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ],
         ),
