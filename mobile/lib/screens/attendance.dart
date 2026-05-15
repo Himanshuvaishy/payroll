@@ -927,8 +927,27 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       orElse: () => null,
     );
 
+    // Pull joining date so pre-hire days stay neutral (and so we
+    // don't claim someone was "present" before they were employed).
+    final lifetime = _profile?['data']?['lifetime'] as Map? ?? {};
+    final joiningStr = lifetime['date_of_joining']?.toString();
+    final joining = joiningStr == null || joiningStr.isEmpty
+        ? null
+        : DateTime.tryParse(joiningStr);
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final cellDay = DateTime(day.year, day.month, day.day);
+    final isFuture = cellDay.isAfter(today);
+    final isBeforeJoin = joining != null &&
+        cellDay.isBefore(DateTime(joining.year, joining.month, joining.day));
+    final isSunday = day.weekday == DateTime.sunday;
+
     Color color = kSubText;
-    if (onLeave != null) {
+
+    if (isBeforeJoin) {
+      color = kMuted;
+    } else if (onLeave != null) {
       color = kRose;
     } else if (log != null) {
       switch (log['review_status']) {
@@ -945,10 +964,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           color = kAmber;
           break;
       }
-    } else if (day.weekday == DateTime.sunday) {
+    } else if (isSunday) {
       color = kMuted;
-    } else if (day.isAfter(DateTime.now())) {
+    } else if (isFuture) {
       color = kMuted;
+    } else {
+      // Default-to-worked: past weekday (or today) after joining,
+      // no leave on file, no admin-marked absent. Trust that the
+      // employee was at work — matches the "Days you worked" tile.
+      color = kEmerald;
     }
 
     return Center(
