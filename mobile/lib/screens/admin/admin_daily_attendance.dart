@@ -146,8 +146,21 @@ class _AdminDailyAttendanceScreenState
 
   @override
   Widget build(BuildContext context) {
+    // Group by shift. The Salad House has four:
+    //   morning + evening  — kitchen shifts (Divya's primary workforce)
+    //   tech + ops         — engineering / business teams
+    // Mobile was only rendering morning + evening, so tech/ops staff
+    // (Himanshu, Anubhav, Harshit, etc.) were invisible on the Daily
+    // tab. We bucket explicitly and add a final "Other" fallback so
+    // any future shift type doesn't silently disappear.
     final morning = _entries.where((e) => e['shift'] == 'morning').toList();
     final evening = _entries.where((e) => e['shift'] == 'evening').toList();
+    final tech = _entries.where((e) => e['shift'] == 'tech').toList();
+    final ops = _entries.where((e) => e['shift'] == 'ops').toList();
+    final other = _entries
+        .where((e) => !['morning', 'evening', 'tech', 'ops']
+            .contains(e['shift']?.toString()))
+        .toList();
 
     final changed = _entries.where((e) {
       final ed = _edits[e['employee_id']];
@@ -255,8 +268,16 @@ class _AdminDailyAttendanceScreenState
             ),
           ),
           const SizedBox(height: 16),
-          if (morning.isNotEmpty) _shiftSection('🌅 Morning shift', morning),
-          if (evening.isNotEmpty) _shiftSection('🌙 Evening shift', evening),
+          // Labels match the web's shiftLabel() so admin sees the
+          // same names across both surfaces. Emoji icons stay for the
+          // visual scan that kitchen managers prefer on mobile.
+          if (morning.isNotEmpty)
+            _shiftSection('🌅 Kitchen team AM (morning shift)', morning),
+          if (evening.isNotEmpty)
+            _shiftSection('🌙 Kitchen team PM (evening shift)', evening),
+          if (tech.isNotEmpty) _shiftSection('💻 Tech team', tech),
+          if (ops.isNotEmpty) _shiftSection('📊 Ops team', ops),
+          if (other.isNotEmpty) _shiftSection('👥 Other', other),
 
           if (changed > 0) ...[
             const SizedBox(height: 16),

@@ -301,6 +301,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           TextField(
+            // Unique key so Flutter rebuilds the input from scratch
+            // when we toggle to/from email mode — otherwise the
+            // underlying widget is reused and the on-screen keyboard
+            // sticks on whatever opened first (phone keypad).
+            key: const ValueKey('login-phone-input'),
             controller: _phone,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
@@ -322,9 +327,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           TextField(
+            key: const ValueKey('login-email-input'),
             controller: _email,
             keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
             autocorrect: false,
+            enableSuggestions: false,
             decoration: const InputDecoration(
               hintText: 'you@company.com',
               border: OutlineInputBorder(),
@@ -348,6 +356,12 @@ class _LoginScreenState extends State<LoginScreen> {
         Center(
           child: TextButton(
             onPressed: () {
+              // Drop focus from whichever field is active before
+              // we swap. Without this, the soft-keyboard stays
+              // attached to the old (now-unmounted) TextField and
+              // doesn't switch type — kitchen staff swap to email
+              // mode and still see the numeric pad.
+              FocusManager.instance.primaryFocus?.unfocus();
               setState(() {
                 if (_signInMethod == _SignInMethod.phone) {
                   _signInMethod = _SignInMethod.email;
