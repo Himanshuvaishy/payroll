@@ -73,16 +73,17 @@ defmodule Payroll.Dashboard do
     since_joining_stats = since_joining(scope, employee, today)
     late_history = late_marks_since_joining(employee, today, late_after)
     # Real leave/admin-marked-absent rows from the DB.
-    recorded_absences = absences_since_joining(employee, today)
-    # Synthesised "ghost" absences — working days with no check-in
-    # AND no approved/pending leave. The employee simply didn't come
-    # and nobody filed a leave or marked them in Daily Attendance.
-    # Surfaced so Divya can see the gap rather than miss it entirely.
-    ghost_absences =
-      ghost_absences_since_joining(employee, today, Scope.company_id(scope))
-
+    #
+    # Note: the dashboard used to also synthesise "ghost absences"
+    # for every working day without a check-in and without a leave.
+    # That conflicts with the default-to-worked formula now used
+    # for `days_worked` — a day can't be both "worked" in the
+    # headline tile and "absent" in the detail panel. Ghost
+    # absences are gone; admins still see app-usage gaps via the
+    # `days_checked_in` count on the lifetime tile and via the
+    # Daily Attendance grid.
     absent_history =
-      (recorded_absences ++ ghost_absences)
+      absences_since_joining(employee, today)
       |> Enum.sort_by(& &1.start_date, {:desc, Date})
 
     upcoming_leaves = upcoming_leaves(employee, today)
