@@ -177,6 +177,22 @@ defmodule PayrollWeb.AuthController do
                   message:
                     "Couldn't deliver the code (SMS isn't configured). Try again later."
                 })
+
+              # Catch-all for upstream SMS-provider failures (Twilio 401,
+              # rate limit, network blip, invalid sender, etc.). Previously
+              # these crashed with a CaseClauseError → 500 "Internal Server
+              # Error" → users blocked from signing in. Now respond with a
+              # plain 503 so the client can show a meaningful message.
+              {:error, reason} ->
+                Logger.error("[OTP] SMS delivery failed: #{inspect(reason)}")
+
+                conn
+                |> put_status(:service_unavailable)
+                |> json(%{
+                  error: "sms_delivery_failed",
+                  message:
+                    "We couldn't send the code right now. Please try again in a minute or use your email + password."
+                })
             end
 
           {:error, :rate_limited} ->
