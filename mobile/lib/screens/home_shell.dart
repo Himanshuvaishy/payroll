@@ -73,14 +73,23 @@ class _HomeShellState extends State<HomeShell> {
             (Icons.person_outline, Icons.person, t.tr('Profile')),
           ];
 
+    // Bottom-nav switcher exposed to the Dashboard so the owner's
+    // "Approvals / Employees / Pay Runs" tiles can jump to those
+    // tabs without pushing a new route on top of the shell. The
+    // safeIdx clamp below catches any out-of-range values.
+    void changeTab(int i) {
+      if (!mounted) return;
+      setState(() => _idx = i);
+    }
+
     final screens = isAdmin
-        ? const [
-            DashboardScreen(),
-            AdminDailyAttendanceScreen(),
-            AdminEmployeesScreen(),
-            ReimbursementsScreen(),
-            AdminPayRunsScreen(),
-            ProfileScreen(),
+        ? [
+            DashboardScreen(onChangeTab: changeTab),
+            const AdminDailyAttendanceScreen(),
+            const AdminEmployeesScreen(),
+            const ReimbursementsScreen(),
+            const AdminPayRunsScreen(),
+            const ProfileScreen(),
           ]
         : const [
             DashboardScreen(),

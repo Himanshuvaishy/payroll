@@ -18,16 +18,26 @@ class _AdminCompanyScreenState extends State<AdminCompanyScreen> {
   Map<String, dynamic> _data = {};
   final Map<String, TextEditingController> _ctls = {};
 
+  // Each shift has its own start + late_after on the company record.
+  // The mobile form used to lump morning + tech + ops together under
+  // a single "07:00 / 07:15" pair, which is wrong — Kitchen AM is
+  // 07:00 / 07:15 but Tech and Ops are 09:00 / 09:30. Split them so
+  // admin can edit each shift independently, matching the backend
+  // Company schema (morning_*, evening_*, tech_*, ops_*).
   final _fields = const [
     ('name', 'Company name'),
     ('country', 'Country'),
     ('currency', 'Currency'),
     ('pan', 'PAN'),
     ('gstin', 'GSTIN'),
-    ('morning_start_time', 'Kitchen AM / Tech / Ops — work start'),
-    ('morning_late_after_time', 'Kitchen AM / Tech / Ops — late after'),
+    ('morning_start_time', 'Kitchen AM — work start'),
+    ('morning_late_after_time', 'Kitchen AM — late after'),
     ('evening_start_time', 'Kitchen PM — work start'),
     ('evening_late_after_time', 'Kitchen PM — late after'),
+    ('tech_start_time', 'Tech team — work start'),
+    ('tech_late_after_time', 'Tech team — late after'),
+    ('ops_start_time', 'Ops team — work start'),
+    ('ops_late_after_time', 'Ops team — late after'),
   ];
 
   @override

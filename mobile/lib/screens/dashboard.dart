@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../api.dart';
@@ -7,7 +8,14 @@ import '../i18n.dart';
 import '../theme.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  /// Callback invoked when an owner taps one of the admin home tiles
+  /// that maps to a bottom-nav destination (Daily / Employees / Claims
+  /// / Pay Runs). HomeShell wires this to `setState(_idx = i)` so the
+  /// user stays inside the shell instead of having a new route pushed
+  /// on top.
+  final void Function(int tabIndex)? onChangeTab;
+
+  const DashboardScreen({super.key, this.onChangeTab});
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
@@ -318,6 +326,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (lateReviews > 0) subParts.add('$lateReviews ${t.tr('late')}');
     if (reimb > 0) subParts.add('$reimb reimb.');
 
+    // Tab indices in HomeShell when admin is signed in. Keep in sync
+    // with the `tabs` list in home_shell.dart.
+    const int tabDaily = 1;
+    const int tabEmployees = 2;
+    const int tabClaims = 3;
+    const int tabPayRuns = 4;
+
+    // Approvals queue routing mirrors the web: late reviews live on
+    // the Daily tab, leaves on Attendance, reimbursements on Claims.
+    // Pick the destination based on what's actually waiting so the
+    // admin lands somewhere with the work, not on an empty queue.
+    VoidCallback? approvalsTap;
+    if (total > 0 && widget.onChangeTab != null) {
+      approvalsTap = () {
+        if (lateReviews > 0 && leaves == 0 && reimb == 0) {
+          widget.onChangeTab!(tabDaily);
+        } else if (reimb > 0 && leaves == 0 && lateReviews == 0) {
+          widget.onChangeTab!(tabClaims);
+        } else {
+          // Mixed queue or only leaves — Claims tab holds the largest
+          // share of pending items for kitchen managers; safer default
+          // than Daily.
+          widget.onChangeTab!(tabClaims);
+        }
+      };
+    }
+
     return GridView.count(
       crossAxisCount: 2,
       shrinkWrap: true,
@@ -331,24 +366,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
           value: '$total',
           sub: subParts.isEmpty ? t.tr('company-wide') : subParts.join(' · '),
           tone: total > 0 ? kRose : kMuted,
+          onTap: approvalsTap,
         ),
         _statTile(
           label: t.tr('Employees'),
           value: '$empCount',
           sub: t.tr('active · manage team'),
           tone: kIndigo,
+          onTap: widget.onChangeTab == null
+              ? null
+              : () => widget.onChangeTab!(tabEmployees),
         ),
         _statTile(
           label: t.tr('Pay runs'),
           value: '—',
           sub: t.tr('generate payslips'),
           tone: kMuted,
+          onTap: widget.onChangeTab == null
+              ? null
+              : () => widget.onChangeTab!(tabPayRuns),
         ),
         _statTile(
           label: t.tr('Tax projection'),
           value: '—',
           sub: t.tr('all employees'),
           tone: kMuted,
+          // Tax has no bottom-nav tab — push it as a route. The screen
+          // already supports the admin/owner view internally.
+          onTap: () => context.push('/tax'),
         ),
       ],
     );
