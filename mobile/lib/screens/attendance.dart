@@ -415,7 +415,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         unit: t.tr('days'),
         tone: kEmerald,
         icon: Icons.check_circle,
-        info: t.tr('Every full day you came to work since you joined.'),
+        // total_days_worked is now the trusted count: working days
+        // since joining minus filed leaves minus admin-marked
+        // absences. Days without a check-in still count as worked
+        // unless a leave was filed — the app is recent and forgetting
+        // to clock in shouldn't drag this number down.
+        info: t.tr(
+            'Every working day since you joined, minus the leaves you took.'),
       ),
       _SummaryItem(
         label: t.tr('Days off taken'),

@@ -28,7 +28,16 @@ type AttendanceLog = {
 
 type LifetimeStats = {
   date_of_joining: string;
+  // Trusted count: working_days − leaves − admin-marked absences.
+  // Same default-to-worked logic as the employee's own dashboard,
+  // so admin and employee see consistent numbers.
   total_days_worked: number;
+  // Denominator + raw breakdown to render "15 / 17" and surface
+  // app-usage gaps in the subtitle without making the headline
+  // number look bad.
+  working_days_since_joining?: number;
+  days_checked_in?: number;
+  total_days_absent?: number;
   total_half_days: number;
   total_leaves_taken: string;
   total_late_days: number;
@@ -266,11 +275,31 @@ export default function EmployeeDetailPage({
             </span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Tile
-              label="Days worked"
-              value={lifetime.total_days_worked}
-              tone="emerald"
-            />
+            {(() => {
+              // Build the same explanatory subtitle the employee
+              // sees on their own dashboard, so admin and employee
+              // never disagree on the headline number.
+              const wd = Number(lifetime.working_days_since_joining ?? 0);
+              const ci = Number(lifetime.days_checked_in ?? 0);
+              const leaves = Number(lifetime.total_leaves_taken ?? 0);
+              const absent = Number(lifetime.total_days_absent ?? 0);
+              const subBits: string[] = [];
+              if (ci > 0) subBits.push(`${ci} check-in${ci === 1 ? "" : "s"}`);
+              if (leaves > 0) subBits.push(`${leaves} leave${leaves === 1 ? "" : "s"}`);
+              if (absent > 0) subBits.push(`${absent} absent`);
+              if (subBits.length === 0 && wd > 0) subBits.push("no leaves filed");
+              const value = wd > 0
+                ? `${lifetime.total_days_worked} / ${wd}`
+                : String(lifetime.total_days_worked);
+              return (
+                <Tile
+                  label="Days worked"
+                  value={value}
+                  sub={subBits.join(" · ")}
+                  tone="emerald"
+                />
+              );
+            })()}
             <Tile
               label="Leaves taken"
               value={`${Number(lifetime.total_leaves_taken)} days`}
@@ -976,12 +1005,17 @@ function EditField({
 function Tile({
   label,
   value,
+  sub,
   tone,
   onClick,
   active,
 }: {
   label: string;
   value: number | string;
+  // Optional muted line under the value — used to explain the math
+  // behind a ratio (e.g. "since DATE · 2 leaves") so a low raw
+  // check-in count can't be misread as absenteeism.
+  sub?: string;
   tone: "indigo" | "emerald" | "amber" | "rose" | "slate";
   onClick?: () => void;
   active?: boolean;
@@ -1018,6 +1052,9 @@ function Tile({
         )}
       </div>
       <div className="mt-1 text-lg sm:text-xl font-semibold">{value}</div>
+      {sub && (
+        <div className="mt-0.5 text-[10px] opacity-70 leading-tight">{sub}</div>
+      )}
     </>
   );
 

@@ -93,13 +93,22 @@ defmodule PayrollWeb.EmployeeController do
           end
         end)
 
-      # Lifetime stats — across the employee's entire history
-      total_days_worked =
-        from(a in AttendanceLog,
-          where: a.employee_id == ^emp.id and a.review_status == "approved",
-          select: count(a.id)
-        )
-        |> Repo.one()
+      # Lifetime stats — across the employee's entire history.
+      #
+      # Days worked uses the *trusted* count from Dashboard.since_joining:
+      # working_days minus approved leaves minus admin-marked absences.
+      # Gap days default to worked. This matches what the employee
+      # sees on their own dashboard — admin's "Lifetime summary" was
+      # showing the raw check-in count (e.g. 3) which read as "this
+      # person barely shows up" even when they'd worked every day
+      # without using the app.
+      since_joining_stats =
+        Payroll.Dashboard.since_joining(scope, emp, Date.utc_today())
+
+      total_days_worked = since_joining_stats.days_worked
+      working_days_since_joining = since_joining_stats.working_days
+      days_checked_in = since_joining_stats.days_checked_in
+      total_days_absent_since_joining = since_joining_stats.days_absent
 
       total_half_days =
         from(a in AttendanceLog,
@@ -166,7 +175,13 @@ defmodule PayrollWeb.EmployeeController do
           },
           lifetime: %{
             date_of_joining: emp.date_of_joining,
+            # Trusted count (working_days − leaves − admin-absent).
             total_days_worked: total_days_worked,
+            # Denominator + breakdown so the UI can render "15 / 17"
+            # and explain the math in a subtitle.
+            working_days_since_joining: working_days_since_joining,
+            days_checked_in: days_checked_in,
+            total_days_absent: total_days_absent_since_joining,
             total_half_days: total_half_days,
             total_leaves_taken: total_leaves_taken,
             total_late_days: total_late_days,
