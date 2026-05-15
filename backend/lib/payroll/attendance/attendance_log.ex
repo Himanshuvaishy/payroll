@@ -28,6 +28,11 @@ defmodule Payroll.Attendance.AttendanceLog do
     field :reviewed_at, :utc_datetime
     field :review_note, :string
 
+    # When we sent the "you forgot to check out" SMS / in-app reminder
+    # for this log. Set by Payroll.CheckOutReminder so the cron doesn't
+    # spam the employee every 30 minutes once they've been pinged.
+    field :forgot_checkout_reminded_at, :utc_datetime
+
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :reviewed_by, Payroll.Accounts.User, foreign_key: :reviewed_by_user_id
 

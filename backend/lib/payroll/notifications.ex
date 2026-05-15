@@ -264,6 +264,42 @@ defmodule Payroll.Notifications do
 
   def document_deleted(_, _, _, _, _), do: :ok
 
+  @doc """
+  Reminder ping: the employee checked in N hours ago but never checked
+  out. Sent by Payroll.CheckOutReminder when their shift end + 1h has
+  elapsed. Both in-app notification and SMS / WhatsApp.
+
+  `elapsed_hours` is how long ago they checked in, rounded — used in
+  the message body so the employee sees how long they've been on the
+  clock.
+  """
+  def checkout_reminder(user_id, company_id, log_id, elapsed_hours)
+      when is_integer(user_id) do
+    title = "🕒 Don't forget to check out"
+
+    body =
+      "You checked in around #{elapsed_hours} hour(s) ago and haven't checked out yet. " <>
+        "Open the app and tap Check out so your hours record correctly."
+
+    create_notification(%{
+      "user_id" => user_id,
+      "company_id" => company_id,
+      "type" => "forgot_checkout",
+      "title" => title,
+      "body" => body,
+      "data" => %{
+        "attendance_log_id" => to_string(log_id),
+        "elapsed_hours" => to_string(elapsed_hours)
+      }
+    })
+
+    deliver_to_user(user_id, body)
+
+    :ok
+  end
+
+  def checkout_reminder(_, _, _, _), do: :ok
+
   # ----- Core fan-out -----
 
   defp notify_admins(company_id, type, title, body, data, link \\ nil) do
