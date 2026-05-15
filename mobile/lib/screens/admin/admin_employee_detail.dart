@@ -257,8 +257,31 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
           inRange(day, l),
       orElse: () => null,
     );
+
+    // Resolve the employee's joining date so we don't paint pre-hire
+    // days as "worked". Use lifetime.date_of_joining from the profile
+    // payload; if missing, fall back to no clamp.
+    final lifetime = _profile?['data']?['lifetime'] as Map? ?? {};
+    final joiningStr = lifetime['date_of_joining']?.toString();
+    final joining = joiningStr == null || joiningStr.isEmpty
+        ? null
+        : DateTime.tryParse(joiningStr);
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final cellDay = DateTime(day.year, day.month, day.day);
+    final isFuture = cellDay.isAfter(today);
+    final isBeforeJoin = joining != null &&
+        cellDay.isBefore(DateTime(joining.year, joining.month, joining.day));
+    final isSunday = day.weekday == DateTime.sunday;
+
     Color color = kSubText;
-    if (onLeave != null) {
+
+    if (isBeforeJoin) {
+      // Not employed yet — leave neutral, even if there's a stale
+      // log somehow.
+      color = kMuted;
+    } else if (onLeave != null) {
       color = kRose;
     } else if (log != null) {
       final s = (log as Map)['review_status'];
@@ -271,11 +294,20 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
       } else {
         color = kAmber;
       }
-    } else if (day.weekday == DateTime.sunday) {
+    } else if (isSunday) {
       color = kMuted;
-    } else if (day.isAfter(DateTime.now())) {
+    } else if (isFuture) {
       color = kMuted;
+    } else {
+      // Past working day (or today) after joining, no leave on file,
+      // no admin-marked absent. Match the dashboard's default-to-
+      // worked formula: trust the employee was present unless we have
+      // explicit evidence otherwise. Calendar then visually agrees
+      // with the "12 Present" badge above, which is computed the
+      // same way.
+      color = kEmerald;
     }
+
     return Center(
       child: Text('${day.day}',
           style: TextStyle(color: color, fontWeight: FontWeight.w600)),

@@ -435,8 +435,15 @@ function CellBox({
       title = "Sunday — off day";
       break;
     case "no-record":
-      textColor = isToday ? "text-slate-800" : "text-slate-500";
-      title = isToday ? "Today" : "No record";
+      // Default-to-worked: a past weekday after joining with no leave
+      // and no admin-absent counts as worked, matching the dashboard
+      // and lifetime tile. Calendar tints emerald to agree visually.
+      // Today still gets a darker tint so the day stands out vs the
+      // confirmed-past stretch behind it.
+      textColor = isToday ? "text-emerald-800" : "text-emerald-700";
+      title = isToday
+        ? "Today (assumed present unless a leave is filed)"
+        : "Assumed present — no leave on file";
       break;
     case "log": {
       const s = cell.log.review_status;
