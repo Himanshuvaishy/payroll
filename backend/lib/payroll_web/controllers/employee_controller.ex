@@ -93,6 +93,70 @@ defmodule PayrollWeb.EmployeeController do
           end
         end)
 
+      approved_leave_days_this_month =
+        Enum.reduce(leaves, Decimal.new(0), fn r, acc ->
+          if r.status == "approved" and Date.compare(r.start_date, month_start) != :lt and
+               Date.compare(r.end_date, month_end) != :gt do
+            Decimal.add(acc, r.days || Decimal.new(0))
+          else
+            acc
+          end
+        end)
+
+      # Trusted "present" for the month — mirrors the dashboard's
+      # default-to-worked formula: working days (in month, clamped
+      # to today + employee's joining date) minus approved leaves
+      # minus admin-marked absences. Gap days count as worked. The
+      # raw count of attendance_log rows is preserved as
+      # `present_checked_in` for transparency.
+      today_for_stats = Date.utc_today()
+      effective_start =
+        cond do
+          is_nil(emp.date_of_joining) -> month_start
+          Date.compare(emp.date_of_joining, month_start) == :gt -> emp.date_of_joining
+          true -> month_start
+        end
+
+      effective_end =
+        if Date.compare(today_for_stats, month_end) == :lt,
+          do: today_for_stats,
+          else: month_end
+
+      month_holidays =
+        if Date.compare(effective_start, effective_end) == :gt do
+          MapSet.new()
+        else
+          from(h in Payroll.Attendance.Holiday,
+            where:
+              h.company_id == ^Scope.company_id(scope) and
+                h.date >= ^effective_start and h.date <= ^effective_end,
+            select: h.date
+          )
+          |> Repo.all()
+          |> MapSet.new()
+        end
+
+      working_days_this_month =
+        if Date.compare(effective_start, effective_end) == :gt do
+          0
+        else
+          Date.range(effective_start, effective_end)
+          |> Enum.count(fn d ->
+            Date.day_of_week(d) != 7 and not MapSet.member?(month_holidays, d)
+          end)
+        end
+
+      absent_this_month = logs_count.("absent")
+      leaves_int_this_month =
+        approved_leave_days_this_month
+        |> Decimal.round()
+        |> Decimal.to_integer()
+
+      trusted_present_this_month =
+        max(0, working_days_this_month - leaves_int_this_month - absent_this_month)
+
+      present_checked_in_this_month = logs_count.("approved")
+
       # Lifetime stats — across the employee's entire history.
       #
       # Days worked uses the *trusted* count from Dashboard.since_joining:
@@ -167,7 +231,14 @@ defmodule PayrollWeb.EmployeeController do
           employee: render_employee(emp),
           month: %{start: month_start, end: month_end},
           stats: %{
-            present: logs_count.("approved"),
+            # Trusted "Present" — working days in the month so far
+            # minus filed leaves minus admin-marked absences. Gap
+            # days count as worked, same rule as the lifetime tile.
+            present: trusted_present_this_month,
+            # Raw count of attendance_log rows with status=approved,
+            # kept so admin views can spot under-using teams.
+            present_checked_in: present_checked_in_this_month,
+            working_days: working_days_this_month,
             half_day: logs_count.("half_day"),
             absent: logs_count.("absent"),
             pending_review: logs_count.("pending"),

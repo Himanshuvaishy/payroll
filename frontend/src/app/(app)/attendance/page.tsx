@@ -29,7 +29,15 @@ type MySummary = {
   total_leaves_taken: string;
   total_late_days: number;
   this_month: {
+    // Trusted "present" — working days in the month so far minus
+    // approved leaves minus admin-marked absences. Days without a
+    // check-in still count as worked unless a leave was filed.
     present: number;
+    // Raw count of attendance_log rows with status=approved,
+    // surfaced in the tile info text so admins can spot under-using
+    // teams without making the headline number look bad.
+    present_checked_in?: number;
+    working_days?: number;
     half_day: number;
     absent: number;
     pending_review: number;
@@ -233,12 +241,16 @@ export default function AttendancePage() {
                 <SummaryTile
                   icon="check"
                   label="Present"
-                  value={summary.this_month.present}
+                  value={
+                    summary.this_month.working_days
+                      ? `${summary.this_month.present} / ${summary.this_month.working_days}`
+                      : summary.this_month.present
+                  }
                   tone="emerald"
                   info={
                     isAdmin
-                      ? "Days you checked in this month and admin approved as a full day."
-                      : "Full days you came to work this month and the manager approved."
+                      ? `Working days this month minus filed leaves and admin-marked absences. Raw app check-ins: ${summary.this_month.present_checked_in ?? 0}.`
+                      : "Working days this month — we count you present unless you filed a leave or admin marked you absent."
                   }
                 />
                 <SummaryTile
