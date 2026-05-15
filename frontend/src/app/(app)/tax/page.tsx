@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -503,6 +505,8 @@ function AdminProjectionTable({
   rows: AdminProjectionRow[];
   onDrillDown: (employeeId: number) => void;
 }) {
+  const router = useRouter();
+
   const totalTax = rows.reduce(
     (s, r) => s + (r.recommendation === "new" ? r.new_regime.total_tax : r.old_regime.total_tax),
     0
@@ -561,11 +565,23 @@ function AdminProjectionTable({
               {rows.map((r) => {
                 const chosen =
                   r.recommendation === "new" ? r.new_regime : r.old_regime;
+                // Drilldown to the tax breakdown only makes sense
+                // when a salary exists. For employees with no salary
+                // set, the whole row + View link routes to the
+                // employee's detail page where admin can add one.
+                const employeeHref = `/admin/employees/${r.employee.id}`;
+                const handleRowClick = () => {
+                  if (r.has_salary) {
+                    onDrillDown(r.employee.id);
+                  } else {
+                    router.push(employeeHref);
+                  }
+                };
                 return (
                   <tr
                     key={r.employee.id}
                     className="border-b border-slate-200/50 hover:bg-slate-50 cursor-pointer transition"
-                    onClick={() => onDrillDown(r.employee.id)}
+                    onClick={handleRowClick}
                   >
                     <td className="py-2">
                       <div className="font-medium">{r.employee.name || "—"}</div>
@@ -581,15 +597,22 @@ function AdminProjectionTable({
                       )}
                     </td>
                     <td className="py-2">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
-                          r.recommendation === "new"
-                            ? "bg-indigo-100 text-indigo-700"
-                            : "bg-emerald-100 text-emerald-700"
-                        }`}
-                      >
-                        {r.recommendation}
-                      </span>
+                      {/* The "new"/"old" pill is meaningless without a
+                          salary to calculate against — show a dash
+                          instead of incorrectly recommending a regime. */}
+                      {r.has_salary ? (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                            r.recommendation === "new"
+                              ? "bg-indigo-100 text-indigo-700"
+                              : "bg-emerald-100 text-emerald-700"
+                          }`}
+                        >
+                          {r.recommendation}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">—</span>
+                      )}
                     </td>
                     <td className="py-2 text-right">
                       {r.has_salary ? `₹${chosen.total_tax.toLocaleString("en-IN")}` : "—"}
@@ -603,7 +626,33 @@ function AdminProjectionTable({
                         : "—"}
                     </td>
                     <td className="py-2 text-right">
-                      <span className="text-xs text-indigo-600">View →</span>
+                      {/* Explicit Link so the action is keyboard-
+                          navigable and the cursor shows a real link
+                          on hover. Click on the Link still bubbles
+                          to the row onClick (handled by stopProp)
+                          unless this is a "Set salary" case, where
+                          we send admin directly to the employee
+                          profile to add a structure. */}
+                      {r.has_salary ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDrillDown(r.employee.id);
+                          }}
+                          className="text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline"
+                        >
+                          View →
+                        </button>
+                      ) : (
+                        <Link
+                          href={employeeHref}
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-xs font-medium text-amber-700 hover:text-amber-800 hover:underline"
+                        >
+                          Set salary →
+                        </Link>
+                      )}
                     </td>
                   </tr>
                 );
