@@ -248,7 +248,7 @@ defmodule PayrollWeb.PublicApiController do
               employee_name: emp.name || emp.employee_code,
               status: status,
               reason: nil_if_blank(reason),
-              marked_at: marked_at && DateTime.to_iso8601(marked_at)
+              marked_at: format_iso8601(marked_at)
             }
           end)
           |> Enum.sort_by(& &1.employee_name)
@@ -288,6 +288,15 @@ defmodule PayrollWeb.PublicApiController do
   end
 
   defp resolve_status(%{marked_at: t}, _), do: {"unmarked", nil, t}
+
+  # Different Ecto schemas use different timestamp types — Attendance.Log
+  # has `:utc_datetime` (→ DateTime) but LeaveRequest's `inserted_at` is
+  # a NaiveDateTime. Coerce both to an ISO8601 string with a Z suffix
+  # (all our timestamps are UTC anyway, NaiveDateTime just lacks the
+  # explicit offset).
+  defp format_iso8601(nil), do: nil
+  defp format_iso8601(%DateTime{} = t), do: DateTime.to_iso8601(t)
+  defp format_iso8601(%NaiveDateTime{} = t), do: NaiveDateTime.to_iso8601(t) <> "Z"
 
   defp client_ip(conn) do
     case Plug.Conn.get_req_header(conn, "x-forwarded-for") do
