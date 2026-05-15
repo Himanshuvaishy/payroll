@@ -763,10 +763,34 @@ export default function EmployeeDetailPage({
                         href={d.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-xs text-indigo-600 hover:text-indigo-700"
+                        className="text-xs text-indigo-600 hover:text-indigo-700 mr-3"
                       >
                         View
                       </a>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (
+                            !window.confirm(
+                              `Delete this ${d.kind.toUpperCase()} (${d.title})?\n\nThe employee will be notified by SMS / in-app to upload a valid replacement.`
+                            )
+                          ) {
+                            return;
+                          }
+                          try {
+                            await api(`/documents/${d.id}`, { method: "DELETE" });
+                            // Refresh the doc list so the row disappears
+                            setDocs((prev) => prev.filter((x) => x.id !== d.id));
+                          } catch (e) {
+                            alert(
+                              e instanceof Error ? e.message : "Could not delete document"
+                            );
+                          }
+                        }}
+                        className="text-xs text-rose-700 hover:text-rose-700 hover:underline"
+                      >
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 ))}

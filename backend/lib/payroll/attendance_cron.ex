@@ -121,11 +121,16 @@ defmodule Payroll.AttendanceCron do
     end
   end
 
-  # Idempotent insert: if either record already exists we don't touch it.
+  # Idempotent insert: skip if a real check-in OR an active leave already
+  # covers the date. A rejected/cancelled leave does NOT block — those
+  # are decisions that *closed* a request, not active coverage.
   defp mark_absent_auto(%Employee{} = emp, %Date{} = date, cl_type) do
     # 1) attendance_log row — synthetic check_in_at at 04:00 UTC = 09:30 IST
-    #    purely so ordering / display has something to anchor to. The
-    #    review_status is the meaningful field here.
+    #    purely so ordering / display has something to anchor to. We bypass
+    #    check_in_changeset because that validates selfie + GPS coords as
+    #    required (which a system-marked absence obviously lacks). Using
+    #    Ecto.Changeset.change/2 lets us insert with just the fields we
+    #    actually have.
     log_existed? =
       Repo.exists?(
         from a in AttendanceLog,
@@ -138,29 +143,30 @@ defmodule Payroll.AttendanceCron do
         |> DateTime.from_naive!("Etc/UTC")
         |> DateTime.truncate(:second)
 
-      %AttendanceLog{}
-      |> AttendanceLog.check_in_changeset(%{
-        "employee_id" => emp.id,
-        "check_in_at" => check_in,
-        "work_date" => date,
-        "review_status" => "absent",
-        "late_reason" => "Auto-marked: no check-in, no leave"
+      Ecto.Changeset.change(%AttendanceLog{}, %{
+        employee_id: emp.id,
+        check_in_at: check_in,
+        work_date: date,
+        review_status: "absent",
+        late_reason: "Auto-marked: no check-in, no leave"
       })
       |> Repo.insert()
     end
 
     # 2) leave_request row — only if a Casual Leave type exists for this
-    #    company. lop_days = 0 means no salary deduction.
+    #    company. lop_days = 0 → no salary deduction. We only skip when
+    #    an *active* leave (approved or pending) already covers the date;
+    #    rejected/cancelled requests don't count as coverage.
     if cl_type do
-      leave_existed? =
+      active_leave_existed? =
         Repo.exists?(
           from r in LeaveRequest,
             where:
               r.employee_id == ^emp.id and r.start_date == ^date and
-                r.end_date == ^date
+                r.end_date == ^date and r.status in ["approved", "pending"]
         )
 
-      if not leave_existed? do
+      if not active_leave_existed? do
         %LeaveRequest{}
         |> LeaveRequest.changeset(%{
           "employee_id" => emp.id,

@@ -569,18 +569,20 @@ defmodule Payroll.Attendance do
   @doc """
   Total LOP days for an employee in the given period.
   Used by pay-run generation to deduct money for over-quota leave.
+
+  **DISABLED for now per Divya** — The Salad House doesn't have a
+  defined leave policy yet, so absences/leaves should NOT reduce
+  salary. We force-return Decimal 0 so the pay run never deducts
+  anything for absence. The leave_request rows still get created and
+  visible everywhere else (dashboard, /absences API, daily roll-call);
+  only the salary side is short-circuited.
+
+  TODO: when the company sets up an actual leave policy (X paid
+  leaves/month, Y casual leaves/year), remove this short-circuit and
+  let the original query run.
   """
-  def lop_days_in_period(employee_id, %Date{} = period_start, %Date{} = period_end) do
-    from(r in LeaveRequest,
-      where:
-        r.employee_id == ^employee_id and
-          r.status == "approved" and
-          r.start_date >= ^period_start and
-          r.start_date <= ^period_end,
-      select: coalesce(sum(r.lop_days), 0)
-    )
-    |> Repo.one()
-    |> ensure_decimal()
+  def lop_days_in_period(_employee_id, %Date{} = _period_start, %Date{} = _period_end) do
+    Decimal.new(0)
   end
 
   @doc """

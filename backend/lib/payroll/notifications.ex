@@ -220,6 +220,50 @@ defmodule Payroll.Notifications do
   defp decision_label("absent"), do: "→ absent"
   defp decision_label(d), do: d
 
+  @doc """
+  An admin deleted one of the employee's KYC documents (PAN, Aadhaar,
+  etc.) because it was wrong / unreadable. The employee gets pinged so
+  they know to upload a valid replacement — without this they'd never
+  know their record went missing.
+
+  No-ops when `employee_user_id` is nil (e.g. document belonged to a
+  display-only user with no login).
+  """
+  def document_deleted(employee_user_id, company_id, kind, title, deleter_name)
+      when is_integer(employee_user_id) do
+    label =
+      case to_string(kind) do
+        "pan" -> "PAN card"
+        "aadhaar" -> "Aadhaar"
+        other -> other
+      end
+
+    title_line = "📄 Your #{label} was removed"
+
+    body =
+      "#{deleter_name} removed your #{label} (#{title}). " <>
+        "Please upload a valid document from the Documents page in the app."
+
+    create_notification(%{
+      "user_id" => employee_user_id,
+      "company_id" => company_id,
+      "type" => "document_deleted",
+      "title" => title_line,
+      "body" => body,
+      "data" => %{
+        "kind" => to_string(kind),
+        "title" => to_string(title),
+        "deleted_by" => to_string(deleter_name)
+      }
+    })
+
+    deliver_to_user(employee_user_id, body)
+
+    :ok
+  end
+
+  def document_deleted(_, _, _, _, _), do: :ok
+
   # ----- Core fan-out -----
 
   defp notify_admins(company_id, type, title, body, data, link \\ nil) do

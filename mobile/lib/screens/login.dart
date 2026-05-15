@@ -9,6 +9,8 @@ import '../theme.dart';
 
 enum _Step { identify, password, otp, signup }
 
+enum _SignInMethod { phone, email }
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
   @override
@@ -17,9 +19,10 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   _Step _step = _Step.identify;
-  // Two visible inputs so the user can fill whichever they prefer —
-  // matches the web's "email OR phone" pattern. `_identifier` still
-  // holds the resolved value for the password / OTP step.
+  // Phone-first by default — most staff (kitchen team) don't have an
+  // email address, just a phone number. Owners/admins (Shashank) can
+  // tap "Sign in with email instead" to swap to the password flow.
+  _SignInMethod _signInMethod = _SignInMethod.phone;
   final _email = TextEditingController();
   final _phone = TextEditingController();
   final _identifier = TextEditingController();
@@ -287,78 +290,83 @@ class _LoginScreenState extends State<LoginScreen> {
             style: const TextStyle(color: kSubText, fontSize: 13)),
         const SizedBox(height: 18),
 
-        // Email field
-        Text('✉  ${t.tr('Email address')}',
-            style: const TextStyle(
-                fontSize: 12,
-                color: kSubText,
-                fontWeight: FontWeight.w600)),
-        const SizedBox(height: 6),
-        TextField(
-          controller: _email,
-          keyboardType: TextInputType.emailAddress,
-          autocorrect: false,
-          decoration: const InputDecoration(
-            hintText: 'you@company.com',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-          autofocus: true,
-          onChanged: (_) => setState(() => _err = null),
-        ),
-        const SizedBox(height: 6),
-        Text(t.tr("We'll ask for your password on the next step."),
-            style: const TextStyle(color: kMuted, fontSize: 11)),
-
-        const SizedBox(height: 14),
-        // Bold OR divider so the choice between channels reads clearly
-        Row(
-          children: [
-            const Expanded(child: Divider(thickness: 1)),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                t.tr('OR'),
-                style: const TextStyle(
-                  fontSize: 14,
-                  letterSpacing: 2,
-                  fontWeight: FontWeight.w800,
-                  color: kText,
-                ),
-              ),
+        // Phone-first layout (default). Email field is hidden behind a
+        // "Sign in with email instead" link below — most kitchen staff
+        // don't have email and shouldn't see that input at all.
+        if (_signInMethod == _SignInMethod.phone) ...[
+          Text('📱  ${t.tr('Mobile number')}',
+              style: const TextStyle(
+                  fontSize: 12,
+                  color: kSubText,
+                  fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              hintText: '+91 98XXXXXXXX',
+              border: OutlineInputBorder(),
+              isDense: true,
             ),
-            const Expanded(child: Divider(thickness: 1)),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        // Phone field
-        Text('📱  ${t.tr('Mobile number')}',
-            style: const TextStyle(
-                fontSize: 12,
-                color: kSubText,
-                fontWeight: FontWeight.w600)),
-        const SizedBox(height: 6),
-        TextField(
-          controller: _phone,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(
-            hintText: '+91 98XXXXXXXX',
-            border: OutlineInputBorder(),
-            isDense: true,
+            autofocus: true,
+            onChanged: (_) => setState(() => _err = null),
           ),
-          onChanged: (_) => setState(() => _err = null),
-        ),
-        const SizedBox(height: 6),
-        Text(t.tr("We'll send a 6-digit code via SMS."),
-            style: const TextStyle(color: kMuted, fontSize: 11)),
+          const SizedBox(height: 6),
+          Text(t.tr("We'll send a 6-digit code via SMS."),
+              style: const TextStyle(color: kMuted, fontSize: 11)),
+        ] else ...[
+          Text('✉  ${t.tr('Email address')}',
+              style: const TextStyle(
+                  fontSize: 12,
+                  color: kSubText,
+                  fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              hintText: 'you@company.com',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            autofocus: true,
+            onChanged: (_) => setState(() => _err = null),
+          ),
+          const SizedBox(height: 6),
+          Text(t.tr("We'll ask for your password on the next step."),
+              style: const TextStyle(color: kMuted, fontSize: 11)),
+        ],
 
         const SizedBox(height: 18),
         _bigBtn(_busy ? 'Sending…' : 'Continue →', _busy ? null : _onContinue),
-        const SizedBox(height: 6),
-        Text(t.tr('Fill in either one — whichever is easier for you.'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: kMuted, fontSize: 11)),
+
+        // Swap link — small, secondary. Lets admin/owner reach the
+        // email+password path without cluttering the default phone-only
+        // flow that 90% of staff use.
+        const SizedBox(height: 10),
+        Center(
+          child: TextButton(
+            onPressed: () {
+              setState(() {
+                if (_signInMethod == _SignInMethod.phone) {
+                  _signInMethod = _SignInMethod.email;
+                  _phone.clear();
+                } else {
+                  _signInMethod = _SignInMethod.phone;
+                  _email.clear();
+                }
+                _err = null;
+              });
+            },
+            child: Text(
+              _signInMethod == _SignInMethod.phone
+                  ? t.tr('Sign in with email instead')
+                  : t.tr('Use mobile number instead'),
+              style: const TextStyle(fontSize: 12, color: kIndigo),
+            ),
+          ),
+        ),
       ],
     );
   }

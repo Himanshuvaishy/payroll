@@ -39,9 +39,11 @@ export default function HomePage() {
   const { t } = useT();
 
   const [step, setStep] = useState<Step>("identify");
-  // Both Email and Phone inputs are shown at the same time on the identify
-  // step. The user fills whichever one they prefer; submit picks email-first
-  // if both happen to be filled.
+  // Phone is the default identifier — most staff (kitchen team) only have
+  // a phone number, no email. The email input is hidden behind a "Sign in
+  // with email instead" link for admins/owners (Shashank etc.) who do
+  // have email. Default to phone view; toggle to email on demand.
+  const [signInMethod, setSignInMethod] = useState<"phone" | "email">("phone");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   // `identifier` keeps the original semantics for the password / OTP steps
@@ -385,63 +387,59 @@ export default function HomePage() {
               <p className="mt-2 text-sm text-slate-600">{t("taglineLong")}</p>
 
               <form onSubmit={onIdentifierSubmit} className="mt-8 space-y-4">
-                {/* Email field */}
-                <label className="block">
-                  <span className="text-xs font-medium text-slate-600">
-                    ✉ Email address
-                  </span>
-                  <input
-                    autoFocus
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setErr(null);
-                    }}
-                    placeholder="you@company.com"
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-                  />
-                  <span className="mt-1 block text-[11px] text-slate-500">
-                    We&apos;ll ask for your password on the next step.
-                  </span>
-                </label>
-
-                {/* "OR" divider — bold so it stands out as a real choice
-                    between the two channels, not just visual filler. */}
-                <div className="flex items-center gap-3 text-sm uppercase tracking-widest text-slate-700">
-                  <span className="h-px flex-1 bg-slate-300" />
-                  <span className="font-bold">OR</span>
-                  <span className="h-px flex-1 bg-slate-300" />
-                </div>
-
-                {/* Phone field */}
-                <label className="block">
-                  <span className="text-xs font-medium text-slate-600">
-                    📱 Mobile number
-                  </span>
-                  <input
-                    type="tel"
-                    autoComplete="tel"
-                    inputMode="tel"
-                    value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
-                      setErr(null);
-                    }}
-                    placeholder="+91 98XXXXXXXX"
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-                  />
-                  <span className="mt-1 block text-[11px] text-slate-500">
-                    We&apos;ll send a 6-digit code via SMS / WhatsApp.
-                    {!phone.trim().startsWith("+") &&
-                      /^[6-9]\d{9}$/.test(phone.trim().replace(/[\s\-()]/g, "")) && (
-                        <span className="ml-1 text-indigo-700">
-                          → will dial as <b>+91 {phone.trim().replace(/[\s\-()]/g, "")}</b>
-                        </span>
-                      )}
-                  </span>
-                </label>
+                {/* Phone-first layout (default). Kitchen staff don't have
+                    email; admins/owners can click the "Use email instead"
+                    link below to swap. */}
+                {signInMethod === "phone" ? (
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-600">
+                      📱 Mobile number
+                    </span>
+                    <input
+                      autoFocus
+                      type="tel"
+                      autoComplete="tel"
+                      inputMode="tel"
+                      value={phone}
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                        setErr(null);
+                      }}
+                      placeholder="+91 98XXXXXXXX"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                    />
+                    <span className="mt-1 block text-[11px] text-slate-500">
+                      We&apos;ll send a 6-digit code via SMS.
+                      {!phone.trim().startsWith("+") &&
+                        /^[6-9]\d{9}$/.test(phone.trim().replace(/[\s\-()]/g, "")) && (
+                          <span className="ml-1 text-indigo-700">
+                            → will dial as <b>+91 {phone.trim().replace(/[\s\-()]/g, "")}</b>
+                          </span>
+                        )}
+                    </span>
+                  </label>
+                ) : (
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-600">
+                      ✉ Email address
+                    </span>
+                    <input
+                      autoFocus
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setErr(null);
+                      }}
+                      placeholder="you@company.com"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                    />
+                    <span className="mt-1 block text-[11px] text-slate-500">
+                      We&apos;ll ask for your password on the next step.
+                    </span>
+                  </label>
+                )}
 
                 {err && (
                   <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
@@ -457,8 +455,37 @@ export default function HomePage() {
                   {busy ? t("sending") : t("continueBtn")} →
                 </button>
 
-                <p className="text-center text-[11px] text-slate-500">
-                  Fill in either one — whichever is easier for you.
+                {/* Swap link — small, secondary. Lets owner/admin reach
+                    the email+password path; doesn't clutter the default
+                    phone-only flow that 90% of staff use. */}
+                <p className="text-center text-xs text-slate-500">
+                  {signInMethod === "phone" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignInMethod("email");
+                        // Clear the inactive field so submit can't pick
+                        // up a stale value from before the toggle.
+                        setPhone("");
+                        setErr(null);
+                      }}
+                      className="text-indigo-700 hover:underline"
+                    >
+                      Sign in with email instead
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignInMethod("phone");
+                        setEmail("");
+                        setErr(null);
+                      }}
+                      className="text-indigo-700 hover:underline"
+                    >
+                      Use mobile number instead
+                    </button>
+                  )}
                 </p>
               </form>
             </>

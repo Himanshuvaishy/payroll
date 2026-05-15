@@ -157,6 +157,138 @@ defmodule PayrollWeb.PublicApiController do
   defp nil_if_blank(s) when is_binary(s), do: s
   defp nil_if_blank(other), do: other
 
+  @doc """
+  GET /api/v1/attendance?date=YYYY-MM-DD
+
+  Returns ONE row per active employee for the given date, with a live
+  status reflecting whichever source the data is in right now:
+
+      "present"   — attendance_log.review_status = "approved"
+      "half"      — attendance_log.review_status = "half_day"
+                    OR leave_request with leave_type "half"-ish
+      "absent"    — attendance_log.review_status = "absent"
+                    OR approved leave_request covering the date
+      "unmarked"  — no log AND no active leave
+
+  The "unmarked" bucket is the key reason this endpoint exists: TSH
+  needs to distinguish "employee hasn't been touched yet today" from
+  "employee was actually marked Absent" during the live workday.
+
+  At 23:59 IST the cron flips every "unmarked" → "absent" with reason
+  "Auto-marked: no check-in, no leave", so for past dates this
+  endpoint and /absences naturally converge.
+
+  Optional: `marked_at` is the UTC timestamp when admin acted on the
+  row. For "unmarked" rows it's null.
+  """
+  def attendance(%{assigns: %{tm_company: %Company{} = company}} = conn, params) do
+    case parse_date(params["date"]) do
+      {:ok, date} ->
+        Logger.info(
+          "[TM-API] attendance company=#{company.slug} date=#{date} ip=#{client_ip(conn)}"
+        )
+
+        # 1) Active employees in this company
+        employees =
+          from(e in Employee,
+            left_join: u in User,
+            on: u.id == e.user_id,
+            where:
+              e.company_id == ^company.id and e.status == "active" and
+                (is_nil(e.date_of_joining) or e.date_of_joining <= ^date),
+            select: %{id: e.id, name: u.name, employee_code: e.employee_code}
+          )
+          |> Repo.all()
+
+        employee_ids = Enum.map(employees, & &1.id)
+
+        # 2) AttendanceLog rows for those employees on that date.
+        logs_by_employee =
+          from(a in AttendanceLog,
+            where: a.employee_id in ^employee_ids and a.work_date == ^date,
+            select: %{
+              employee_id: a.employee_id,
+              review_status: a.review_status,
+              late_reason: a.late_reason,
+              # `reviewed_at` is when admin clicked the button; falls back
+              # to check_in_at (when employee acted) when there's no
+              # review yet. Either is fine for the marked_at signal.
+              marked_at: fragment("COALESCE(?, ?)", a.reviewed_at, a.check_in_at)
+            }
+          )
+          |> Repo.all()
+          |> Map.new(fn row -> {row.employee_id, row} end)
+
+        # 3) Active (approved or pending) leave_requests covering the date.
+        leaves_by_employee =
+          from(r in LeaveRequest,
+            left_join: lt in LeaveType,
+            on: lt.id == r.leave_type_id,
+            where:
+              r.employee_id in ^employee_ids and r.start_date <= ^date and
+                r.end_date >= ^date and r.status in ["approved", "pending"],
+            select: %{
+              employee_id: r.employee_id,
+              reason: fragment("COALESCE(?, ?)", r.reason, lt.name),
+              marked_at: r.inserted_at
+            }
+          )
+          |> Repo.all()
+          |> Map.new(fn row -> {row.employee_id, row} end)
+
+        rows =
+          employees
+          |> Enum.map(fn emp ->
+            log = Map.get(logs_by_employee, emp.id)
+            leave = Map.get(leaves_by_employee, emp.id)
+
+            {status, reason, marked_at} = resolve_status(log, leave)
+
+            %{
+              employee_name: emp.name || emp.employee_code,
+              status: status,
+              reason: nil_if_blank(reason),
+              marked_at: marked_at && DateTime.to_iso8601(marked_at)
+            }
+          end)
+          |> Enum.sort_by(& &1.employee_name)
+
+        json(conn, %{date: Date.to_iso8601(date), employees: rows})
+
+      {:error, msg} ->
+        conn |> put_status(:bad_request) |> json(%{error: msg})
+    end
+  end
+
+  # Reduce (log, leave) → outward-facing status.
+  # Priority: log (admin's most direct signal) wins over leave.
+  defp resolve_status(nil, nil), do: {"unmarked", nil, nil}
+
+  defp resolve_status(nil, %{reason: r, marked_at: t}),
+    do: {"absent", r, t}
+
+  defp resolve_status(%{review_status: "approved", marked_at: t}, _),
+    do: {"present", nil, t}
+
+  defp resolve_status(%{review_status: "half_day", late_reason: r, marked_at: t}, _),
+    do: {"half", r, t}
+
+  defp resolve_status(%{review_status: "absent", late_reason: r, marked_at: t}, leave) do
+    # Prefer the leave reason if the absent log was system-generated
+    # by mark_daily (which copies the leave reason via the matching
+    # leave_request). Otherwise use the log's late_reason.
+    reason = r || (leave && leave.reason)
+    {"absent", reason, t}
+  end
+
+  defp resolve_status(%{review_status: "pending", marked_at: t}, _) do
+    # Late check-in awaiting admin decision. Treat as "unmarked" for
+    # TSH purposes — admin still has to decide what it really is.
+    {"unmarked", nil, t}
+  end
+
+  defp resolve_status(%{marked_at: t}, _), do: {"unmarked", nil, t}
+
   defp client_ip(conn) do
     case Plug.Conn.get_req_header(conn, "x-forwarded-for") do
       [val | _] -> val |> String.split(",") |> List.first() |> String.trim()

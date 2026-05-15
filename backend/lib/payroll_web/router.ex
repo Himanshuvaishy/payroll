@@ -50,6 +50,7 @@ defmodule PayrollWeb.Router do
 
     get "/absences", PublicApiController, :absences
     get "/vacations", PublicApiController, :vacations
+    get "/attendance", PublicApiController, :attendance
   end
 
   scope "/api/v1", PayrollWeb do

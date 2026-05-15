@@ -9,8 +9,10 @@ defmodule Payroll.Documents do
 
   import Ecto.Query
   alias Payroll.Repo
-  alias Payroll.Scope
+  alias Payroll.{Scope, Notifications}
   alias Payroll.Documents.Document
+  alias Payroll.HR.Employee
+  alias Payroll.Accounts.User
 
   @uploads_root System.get_env("UPLOADS_ROOT") || "/opt/payroll/uploads"
   @public_path_prefix "/uploads"
@@ -110,14 +112,51 @@ defmodule Payroll.Documents do
             {:error, :forbidden}
 
           true ->
+            # If an admin is deleting SOMEONE ELSE's document (typical
+            # "this PAN is unreadable / wrong" case), notify the owner
+            # so they know to upload a replacement. No notification when
+            # an employee deletes their own — they obviously already
+            # know they did it.
+            owner_user_id =
+              if is_admin? and d.owner_id != current_employee_id do
+                owner_user_id_for(d.owner_id)
+              else
+                nil
+              end
+
+            deleter_name = current_user_name(scope) || "Your manager"
+
             # delete file (ignore if missing)
             full =
               Path.join(@uploads_root, String.replace_prefix(d.path, @public_path_prefix <> "/", ""))
 
             _ = File.rm(full)
 
-            Repo.delete(d)
+            with {:ok, deleted} <- Repo.delete(d) do
+              if owner_user_id do
+                Notifications.document_deleted(
+                  owner_user_id,
+                  Scope.company_id(scope),
+                  d.kind,
+                  d.title,
+                  deleter_name
+                )
+              end
+
+              {:ok, deleted}
+            end
         end
     end
   end
+
+  # Resolve an Employee.id → its User.id. Returns nil for display-only
+  # employee records with no associated login user.
+  defp owner_user_id_for(employee_id) when is_integer(employee_id) do
+    Repo.one(from e in Employee, where: e.id == ^employee_id, select: e.user_id)
+  end
+
+  defp owner_user_id_for(_), do: nil
+
+  defp current_user_name(%Scope{user: %User{name: n}}) when is_binary(n) and n != "", do: n
+  defp current_user_name(_), do: nil
 end
