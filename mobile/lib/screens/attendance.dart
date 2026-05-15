@@ -360,15 +360,25 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
     final doj = lifetime['date_of_joining']?.toString() ?? '—';
 
+    // stats.present is now the *trusted* present count: working
+    // days in the month so far minus filed leaves minus admin-marked
+    // absences. Gap days count as worked. Show "X / Y" so the
+    // employee sees the math, matching the web's same tile.
+    final presentVal = stats['present'] ?? 0;
+    final monthWorking = stats['working_days'];
+    final monthPresentDisplay = monthWorking == null
+        ? '$presentVal'
+        : '$presentVal / $monthWorking';
+
     final monthItems = <_SummaryItem>[
       _SummaryItem(
         label: t.tr('Present'),
-        value: '${stats['present'] ?? 0}',
+        value: monthPresentDisplay,
         unit: t.tr('days'),
         tone: kEmerald,
         icon: Icons.check_circle,
         info: t.tr(
-            'Full days you came to work this month and the manager approved.'),
+            'Working days this month — we count you present unless you filed a leave or admin marked you absent.'),
       ),
       _SummaryItem(
         label: t.tr('Half day'),

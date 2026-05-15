@@ -690,6 +690,26 @@ export default function HomePage() {
           </p>
 
           <p className="mt-3 text-center text-[10px] text-slate-600">{t("employeeNote")}</p>
+
+          {/* Direct APK download for kitchen staff. We don't have the
+              app on the Play Store yet (no developer console), so we
+              ship a signed APK from our own CDN. The link sits below
+              the form so it's only obvious to folks who've already
+              read the sign-in copy — keeps the hero clean. */}
+          <div className="mt-6 flex flex-col items-center gap-1.5">
+            <a
+              href="/uploads/app/payroll-mobile.apk"
+              download
+              className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition"
+            >
+              <span aria-hidden>⬇</span>
+              Download Android app
+              <span className="text-[10px] text-emerald-600/80">(.apk · 24 MB)</span>
+            </a>
+            <span className="text-[10px] text-slate-500">
+              iPhone users — open this site in Safari for now
+            </span>
+          </div>
         </div>
       </section>
     </div>
