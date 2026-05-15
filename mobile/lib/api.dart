@@ -85,6 +85,14 @@ class Api {
     return _parse(r);
   }
 
+  Future<dynamic> delete(String path, {bool auth = true}) async {
+    final r = await http.delete(
+      Uri.parse('$apiBase$path'),
+      headers: await _headers(auth: auth, json: false),
+    );
+    return _parse(r);
+  }
+
   Future<dynamic> upload(
     String path, {
     required File file,

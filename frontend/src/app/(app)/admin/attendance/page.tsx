@@ -11,7 +11,12 @@ type RollCallEntry = {
   employee_id: number;
   name: string | null;
   employee_code: string;
+  // Effective shift FOR THIS DATE — after applying any one-day
+  // override. `default_shift` is the employee's permanent shift on
+  // file; `shift_overridden` is true when the two differ.
   shift: "morning" | "evening" | "tech" | "ops";
+  default_shift?: "morning" | "evening" | "tech" | "ops";
+  shift_overridden?: boolean;
   status: Status;
   source: "log" | "leave" | "none";
   reason: string | null;
@@ -362,26 +367,44 @@ export default function DailyAttendancePage() {
     }
   }
 
-  // Inline shift override — admin can change an employee's shift right
-  // from the daily roll-call. Useful when someone says "today I'm
-  // covering the evening shift" and Divya wants their attendance to
-  // count against the right cutoff. Note: this updates the EMPLOYEE's
-  // permanent shift, not just today's. If they're switching for one
-  // day only, the admin will need to switch them back tomorrow.
+  // Per-day shift override — admin flips an employee between
+  // morning and evening for THIS DATE only. The employee's
+  // permanent `shift` is untouched, so tomorrow they default back
+  // to their normal team. Stored in the `shift_overrides` table;
+  // resolved on read via Payroll.HR.shift_for_date/2.
   async function changeShift(empId: number, newShift: string) {
     setSavingOne(empId);
     setErr(null);
     setInfo(null);
     try {
-      await api(`/employees/${empId}`, {
-        method: "PATCH",
-        body: { shift: newShift },
+      await api(`/employees/${empId}/shift-override`, {
+        method: "POST",
+        body: { date, shift: newShift },
       });
-      setInfo("Shift updated.");
-      // Reload roll-call so the employee moves to the new shift section.
+      setInfo(`Shift changed for ${date} only — reverts to default tomorrow.`);
       await load(date);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not change shift");
+    } finally {
+      setSavingOne(null);
+    }
+  }
+
+  // Drop the override for this date — employee goes back to their
+  // permanent shift on this date. Used when the admin set an
+  // override by mistake or the cover-shift was no longer needed.
+  async function clearShiftOverride(empId: number) {
+    setSavingOne(empId);
+    setErr(null);
+    setInfo(null);
+    try {
+      await api(`/employees/${empId}/shift-override?date=${encodeURIComponent(date)}`, {
+        method: "DELETE",
+      });
+      setInfo("Reverted to the employee's default shift.");
+      await load(date);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not clear override");
     } finally {
       setSavingOne(null);
     }
@@ -619,10 +642,12 @@ export default function DailyAttendancePage() {
               entries={morning}
               edits={edits}
               isPast={date < todayIso()}
+              date={date}
               onStatus={setStatus}
               onReason={setReason}
               onSaveOne={saveOne}
               onChangeShift={changeShift}
+              onClearShiftOverride={clearShiftOverride}
               savingId={savingOne}
               touched={touched}
             />
@@ -634,10 +659,12 @@ export default function DailyAttendancePage() {
               entries={evening}
               edits={edits}
               isPast={date < todayIso()}
+              date={date}
               onStatus={setStatus}
               onReason={setReason}
               onSaveOne={saveOne}
               onChangeShift={changeShift}
+              onClearShiftOverride={clearShiftOverride}
               savingId={savingOne}
               touched={touched}
             />
@@ -649,10 +676,12 @@ export default function DailyAttendancePage() {
               entries={tech}
               edits={edits}
               isPast={date < todayIso()}
+              date={date}
               onStatus={setStatus}
               onReason={setReason}
               onSaveOne={saveOne}
               onChangeShift={changeShift}
+              onClearShiftOverride={clearShiftOverride}
               savingId={savingOne}
               touched={touched}
             />
@@ -664,10 +693,12 @@ export default function DailyAttendancePage() {
               entries={ops}
               edits={edits}
               isPast={date < todayIso()}
+              date={date}
               onStatus={setStatus}
               onReason={setReason}
               onSaveOne={saveOne}
               onChangeShift={changeShift}
+              onClearShiftOverride={clearShiftOverride}
               savingId={savingOne}
               touched={touched}
             />
@@ -687,10 +718,12 @@ function ShiftColumn(props: {
   entries: RollCallEntry[];
   edits: Record<number, Edit>;
   isPast: boolean;
+  date: string;
   onStatus: (empId: number, status: Status) => void;
   onReason: (empId: number, reason: string) => void;
   onSaveOne: (empId: number) => void;
   onChangeShift: (empId: number, newShift: string) => void;
+  onClearShiftOverride?: (empId: number) => void;
   savingId: number | null;
   touched: Set<number>;
 }) {
@@ -753,20 +786,24 @@ function RowList({
   entries,
   edits,
   isPast,
+  date,
   onStatus,
   onReason,
   onSaveOne,
   onChangeShift,
+  onClearShiftOverride,
   savingId,
   touched,
 }: {
   entries: RollCallEntry[];
   edits: Record<number, Edit>;
   isPast: boolean;
+  date: string;
   onStatus: (empId: number, status: Status) => void;
   onReason: (empId: number, reason: string) => void;
   onSaveOne: (empId: number) => void;
   onChangeShift: (empId: number, newShift: string) => void;
+  onClearShiftOverride?: (empId: number) => void;
   savingId: number | null;
   touched: Set<number>;
 }) {
@@ -835,14 +872,13 @@ function RowList({
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-[10px] text-slate-500 truncate">
+                  <div className="flex items-center gap-2 text-[10px] text-slate-500 truncate flex-wrap">
                     <span className="font-mono">{e.employee_code}</span>
-                    {/* Inline shift override — ONLY for kitchen team
-                        (morning/evening). Per Divya, tech + ops shifts
-                        are fixed and can't be swapped from this page,
-                        and the dropdown should only offer AM ↔ PM so
-                        a kitchen lead can't accidentally move someone
-                        into a Tech/Ops slot. */}
+                    {/* Inline per-day shift swap — kitchen team only.
+                        Picks just the date, NOT the permanent shift,
+                        so tomorrow the employee defaults back. Use
+                        the employee detail page for permanent shift
+                        changes. */}
                     {(e.shift === "morning" || e.shift === "evening") && (
                       <select
                         value={e.shift}
@@ -850,22 +886,36 @@ function RowList({
                         onChange={(ev) => {
                           const next = ev.target.value;
                           if (next === e.shift) return;
-                          if (
-                            window.confirm(
-                              `Move ${firstName(e.name) || e.employee_code} from ${e.shift} to ${next}? This changes their permanent shift.`
-                            )
-                          ) {
-                            onChangeShift(e.employee_id, next);
-                          } else {
-                            ev.target.value = e.shift;
-                          }
+                          onChangeShift(e.employee_id, next);
                         }}
                         className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 focus:border-indigo-500 focus:outline-none"
-                        title="Swap this employee between Kitchen AM and PM"
+                        title={`Swap shift for ${date} only — default reverts tomorrow`}
                       >
                         <option value="morning">AM</option>
                         <option value="evening">PM</option>
                       </select>
+                    )}
+                    {/* Override indicator — make it obvious that this
+                        person's shift today is NOT their default, so
+                        admin doesn't think the change was permanent. */}
+                    {e.shift_overridden && e.default_shift && (
+                      <span
+                        className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700"
+                        title={`Default shift is ${shiftLabel(e.default_shift)} — override applies only to ${date}`}
+                      >
+                        today only · default {e.default_shift === "morning" ? "AM" : "PM"}
+                      </span>
+                    )}
+                    {e.shift_overridden && (
+                      <button
+                        type="button"
+                        onClick={() => onClearShiftOverride?.(e.employee_id)}
+                        disabled={savingId === e.employee_id}
+                        className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[9px] text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                        title={`Remove the override — ${firstName(e.name) || e.employee_code} goes back to ${shiftLabel(e.default_shift || e.shift)} on ${date}`}
+                      >
+                        ✕ revert
+                      </button>
                     )}
                   </div>
                 </div>

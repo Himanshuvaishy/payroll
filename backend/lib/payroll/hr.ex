@@ -7,7 +7,7 @@ defmodule Payroll.HR do
   import Ecto.Query
   alias Payroll.Repo
   alias Payroll.Scope
-  alias Payroll.HR.{Department, Designation, Employee}
+  alias Payroll.HR.{Department, Designation, Employee, ShiftOverride}
 
   # ----- Departments -----
 
@@ -183,5 +183,95 @@ defmodule Payroll.HR do
       {k, v} when is_atom(k) -> {Atom.to_string(k), v}
       {k, v} -> {k, v}
     end)
+  end
+
+  # ----- Shift overrides -----
+
+  @doc """
+  Effective shift for an employee on a specific date. Returns the
+  override's value if a row exists for (employee_id, date); otherwise
+  falls back to the employee's permanent `shift`.
+
+  Use this anywhere the answer "what shift is this person on, for
+  THIS particular date?" matters — daily roll call, late-cutoff
+  resolution, etc. Don't use it when you genuinely want the default
+  (e.g. when reading the employee profile).
+  """
+  def shift_for_date(%Employee{} = emp, %Date{} = date) do
+    override =
+      Repo.one(
+        from o in ShiftOverride,
+          where: o.employee_id == ^emp.id and o.date == ^date,
+          select: o.shift
+      )
+
+    override || emp.shift
+  end
+
+  def shift_for_date(employee_id, %Date{} = date) when is_integer(employee_id) do
+    Repo.one(
+      from o in ShiftOverride,
+        where: o.employee_id == ^employee_id and o.date == ^date,
+        select: o.shift
+    )
+  end
+
+  @doc """
+  Bulk fetch overrides for a date. Returns a `%{employee_id => shift}`
+  map — useful in daily_roll_call where we want one query for the
+  whole company instead of N+1.
+  """
+  def shift_overrides_for_date(company_id, %Date{} = date) do
+    from(o in ShiftOverride,
+      join: e in Employee,
+      on: e.id == o.employee_id,
+      where: e.company_id == ^company_id and o.date == ^date,
+      select: {o.employee_id, o.shift}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  @doc """
+  Create or replace an override. Idempotent: if an override already
+  exists for (employee, date), its shift is updated in place.
+
+  Setting `shift` to the employee's default doesn't auto-delete the
+  row — call `clear_shift_override/2` for that. We keep the row so
+  the admin can see "I deliberately set this back" vs "no override
+  was ever made", which matters when auditing later.
+  """
+  def set_shift_override(%Scope{} = scope, %Employee{} = emp, %Date{} = date, shift)
+      when is_binary(shift) do
+    unless Scope.admin?(scope), do: raise("admin_only")
+
+    existing =
+      Repo.one(
+        from o in ShiftOverride,
+          where: o.employee_id == ^emp.id and o.date == ^date
+      )
+
+    cs =
+      ShiftOverride.changeset(
+        existing || %ShiftOverride{},
+        %{employee_id: emp.id, date: date, shift: shift}
+      )
+
+    case existing do
+      nil -> Repo.insert(cs)
+      _ -> Repo.update(cs)
+    end
+  end
+
+  def clear_shift_override(%Scope{} = scope, %Employee{} = emp, %Date{} = date) do
+    unless Scope.admin?(scope), do: raise("admin_only")
+
+    {n, _} =
+      from(o in ShiftOverride,
+        where: o.employee_id == ^emp.id and o.date == ^date
+      )
+      |> Repo.delete_all()
+
+    {:ok, n}
   end
 end

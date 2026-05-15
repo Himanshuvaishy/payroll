@@ -91,6 +91,11 @@ defmodule PayrollWeb.Router do
     put "/employees/:id", EmployeeController, :update
     delete "/employees/:id", EmployeeController, :delete
     post "/employees/:id/reactivate", EmployeeController, :reactivate
+    # Per-day shift override. POST sets/updates the override for
+    # ?date=YYYY-MM-DD, DELETE clears it. Lookup is in
+    # Payroll.HR.shift_for_date/2.
+    post "/employees/:id/shift-override", EmployeeController, :set_shift_override
+    delete "/employees/:id/shift-override", EmployeeController, :clear_shift_override
 
     # Admin invitation management
     get "/invitations", InvitationController, :index

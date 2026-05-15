@@ -59,6 +59,51 @@ class _AdminDailyAttendanceScreenState
     }
   }
 
+  /// Per-day shift override — flips the employee between Kitchen
+  /// AM and PM for the SELECTED DATE only. Tomorrow they default
+  /// back to their permanent shift. Backed by the
+  /// /employees/:id/shift-override endpoint and the
+  /// `shift_overrides` table.
+  Future<void> _setShiftOverride(int empId, String newShift) async {
+    final dStr = DateFormat('yyyy-MM-dd').format(_date);
+    setState(() {
+      _err = null;
+      _info = null;
+    });
+    try {
+      await Api.instance.post(
+        '/employees/$empId/shift-override',
+        body: {'date': dStr, 'shift': newShift},
+      );
+      await _load();
+      if (!mounted) return;
+      setState(() => _info = 'Shift changed for $dStr only — reverts tomorrow.');
+    } on ApiException catch (e) {
+      setState(() => _err = e.message);
+    } catch (_) {
+      setState(() => _err = 'Could not change shift.');
+    }
+  }
+
+  Future<void> _clearShiftOverride(int empId) async {
+    final dStr = DateFormat('yyyy-MM-dd').format(_date);
+    setState(() {
+      _err = null;
+      _info = null;
+    });
+    try {
+      await Api.instance
+          .delete('/employees/$empId/shift-override?date=$dStr');
+      await _load();
+      if (!mounted) return;
+      setState(() => _info = 'Reverted to default shift.');
+    } on ApiException catch (e) {
+      setState(() => _err = e.message);
+    } catch (_) {
+      setState(() => _err = 'Could not clear override.');
+    }
+  }
+
   void _setStatus(int empId, String status) {
     setState(() {
       final e = _edits[empId];
@@ -337,7 +382,7 @@ class _AdminDailyAttendanceScreenState
                   style: const TextStyle(
                       color: kText, fontWeight: FontWeight.w500)),
               const SizedBox(height: 2),
-              Wrap(spacing: 6, children: [
+              Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 Text(r['employee_code'].toString(),
                     style: const TextStyle(
                         color: kMuted, fontSize: 11, fontFamily: 'monospace')),
@@ -351,6 +396,15 @@ class _AdminDailyAttendanceScreenState
                 if (r['status'] == 'no_record' && isPast)
                   const Text('❓ no record',
                       style: TextStyle(color: kMuted, fontSize: 11)),
+                // Per-day shift swap — kitchen team only. Tapping
+                // moves the employee to the other shift for THIS
+                // DATE; default is restored tomorrow.
+                if (r['shift'] == 'morning' || r['shift'] == 'evening')
+                  _shiftSwapChip(r),
+                if (r['shift_overridden'] == true)
+                  _overrideBadge(r),
+                if (r['shift_overridden'] == true)
+                  _revertChip(r),
               ]),
             ]),
           ),
@@ -370,6 +424,60 @@ class _AdminDailyAttendanceScreenState
                   active: ed.status == 'absent')),
         ]),
       ]),
+    );
+  }
+
+  Widget _shiftSwapChip(Map<String, dynamic> r) {
+    final empId = r['employee_id'] as int;
+    final currentShift = r['shift']?.toString() ?? 'morning';
+    final nextShift = currentShift == 'morning' ? 'evening' : 'morning';
+    final nextLabel = nextShift == 'morning' ? 'AM' : 'PM';
+    return InkWell(
+      onTap: () => _setShiftOverride(empId, nextShift),
+      borderRadius: BorderRadius.circular(99),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: kIndigo.withValues(alpha: 0.08),
+          border: Border.all(color: kIndigo.withValues(alpha: 0.35)),
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Text('🔄 to $nextLabel today',
+            style: const TextStyle(color: kIndigo, fontSize: 10, fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+
+  Widget _overrideBadge(Map<String, dynamic> r) {
+    final def = r['default_shift']?.toString();
+    final defLabel = def == 'morning' ? 'AM' : (def == 'evening' ? 'PM' : (def ?? '—').toUpperCase());
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: kAmber.withValues(alpha: 0.12),
+        border: Border.all(color: kAmber.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text('today only · default $defLabel',
+          style: const TextStyle(color: kAmberDark, fontSize: 9, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _revertChip(Map<String, dynamic> r) {
+    final empId = r['employee_id'] as int;
+    return InkWell(
+      onTap: () => _clearShiftOverride(empId),
+      borderRadius: BorderRadius.circular(99),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: kBorder),
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: const Text('✕ revert',
+            style: TextStyle(color: kSubText, fontSize: 10)),
+      ),
     );
   }
 

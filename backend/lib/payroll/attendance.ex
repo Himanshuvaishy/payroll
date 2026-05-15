@@ -520,9 +520,17 @@ defmodule Payroll.Attendance do
       |> Repo.all()
       |> Map.new(fn l -> {l.employee_id, l} end)
 
+    # Per-day shift overrides — if admin flipped someone from morning
+    # to evening for this specific date, surface the effective shift
+    # in the response so the UI buckets them under the right section.
+    # The employee's default `shift` is still returned as
+    # `default_shift` so the UI can show "moved from morning today".
+    overrides_for_day = Payroll.HR.shift_overrides_for_date(company_id, date)
+
     Enum.map(employees, fn e ->
       l = Map.get(logs, e.id)
       r = Map.get(leaves, e.id)
+      effective_shift = Map.get(overrides_for_day, e.id, e.shift)
 
       {status, source} =
         cond do
@@ -547,7 +555,14 @@ defmodule Payroll.Attendance do
         employee_id: e.id,
         name: e.user && e.user.name,
         employee_code: e.employee_code,
-        shift: e.shift,
+        # `shift` is the EFFECTIVE shift for this date (after applying
+        # any override). The UI buckets employees on this field. The
+        # permanent default is returned as `default_shift` so the UI
+        # can show "Moved to evening (default morning)" when the two
+        # differ.
+        shift: effective_shift,
+        default_shift: e.shift,
+        shift_overridden: effective_shift != e.shift,
         status: status,
         source: source,
         reason: (r && r.reason) || (l && l.late_reason),

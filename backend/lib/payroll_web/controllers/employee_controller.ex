@@ -584,4 +584,66 @@ defmodule PayrollWeb.EmployeeController do
       Enum.reduce(opts, msg, fn {k, v}, acc -> String.replace(acc, "%{#{k}}", to_string(v)) end)
     end)
   end
+
+  @doc """
+  Set or replace a one-day shift override.
+
+      POST /api/v1/employees/:id/shift-override
+      body: { "date": "YYYY-MM-DD", "shift": "morning" | "evening" | "tech" | "ops" }
+
+  Admin-only. If `shift` matches the employee's default `shift`, the
+  override is still stored — to clear, hit DELETE on the same path
+  with `?date=YYYY-MM-DD`.
+  """
+  def set_shift_override(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      emp = HR.get_employee!(scope, id)
+
+      with {:ok, date} <- parse_iso_date(params["date"]),
+           shift when is_binary(shift) <- params["shift"],
+           true <- shift in Payroll.HR.ShiftOverride.valid_shifts() do
+        case HR.set_shift_override(scope, emp, date, shift) do
+          {:ok, o} ->
+            json(conn, %{data: %{date: o.date, shift: o.shift, employee_id: o.employee_id}})
+
+          {:error, cs} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{errors: changeset_errors(cs)})
+        end
+      else
+        _ ->
+          conn
+          |> put_status(:bad_request)
+          |> json(%{error: "expected: { date: YYYY-MM-DD, shift: one of morning/evening/tech/ops }"})
+      end
+    end
+  end
+
+  @doc """
+  Remove the override so the employee's default `shift` applies on
+  that date.
+
+      DELETE /api/v1/employees/:id/shift-override?date=YYYY-MM-DD
+  """
+  def clear_shift_override(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      emp = HR.get_employee!(scope, id)
+
+      with {:ok, date} <- parse_iso_date(params["date"]) do
+        {:ok, n} = HR.clear_shift_override(scope, emp, date)
+        json(conn, %{data: %{cleared: n}})
+      else
+        _ ->
+          conn |> put_status(:bad_request) |> json(%{error: "expected ?date=YYYY-MM-DD"})
+      end
+    end
+  end
+
+  defp parse_iso_date(nil), do: :error
+  defp parse_iso_date(""), do: :error
+  defp parse_iso_date(s) when is_binary(s), do: Date.from_iso8601(s)
+  defp parse_iso_date(_), do: :error
 end
