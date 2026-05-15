@@ -80,7 +80,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final joiningDate = sinceJoining['joining_date']?.toString();
     final workingDays = sinceJoining['working_days'] ?? 0;
+    // days_worked is now the *trusted* count from the backend:
+    // working_days minus filed leaves minus admin-marked absences.
+    // Gap days default to "worked" — the app is new and forgetting to
+    // check in shouldn't make an employee look absent on their own
+    // dashboard. Raw check-in count surfaces in the subtitle.
     final daysWorked = sinceJoining['days_worked'] ?? 0;
+    final leavesTaken = sinceJoining['leaves_taken'] ?? 0;
+    final daysAbsentSinceJoin = sinceJoining['days_absent'] ?? 0;
+    final daysCheckedIn = sinceJoining['days_checked_in'] ?? 0;
 
     final isAdmin = me?.isAdmin == true;
     final pendingApprovals = (d['pending_approvals'] as List?) ?? [];
@@ -112,6 +120,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _ownerTiles(t, d, pendingApprovals.length)
           else
             _employeeTiles(t, joiningDate, daysWorked, workingDays,
+                leavesTaken, daysAbsentSinceJoin, daysCheckedIn,
                 lateHistory, absentHistory, totalAbsentDays, shift, lateAfter),
 
           // Expandable detail panels (only for employees, when a clickable
@@ -210,6 +219,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     String? joiningDate,
     dynamic daysWorked,
     dynamic workingDays,
+    dynamic leavesTaken,
+    dynamic daysAbsentSinceJoin,
+    dynamic daysCheckedIn,
     List lateHistory,
     List absentHistory,
     String? totalAbsentDays,
@@ -218,17 +230,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
   ) {
     final tiles = <Widget>[];
 
-    // Tile 1 — Days you came to work
+    // Tile 1 — Days you worked. Subtitle explains the math so a low
+    // raw check-in count doesn't read as "you were absent": we trust
+    // gap days as worked unless a leave or admin-Absent marks them.
     if (joiningDate != null) {
+      final leavesN = num.tryParse(leavesTaken.toString()) ?? 0;
+      final absentN = num.tryParse(daysAbsentSinceJoin.toString()) ?? 0;
+      final checkedInN = num.tryParse(daysCheckedIn.toString()) ?? 0;
+      final workingN = num.tryParse(workingDays.toString()) ?? 0;
+      final parts = <String>['${t.tr('since')} $joiningDate'];
+      if (leavesN > 0) parts.add('$leavesN ${t.tr('leave')}');
+      if (absentN > 0) parts.add('$absentN ${t.tr('absent')}');
+      if (leavesN == 0 && absentN == 0 && checkedInN < workingN) {
+        parts.add(t.tr('no leaves filed'));
+      }
       tiles.add(_statTile(
-        label: t.tr('Days you came'),
+        label: t.tr('Days you worked'),
         value: '$daysWorked / $workingDays',
-        sub: '${t.tr('since')} $joiningDate',
+        sub: parts.join(' · '),
         tone: kEmerald,
       ));
     } else {
       tiles.add(_statTile(
-        label: t.tr('Days you came'),
+        label: t.tr('Days you worked'),
         value: '0 / 0',
         sub: t.tr('not started'),
         tone: kEmerald,

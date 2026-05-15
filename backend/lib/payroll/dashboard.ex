@@ -298,7 +298,14 @@ defmodule Payroll.Dashboard do
   joining date and `today` (inclusive on both ends).
   """
   def since_joining(%Scope{} = scope, %Employee{date_of_joining: nil}, _today) do
-    %{joining_date: nil, working_days: 0, days_worked: 0}
+    %{
+      joining_date: nil,
+      working_days: 0,
+      days_worked: 0,
+      days_checked_in: 0,
+      leaves_taken: 0,
+      days_absent: 0
+    }
     |> Map.put(:company_id, Scope.company_id(scope))
   end
 
@@ -307,7 +314,14 @@ defmodule Payroll.Dashboard do
 
     # If joining is in the future, return zeros (defensive)
     if Date.compare(joining, today) == :gt do
-      %{joining_date: joining, working_days: 0, days_worked: 0}
+      %{
+        joining_date: joining,
+        working_days: 0,
+        days_worked: 0,
+        days_checked_in: 0,
+        leaves_taken: 0,
+        days_absent: 0
+      }
     else
       company_id = Scope.company_id(scope)
 
@@ -322,7 +336,11 @@ defmodule Payroll.Dashboard do
 
       working_days = count_working_days(joining, today, holidays)
 
-      days_worked =
+      # Raw count of attendance_log rows — what the app actually
+      # recorded. Kept around for transparency but no longer the
+      # primary "days worked" metric (the app rollout is recent
+      # and most employees worked many days without check-in).
+      days_checked_in =
         from(l in AttendanceLog,
           where:
             l.employee_id == ^employee.id and l.work_date >= ^joining and
@@ -330,12 +348,73 @@ defmodule Payroll.Dashboard do
           select: count(l.id, :distinct)
         )
         |> Repo.one()
+        |> Kernel.||(0)
+
+      # Days explicitly marked Absent by admin in attendance review.
+      # We trust these as real (admin took an action). Gap days
+      # WITHOUT a check-in and WITHOUT a leave default to "worked"
+      # — Himanshu's request: if he didn't take leave, he was at
+      # work, even if he forgot to open the app.
+      days_absent =
+        from(l in AttendanceLog,
+          where:
+            l.employee_id == ^employee.id and l.work_date >= ^joining and
+              l.work_date <= ^today and l.review_status == "absent",
+          select: count(l.id, :distinct)
+        )
+        |> Repo.one()
+        |> Kernel.||(0)
+
+      leaves_taken_dec =
+        from(r in LeaveRequest,
+          where:
+            r.employee_id == ^employee.id and r.status == "approved" and
+              r.start_date >= ^joining and r.start_date <= ^today,
+          select: sum(r.days)
+        )
+        |> Repo.one()
+        |> Kernel.||(Decimal.new(0))
+
+      # Pre-existing rows can come back as a float; normalise.
+      leaves_taken_dec = to_decimal(leaves_taken_dec)
+
+      # default-to-worked: working_days minus leaves minus admin-marked
+      # absences. If neither leave nor absent record exists, the day
+      # counts as worked. Half-day leaves contribute 0.5.
+      days_worked_dec =
+        Decimal.new(working_days)
+        |> Decimal.sub(leaves_taken_dec)
+        |> Decimal.sub(Decimal.new(days_absent))
+        |> Decimal.max(Decimal.new(0))
 
       %{
         joining_date: joining,
         working_days: working_days,
-        days_worked: days_worked || 0
+        # Both fields surfaced as number-able values; the frontend
+        # picks a sensible display. days_worked may be fractional
+        # if half-day leaves are in play.
+        days_worked: decimal_to_number(days_worked_dec),
+        days_checked_in: days_checked_in,
+        leaves_taken: decimal_to_number(leaves_taken_dec),
+        days_absent: days_absent
       }
+    end
+  end
+
+  # Pre-existing rows can come back as a float; normalise.
+  defp to_decimal(%Decimal{} = d), do: d
+  defp to_decimal(n) when is_integer(n), do: Decimal.new(n)
+  defp to_decimal(n) when is_float(n), do: Decimal.from_float(n)
+  defp to_decimal(n) when is_binary(n), do: Decimal.new(n)
+  defp to_decimal(_), do: Decimal.new(0)
+
+  # Render a Decimal as an integer when it has no fractional part,
+  # otherwise as a float — keeps the JSON tidy (15 vs 15.0).
+  defp decimal_to_number(%Decimal{} = d) do
+    if Decimal.equal?(d, Decimal.round(d, 0)) do
+      Decimal.to_integer(Decimal.round(d, 0))
+    else
+      Decimal.to_float(d)
     end
   end
 

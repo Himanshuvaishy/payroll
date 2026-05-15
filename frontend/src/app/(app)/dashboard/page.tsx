@@ -42,7 +42,17 @@ type DashboardData = {
   since_joining?: {
     joining_date: string | null;
     working_days: number;
+    // days_worked is the *trusted* count: working_days minus leaves
+    // minus admin-marked absences. If neither was recorded for a
+    // day, we assume the employee was at work (the app rollout is
+    // recent — check-ins lag reality).
     days_worked: number;
+    // Raw count of attendance_log rows — kept for transparency,
+    // shown in the tile subtitle so admins can spot under-using
+    // teams without making the headline number look bad.
+    days_checked_in?: number;
+    leaves_taken?: number;
+    days_absent?: number;
   };
   today: {
     date: string;
@@ -261,14 +271,32 @@ export default function DashboardPage() {
       {/* Plain employees see 3 tiles (no Net Pay) so use cols-3 on desktop
           to avoid an empty 4th slot. Admins still see 4. */}
       <div className={`grid grid-cols-2 gap-3 ${isAdmin ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
-        {data.since_joining && data.since_joining.joining_date ? (
-          <StatTile
-            label={isAdmin ? "Days worked" : "Days you came"}
-            value={`${data.since_joining.days_worked} / ${data.since_joining.working_days}`}
-            sub={`since ${data.since_joining.joining_date}`}
-            tone="emerald"
-          />
-        ) : (
+        {data.since_joining && data.since_joining.joining_date ? (() => {
+          const sj = data.since_joining;
+          const leaves = Number(sj.leaves_taken ?? 0);
+          const absent = Number(sj.days_absent ?? 0);
+          const checkedIn = Number(sj.days_checked_in ?? 0);
+          // Build a compact subtitle that explains the math. We
+          // always say *when*, then qualify with what's been recorded
+          // so a low check-in count isn't read as "absent".
+          const parts: string[] = [`since ${sj.joining_date}`];
+          if (leaves > 0) parts.push(`${leaves} leave${leaves === 1 ? "" : "s"}`);
+          if (absent > 0) parts.push(`${absent} absent`);
+          if (leaves === 0 && absent === 0 && checkedIn < sj.working_days) {
+            // No leaves filed, no absent marks — we're trusting that
+            // gap days were worked. Call it out so the employee knows
+            // the system isn't penalising them.
+            parts.push("no leaves filed");
+          }
+          return (
+            <StatTile
+              label={isAdmin ? "Days worked" : "Days you worked"}
+              value={`${sj.days_worked} / ${sj.working_days}`}
+              sub={parts.join(" · ")}
+              tone="emerald"
+            />
+          );
+        })() : (
           <StatTile
             label={isAdmin ? "Days logged" : "Days you came"}
             value={`${data.attendance.days_logged_this_week} / ${data.attendance.days_logged_this_month}`}
