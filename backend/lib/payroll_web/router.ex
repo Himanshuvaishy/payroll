@@ -141,6 +141,7 @@ defmodule PayrollWeb.Router do
     delete "/leave/requests/:id", LeaveController, :delete
 
     get "/reimbursements", ReimbursementController, :index
+    get "/reimbursements/by-employee", ReimbursementController, :by_employee
     get "/reimbursements/summary", ReimbursementController, :summary
     post "/reimbursements", ReimbursementController, :create
     patch "/reimbursements/:id", ReimbursementController, :update_status

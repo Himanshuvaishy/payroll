@@ -1,11 +1,12 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   api,
   type Claim,
   type ClaimSummary,
+  type EmployeeRollup,
   type ReimbursementType,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -187,17 +188,31 @@ export default function ReimbursementsPage() {
   const isAdmin = me?.role === "admin" || me?.role === "owner";
 
   const [items, setItems] = useState<Claim[]>([]);
+  const [rollups, setRollups] = useState<EmployeeRollup[]>([]);
   const [summary, setSummary] = useState<ClaimSummary | null>(null);
   const [types, setTypes] = useState<ReimbursementType[]>([]);
-  const [view, setView] = useState<View>(isAdmin ? "all" : "mine");
+  // Kept around so we can re-introduce a toggle later if needed; admins
+  // are locked to "all" via the !isAdmin guard on every render that
+  // touches it.
+  const [view] = useState<View>(isAdmin ? "all" : "mine");
   const [showForm, setShowForm] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [rejectingId, setRejectingId] = useState<number | null>(null);
+  // Per-employee expanded state for the admin rollup view. Maps
+  // employee_id -> their loaded claims (lazy-fetched on first expand).
+  const [expanded, setExpanded] = useState<Record<number, Claim[] | "loading" | undefined>>(
+    {}
+  );
 
   async function loadClaims() {
     const qs = view === "mine" ? "?mine=true" : "";
     const r = await api<{ data: Claim[] }>(`/reimbursements${qs}`);
     setItems(r.data);
+  }
+
+  async function loadRollups() {
+    const r = await api<{ data: EmployeeRollup[] }>(`/reimbursements/by-employee`);
+    setRollups(r.data);
   }
 
   async function loadSummary() {
@@ -212,7 +227,41 @@ export default function ReimbursementsPage() {
   }
 
   async function refresh() {
-    await Promise.all([loadClaims(), loadSummary()]);
+    if (isAdmin) {
+      // Refresh rollup + summary + any currently-expanded employees.
+      const expandedIds = Object.keys(expanded)
+        .map(Number)
+        .filter((id) => Array.isArray(expanded[id]));
+      await Promise.all([
+        loadRollups(),
+        loadSummary(),
+        ...expandedIds.map((id) => loadEmployeeClaims(id)),
+      ]);
+    } else {
+      await Promise.all([loadClaims(), loadSummary()]);
+    }
+  }
+
+  async function loadEmployeeClaims(employeeId: number) {
+    setExpanded((s) => ({ ...s, [employeeId]: "loading" }));
+    const r = await api<{ data: Claim[] }>(
+      `/reimbursements?employee_id=${employeeId}`
+    );
+    setExpanded((s) => ({ ...s, [employeeId]: r.data }));
+  }
+
+  function toggleEmployee(employeeId: number) {
+    setExpanded((s) => {
+      if (s[employeeId] !== undefined) {
+        const next = { ...s };
+        delete next[employeeId];
+        return next;
+      }
+      return { ...s, [employeeId]: "loading" };
+    });
+    if (expanded[employeeId] === undefined) {
+      void loadEmployeeClaims(employeeId);
+    }
   }
 
   useEffect(() => {
@@ -263,7 +312,9 @@ export default function ReimbursementsPage() {
             Reimbursements
           </h1>
           <p className="mt-1 text-xs text-slate-600">
-            Submit organisational expenses you paid out of pocket. Attach receipts and we&apos;ll route them for approval.
+            {isAdmin
+              ? "Review and act on reimbursement claims submitted by employees."
+              : "Submit organisational expenses you paid out of pocket. Attach receipts and we'll route them for approval."}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -275,22 +326,19 @@ export default function ReimbursementsPage() {
               Manage types
             </Link>
           )}
-          {isAdmin && (
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
-              <ViewTab active={view === "all"} onClick={() => setView("all")}>
-                All claims
-              </ViewTab>
-              <ViewTab active={view === "mine"} onClick={() => setView("mine")}>
-                My claims
-              </ViewTab>
-            </div>
+          {/* Admins/owners are a pure management role here — no "My claims"
+              toggle and no "New claim" button. They review what employees
+              submit. If an owner ever needs to file a personal expense,
+              they can do it via an employee account or we'll add it back
+              behind a setting. */}
+          {!isAdmin && (
+            <button
+              onClick={() => setShowForm((v) => !v)}
+              className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+            >
+              {showForm ? "Cancel" : "New claim"}
+            </button>
           )}
-          <button
-            onClick={() => setShowForm((v) => !v)}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
-          >
-            {showForm ? "Cancel" : "New claim"}
-          </button>
         </div>
       </div>
 
@@ -323,19 +371,35 @@ export default function ReimbursementsPage() {
         />
       )}
 
-      <ClaimsTable
-        id="past-requests"
-        items={items}
-        isAdmin={isAdmin}
-        view={view}
-        busyId={busyId}
-        rejectingId={rejectingId}
-        onApprove={(id) => doAction(id, "approve")}
-        onPay={(id) => doAction(id, "pay")}
-        onStartReject={(id) => setRejectingId(id)}
-        onCancelReject={() => setRejectingId(null)}
-        onReject={doReject}
-      />
+      {isAdmin ? (
+        <EmployeeRollupTable
+          id="past-requests"
+          rollups={rollups}
+          expanded={expanded}
+          onToggle={toggleEmployee}
+          busyId={busyId}
+          rejectingId={rejectingId}
+          onApprove={(id) => doAction(id, "approve")}
+          onPay={(id) => doAction(id, "pay")}
+          onStartReject={(id) => setRejectingId(id)}
+          onCancelReject={() => setRejectingId(null)}
+          onReject={doReject}
+        />
+      ) : (
+        <ClaimsTable
+          id="past-requests"
+          items={items}
+          isAdmin={false}
+          view={view}
+          busyId={busyId}
+          rejectingId={rejectingId}
+          onApprove={(id) => doAction(id, "approve")}
+          onPay={(id) => doAction(id, "pay")}
+          onStartReject={(id) => setRejectingId(id)}
+          onCancelReject={() => setRejectingId(null)}
+          onReject={doReject}
+        />
+      )}
     </div>
   );
 }
@@ -440,6 +504,230 @@ function AttachmentChips({ atts }: { atts?: Claim["attachments"] }) {
         </a>
       ))}
     </div>
+  );
+}
+
+function EmployeeRollupTable({
+  id,
+  rollups,
+  expanded,
+  onToggle,
+  busyId,
+  rejectingId,
+  onApprove,
+  onPay,
+  onStartReject,
+  onCancelReject,
+  onReject,
+}: {
+  id?: string;
+  rollups: EmployeeRollup[];
+  expanded: Record<number, Claim[] | "loading" | undefined>;
+  onToggle: (employeeId: number) => void;
+  busyId: number | null;
+  rejectingId: number | null;
+  onApprove: (id: number) => void;
+  onPay: (id: number) => void;
+  onStartReject: (id: number) => void;
+  onCancelReject: () => void;
+  onReject: (id: number, reason: string) => void;
+}) {
+  return (
+    <section id={id} className="rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-slate-800">By employee</h2>
+        <span className="text-xs text-slate-500">{rollups.length} employee(s)</span>
+      </div>
+      {rollups.length === 0 ? (
+        <p className="text-sm text-slate-600">No claims submitted yet.</p>
+      ) : (
+        <div className="overflow-x-auto -mx-5 px-5">
+          <table className="w-full text-sm min-w-[820px]">
+            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="pb-2 w-6"></th>
+                <th className="pb-2">Employee</th>
+                <th className="pb-2">Breakdown</th>
+                <th className="pb-2 text-right">Total claims</th>
+                <th className="pb-2 text-right">Total amount</th>
+                <th className="pb-2 text-right">Last claim</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rollups.map((r) => {
+                const isOpen = expanded[r.employee_id] !== undefined;
+                const claims = expanded[r.employee_id];
+                return (
+                  <Fragment key={r.employee_id}>
+                    <tr
+                      className={`cursor-pointer border-b border-slate-200/50 transition hover:bg-indigo-50/40 ${
+                        isOpen ? "bg-indigo-50/40" : ""
+                      }`}
+                      onClick={() => onToggle(r.employee_id)}
+                    >
+                      <td className="py-2 text-slate-500 text-xs">
+                        {isOpen ? "▾" : "▸"}
+                      </td>
+                      <td className="py-2">
+                        <div className="font-medium">{r.employee_name || "—"}</div>
+                        <div className="text-xs text-slate-600 font-mono">
+                          {r.employee_code}
+                        </div>
+                      </td>
+                      <td className="py-2">
+                        <RollupChips r={r} />
+                      </td>
+                      <td className="py-2 text-right font-medium">{r.total_count}</td>
+                      <td className="py-2 text-right font-medium">
+                        ₹{inr(r.total_amount)}
+                      </td>
+                      <td className="py-2 text-right text-xs text-slate-500">
+                        {formatDate(r.last_claim_at)}
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="bg-slate-50">
+                        <td colSpan={6} className="p-0">
+                          <div className="border-l-2 border-indigo-200 px-5 py-4">
+                            {claims === "loading" ? (
+                              <p className="text-xs text-slate-500">Loading claims…</p>
+                            ) : !claims || claims.length === 0 ? (
+                              <p className="text-xs text-slate-500">
+                                No claims to show.
+                              </p>
+                            ) : (
+                              <ExpandedClaimsList
+                                claims={claims}
+                                busyId={busyId}
+                                rejectingId={rejectingId}
+                                onApprove={onApprove}
+                                onPay={onPay}
+                                onStartReject={onStartReject}
+                                onCancelReject={onCancelReject}
+                                onReject={onReject}
+                              />
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RollupChips({ r }: { r: EmployeeRollup }) {
+  const chips: { label: string; count: number; amount: string | number; tone: string }[] = [
+    { label: "pending", count: r.pending_count, amount: r.pending_amount, tone: "amber" },
+    { label: "approved", count: r.approved_count, amount: r.approved_amount, tone: "emerald" },
+    { label: "paid", count: r.paid_count, amount: r.paid_amount, tone: "indigo" },
+    { label: "rejected", count: r.rejected_count, amount: r.rejected_amount, tone: "rose" },
+  ];
+  const palette: Record<string, string> = {
+    amber: "bg-amber-100 text-amber-700",
+    emerald: "bg-emerald-100 text-emerald-700",
+    indigo: "bg-indigo-100 text-indigo-700",
+    rose: "bg-rose-100 text-rose-700",
+  };
+  return (
+    <div className="flex flex-wrap gap-1">
+      {chips
+        .filter((c) => c.count > 0)
+        .map((c) => (
+          <span
+            key={c.label}
+            className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${palette[c.tone]}`}
+          >
+            {c.count} {c.label} · ₹{inr(c.amount)}
+          </span>
+        ))}
+      {chips.every((c) => c.count === 0) && (
+        <span className="text-xs text-slate-400">—</span>
+      )}
+    </div>
+  );
+}
+
+function ExpandedClaimsList({
+  claims,
+  busyId,
+  rejectingId,
+  onApprove,
+  onPay,
+  onStartReject,
+  onCancelReject,
+  onReject,
+}: {
+  claims: Claim[];
+  busyId: number | null;
+  rejectingId: number | null;
+  onApprove: (id: number) => void;
+  onPay: (id: number) => void;
+  onStartReject: (id: number) => void;
+  onCancelReject: () => void;
+  onReject: (id: number, reason: string) => void;
+}) {
+  return (
+    <ul className="space-y-3">
+      {claims.map((c) => (
+        <li
+          key={c.id}
+          className="rounded-lg border border-slate-200 bg-white p-3"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-slate-800">
+                  {c.reimbursement_type?.name || c.category || "—"}
+                </span>
+                <StatusPill status={c.status} />
+                <span className="text-xs text-slate-500">
+                  {formatDate(c.expense_date || c.inserted_at)}
+                </span>
+              </div>
+              {c.description && (
+                <div className="mt-1 text-xs text-slate-600">{c.description}</div>
+              )}
+              {renderDetailsInline(c.details)}
+              {c.status === "rejected" && c.reject_reason && (
+                <div className="mt-1 text-xs text-rose-600">
+                  Rejected: {c.reject_reason}
+                </div>
+              )}
+              <div className="mt-2">
+                <AttachmentChips atts={c.attachments} />
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-sm font-semibold">₹{inr(c.amount)}</div>
+              <div className="mt-2 whitespace-nowrap">
+                {rejectingId === c.id ? (
+                  <InlineReject
+                    busy={busyId === c.id}
+                    onCancel={onCancelReject}
+                    onSubmit={(reason) => onReject(c.id, reason)}
+                  />
+                ) : (
+                  <ActionButtons
+                    claim={c}
+                    busy={busyId === c.id}
+                    onApprove={() => onApprove(c.id)}
+                    onReject={() => onStartReject(c.id)}
+                    onPay={() => onPay(c.id)}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 

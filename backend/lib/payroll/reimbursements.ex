@@ -144,6 +144,53 @@ defmodule Payroll.Reimbursements do
   end
 
   @doc """
+  Admin view: rollup per employee with count + total ₹ for every status
+  bucket plus a grand total. The admin reimbursements page renders this
+  as the master list; clicking an employee drills into their full claims
+  via `list_claims(scope, employee_id: id)`.
+
+  Ordered by pending count desc (most-urgent first), then most recent
+  claim, so admin sees who they need to act on at the top.
+  """
+  def list_by_employee(%Scope{} = scope) do
+    company_id = Scope.company_id(scope)
+
+    from(c in Claim,
+      join: e in Employee,
+      on: c.employee_id == e.id,
+      left_join: u in assoc(e, :user),
+      where: e.company_id == ^company_id,
+      group_by: [e.id, e.employee_code, u.name, u.email],
+      select: %{
+        employee_id: e.id,
+        employee_code: e.employee_code,
+        employee_name: u.name,
+        employee_email: u.email,
+        total_count: count(c.id),
+        total_amount: coalesce(sum(c.amount), 0),
+        pending_count: fragment("COUNT(*) FILTER (WHERE ? = 'pending')", c.status),
+        pending_amount:
+          fragment("COALESCE(SUM(?) FILTER (WHERE ? = 'pending'), 0)", c.amount, c.status),
+        approved_count: fragment("COUNT(*) FILTER (WHERE ? = 'approved')", c.status),
+        approved_amount:
+          fragment("COALESCE(SUM(?) FILTER (WHERE ? = 'approved'), 0)", c.amount, c.status),
+        paid_count: fragment("COUNT(*) FILTER (WHERE ? = 'paid')", c.status),
+        paid_amount:
+          fragment("COALESCE(SUM(?) FILTER (WHERE ? = 'paid'), 0)", c.amount, c.status),
+        rejected_count: fragment("COUNT(*) FILTER (WHERE ? = 'rejected')", c.status),
+        rejected_amount:
+          fragment("COALESCE(SUM(?) FILTER (WHERE ? = 'rejected'), 0)", c.amount, c.status),
+        last_claim_at: max(c.inserted_at)
+      },
+      order_by: [
+        desc: fragment("COUNT(*) FILTER (WHERE ? = 'pending')", c.status),
+        desc: max(c.inserted_at)
+      ]
+    )
+    |> Repo.all()
+  end
+
+  @doc """
   Summary card data for the employee dashboard — 4 status buckets with
   count + total amount each. Filtered to the given employee_id if provided,
   otherwise covers the whole company.

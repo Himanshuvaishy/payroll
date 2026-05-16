@@ -210,6 +210,24 @@ export type ClaimSummary = {
   rejected: ClaimSummaryBucket;
 };
 
+export type EmployeeRollup = {
+  employee_id: number;
+  employee_code: string;
+  employee_name: string | null;
+  employee_email: string | null;
+  total_count: number;
+  total_amount: string | number;
+  pending_count: number;
+  pending_amount: string | number;
+  approved_count: number;
+  approved_amount: string | number;
+  paid_count: number;
+  paid_amount: string | number;
+  rejected_count: number;
+  rejected_amount: string | number;
+  last_claim_at: string;
+};
+
 export type PayRun = {
   id: number;
   period_start: string;

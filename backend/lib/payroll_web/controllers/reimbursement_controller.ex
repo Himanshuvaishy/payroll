@@ -10,16 +10,23 @@ defmodule PayrollWeb.ReimbursementController do
   def index(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
     # Admins see all claims by default; pass ?mine=true to scope to themselves.
     # Non-admins always see only their own.
+    # Admins can also pass ?employee_id=N to drill into one employee's claims
+    # (used by the by-employee rollup expand-inline UI).
     mine_only? = params["mine"] == "true" or not Scope.admin?(scope)
 
     opts =
-      if mine_only? do
-        case HR.get_employee_for_user(scope, user.id) do
-          nil -> [employee_id: -1]
-          emp -> [employee_id: emp.id]
-        end
-      else
-        []
+      cond do
+        mine_only? ->
+          case HR.get_employee_for_user(scope, user.id) do
+            nil -> [employee_id: -1]
+            emp -> [employee_id: emp.id]
+          end
+
+        Scope.admin?(scope) and is_integer(parse_int(params["employee_id"])) ->
+          [employee_id: parse_int(params["employee_id"])]
+
+        true ->
+          []
       end
 
     opts =
@@ -29,6 +36,19 @@ defmodule PayrollWeb.ReimbursementController do
       end
 
     json(conn, %{data: Enum.map(Reimbursements.list_claims(scope, opts), &render_claim/1)})
+  end
+
+  @doc """
+  Admin-only rollup of reimbursements grouped by employee. Returns
+  per-employee count + amount for each status bucket, ordered with
+  most-pending at the top.
+  """
+  def by_employee(%{assigns: %{scope: scope}} = conn, _params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      json(conn, %{data: Reimbursements.list_by_employee(scope)})
+    end
   end
 
   @doc """
