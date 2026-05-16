@@ -79,8 +79,8 @@ function shiftLabel(shift: string): string {
 // House; a future refactor could fetch them dynamically from /company.
 const CUTOFF_IST_MIN: Record<string, number> = {
   morning: 7 * 60 + 15, // 07:15 — Kitchen AM (07:00 start + 15-min grace)
-  tech: 9 * 60 + 30, // 09:30 — Tech (09:00 start + 30-min grace)
-  ops: 9 * 60 + 30, // 09:30 — Ops
+  tech: 9 * 60 + 15, // 09:15 — Tech (09:00 start + 15-min grace)
+  ops: 9 * 60 + 15, // 09:15 — Ops (09:00 start + 15-min grace)
   evening: 14 * 60 + 15, // 14:15 — Kitchen PM (14:00 start + 15-min grace)
 };
 
