@@ -73,21 +73,78 @@ function shiftLabel(shift: string): string {
   }
 }
 
-// Cutoff (in IST minutes-since-midnight) for each shift. Must match what
-// the backend's `late?/2` uses in dashboard.ex. Tweak here when those
-// values change — these are the company-level defaults for The Salad
-// House; a future refactor could fetch them dynamically from /company.
-const CUTOFF_IST_MIN: Record<string, number> = {
-  morning: 7 * 60 + 15, // 07:15 — Kitchen AM (07:00 start + 15-min grace)
-  tech: 9 * 60 + 15, // 09:15 — Tech (09:00 start + 15-min grace)
-  ops: 9 * 60 + 15, // 09:15 — Ops (09:00 start + 15-min grace)
-  evening: 14 * 60 + 15, // 14:15 — Kitchen PM (14:00 start + 15-min grace)
+// Per-company shift timings. Used to compute the late-by badge AND
+// rendered in the inline settings panel at the bottom of this page
+// so admin can edit them without leaving the Daily view.
+type CompanyTimings = {
+  morning_start_time: string;
+  morning_late_after_time: string;
+  evening_start_time: string;
+  evening_late_after_time: string;
+  tech_start_time: string;
+  tech_late_after_time: string;
+  ops_start_time: string;
+  ops_late_after_time: string;
 };
 
+// Fallback used while /company is loading or if a field comes back
+// blank. Keep in sync with the Company schema defaults so the math
+// doesn't go silently wrong if the API hiccups.
+const DEFAULT_TIMINGS: CompanyTimings = {
+  morning_start_time: "07:00",
+  morning_late_after_time: "07:15",
+  evening_start_time: "15:00",
+  evening_late_after_time: "15:15",
+  tech_start_time: "09:00",
+  tech_late_after_time: "09:15",
+  ops_start_time: "09:00",
+  ops_late_after_time: "09:15",
+};
+
+// Parse "HH:MM" → minutes-since-midnight. Returns null on garbage so
+// callers can fall back; we treat that as 8 AM by convention (see
+// cutoffMinForShift below).
+function parseHHMM(s: string | null | undefined): number | null {
+  if (!s) return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+// Resolve the late-cutoff (IST minutes) for a given shift code from
+// the live company config. Falls back to DEFAULT_TIMINGS, then to
+// 08:00 as a last-resort sanity value.
+function cutoffMinForShift(
+  shift: string,
+  timings: CompanyTimings | null,
+): number {
+  const t = timings ?? DEFAULT_TIMINGS;
+  const key =
+    shift === "morning"
+      ? "morning_late_after_time"
+      : shift === "evening"
+        ? "evening_late_after_time"
+        : shift === "tech"
+          ? "tech_late_after_time"
+          : shift === "ops"
+            ? "ops_late_after_time"
+            : null;
+  if (!key) return 8 * 60;
+  return parseHHMM(t[key as keyof CompanyTimings]) ?? 8 * 60;
+}
+
 // How long the employee was late vs their shift cutoff, expressed as
-// "1h 12m" / "27m" / "<1m". Used on the pending-review card.
-function lateBy(checkInIso: string, shift: string): string {
-  const cutoff = CUTOFF_IST_MIN[shift] ?? 8 * 60;
+// "1h 12m" / "27m" / "<1m". Used on the pending-review card and the
+// per-row chip on each Daily entry.
+function lateBy(
+  checkInIso: string,
+  shift: string,
+  timings: CompanyTimings | null,
+): string {
+  const cutoff = cutoffMinForShift(shift, timings);
   const utc = new Date(checkInIso);
   // Convert UTC to IST (UTC+5:30)
   const istMs = utc.getTime() + 5.5 * 60 * 60 * 1000;
@@ -115,6 +172,85 @@ export default function DailyAttendancePage() {
   // Rows the admin has explicitly interacted with (clicked a status button
   // or typed in the reason field). Only these get the per-row Save button.
   const [touched, setTouched] = useState<Set<number>>(new Set());
+
+  // Live company timings, pulled from /company. Drives the late-by
+  // chip math AND the settings panel at the bottom. Null while
+  // loading; fall back to DEFAULT_TIMINGS via cutoffMinForShift().
+  const [timings, setTimings] = useState<CompanyTimings | null>(null);
+
+  // Editable draft of the settings panel — separate from `timings`
+  // so admin's in-progress typing isn't clobbered by a background
+  // /company refetch. Synced from `timings` on initial load and
+  // after a successful save.
+  const [timingsDraft, setTimingsDraft] = useState<CompanyTimings>(DEFAULT_TIMINGS);
+  const [timingsOpen, setTimingsOpen] = useState(false);
+  const [savingTimings, setSavingTimings] = useState(false);
+
+  async function loadTimings() {
+    try {
+      const r = await api<{ data: Partial<CompanyTimings> }>("/company");
+      const t: CompanyTimings = {
+        morning_start_time: r.data.morning_start_time ?? DEFAULT_TIMINGS.morning_start_time,
+        morning_late_after_time:
+          r.data.morning_late_after_time ?? DEFAULT_TIMINGS.morning_late_after_time,
+        evening_start_time: r.data.evening_start_time ?? DEFAULT_TIMINGS.evening_start_time,
+        evening_late_after_time:
+          r.data.evening_late_after_time ?? DEFAULT_TIMINGS.evening_late_after_time,
+        tech_start_time: r.data.tech_start_time ?? DEFAULT_TIMINGS.tech_start_time,
+        tech_late_after_time:
+          r.data.tech_late_after_time ?? DEFAULT_TIMINGS.tech_late_after_time,
+        ops_start_time: r.data.ops_start_time ?? DEFAULT_TIMINGS.ops_start_time,
+        ops_late_after_time:
+          r.data.ops_late_after_time ?? DEFAULT_TIMINGS.ops_late_after_time,
+      };
+      setTimings(t);
+      setTimingsDraft(t);
+    } catch {
+      // /company is non-critical for the page; lateBy() falls back
+      // to DEFAULT_TIMINGS so the rest of the page still works.
+    }
+  }
+
+  async function saveTimings() {
+    // Validate: each `late_after` must be at or after its `start`.
+    // Otherwise we'd flag on-time check-ins as late.
+    const pairs: [string, string, string][] = [
+      ["Kitchen AM", timingsDraft.morning_start_time, timingsDraft.morning_late_after_time],
+      ["Kitchen PM", timingsDraft.evening_start_time, timingsDraft.evening_late_after_time],
+      ["Tech team", timingsDraft.tech_start_time, timingsDraft.tech_late_after_time],
+      ["Ops team", timingsDraft.ops_start_time, timingsDraft.ops_late_after_time],
+    ];
+    for (const [name, start, late] of pairs) {
+      const s = parseHHMM(start);
+      const l = parseHHMM(late);
+      if (s === null || l === null) {
+        setErr(`${name}: enter both times as HH:MM (24-hour).`);
+        return;
+      }
+      if (l < s) {
+        setErr(`${name}: "Late after" (${late}) is before "Start" (${start}).`);
+        return;
+      }
+    }
+
+    setSavingTimings(true);
+    setErr(null);
+    setInfo(null);
+    try {
+      await api("/company", { method: "PATCH", body: timingsDraft });
+      setInfo(
+        "Team timings saved. New cutoffs apply to every employee on each team from the next check-in.",
+      );
+      await loadTimings();
+      // Roll-call uses the cutoff via the late-by chip; reload it so
+      // the visible "Xm late" pills recompute against the new values.
+      await load(date);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not save team timings.");
+    } finally {
+      setSavingTimings(false);
+    }
+  }
 
   async function loadPending() {
     try {
@@ -212,6 +348,14 @@ export default function DailyAttendancePage() {
     void loadPending();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
+
+  // /company fetch is independent of the date — load once on mount.
+  // Re-fetched after saveTimings() so the in-memory copy and the
+  // settings draft stay in sync.
+  useEffect(() => {
+    void loadTimings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Clear the red sidebar badge the moment an admin lands here. The
   // Daily Attendance badge sums late-review + leave counts, so we
@@ -573,7 +717,7 @@ export default function DailyAttendancePage() {
                           shift's official cutoff. Helps admin decide:
                           a 5-min delay is different from a 2-hour one. */}
                       <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
-                        ⏱ {lateBy(p.check_in_at, p.shift)} late
+                        ⏱ {lateBy(p.check_in_at, p.shift, timings)} late
                       </span>
                     </div>
                     <div className="mt-1 text-sm text-slate-700">
@@ -725,6 +869,135 @@ export default function DailyAttendancePage() {
         </>
       )}
 
+      {/* Inline team-timings editor. Lives at the bottom of the page
+          so it's the LAST thing admin sees — they wanted it
+          accessible from Daily without bouncing to Company Settings.
+          Editing here PATCHes /company; new cutoffs apply to every
+          employee on that team from the next check-in. Past late-
+          marks are recomputed against the new cutoff because the
+          late-by chip recomputes on each render against `timings`. */}
+      <section className="mt-6 rounded-2xl border border-slate-200 bg-white">
+        <button
+          type="button"
+          onClick={() => setTimingsOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 px-5 py-4 text-left hover:bg-slate-50 rounded-2xl"
+          aria-expanded={timingsOpen}
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-base">⚙</span>
+            <h2 className="text-sm font-semibold tracking-tight text-slate-800">
+              Team timings
+            </h2>
+            <span className="text-[11px] text-slate-500">
+              · changes apply to every employee on that team
+            </span>
+          </div>
+          <span className="text-xs text-slate-500">{timingsOpen ? "▾" : "▸"}</span>
+        </button>
+
+        {timingsOpen && (
+          <div className="border-t border-slate-200 px-5 py-4 space-y-3">
+            <TimingRow
+              label="🌅 Kitchen AM"
+              start={timingsDraft.morning_start_time}
+              late={timingsDraft.morning_late_after_time}
+              onStart={(v) => setTimingsDraft({ ...timingsDraft, morning_start_time: v })}
+              onLate={(v) => setTimingsDraft({ ...timingsDraft, morning_late_after_time: v })}
+            />
+            <TimingRow
+              label="🌙 Kitchen PM"
+              start={timingsDraft.evening_start_time}
+              late={timingsDraft.evening_late_after_time}
+              onStart={(v) => setTimingsDraft({ ...timingsDraft, evening_start_time: v })}
+              onLate={(v) => setTimingsDraft({ ...timingsDraft, evening_late_after_time: v })}
+            />
+            <TimingRow
+              label="💻 Tech team"
+              start={timingsDraft.tech_start_time}
+              late={timingsDraft.tech_late_after_time}
+              onStart={(v) => setTimingsDraft({ ...timingsDraft, tech_start_time: v })}
+              onLate={(v) => setTimingsDraft({ ...timingsDraft, tech_late_after_time: v })}
+            />
+            <TimingRow
+              label="📊 Ops team"
+              start={timingsDraft.ops_start_time}
+              late={timingsDraft.ops_late_after_time}
+              onStart={(v) => setTimingsDraft({ ...timingsDraft, ops_start_time: v })}
+              onLate={(v) => setTimingsDraft({ ...timingsDraft, ops_late_after_time: v })}
+            />
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <p className="text-[11px] text-slate-500 leading-snug max-w-[440px]">
+                Each value is HH:MM in 24-hour IST. Past late-marks
+                on this page recompute against the new cutoff once
+                you save. The forgot-checkout reminder and dashboard
+                use the same values.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTimingsDraft(timings ?? DEFAULT_TIMINGS)}
+                  disabled={savingTimings}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100 disabled:opacity-50"
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={saveTimings}
+                  disabled={savingTimings}
+                  className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+                >
+                  {savingTimings ? "Saving…" : "Save timings"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+    </div>
+  );
+}
+
+function TimingRow({
+  label,
+  start,
+  late,
+  onStart,
+  onLate,
+}: {
+  label: string;
+  start: string;
+  late: string;
+  onStart: (v: string) => void;
+  onLate: (v: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="w-32 shrink-0 text-sm font-medium text-slate-800">
+        {label}
+      </div>
+      <label className="flex items-center gap-2 text-xs text-slate-600">
+        Start
+        <input
+          type="time"
+          value={start}
+          onChange={(e) => onStart(e.target.value)}
+          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
+          step={60}
+        />
+      </label>
+      <label className="flex items-center gap-2 text-xs text-slate-600">
+        Late after
+        <input
+          type="time"
+          value={late}
+          onChange={(e) => onLate(e.target.value)}
+          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
+          step={60}
+        />
+      </label>
     </div>
   );
 }
