@@ -196,6 +196,7 @@ export type Claim = {
   rejected_at?: string | null;
   paid_at?: string | null;
   reject_reason?: string | null;
+  details?: Record<string, unknown> | null;
   attachments?: ClaimAttachment[];
   inserted_at: string;
   employee?: { id: number; employee_code: string; name?: string | null; email?: string | null };

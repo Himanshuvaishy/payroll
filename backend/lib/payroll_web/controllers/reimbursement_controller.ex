@@ -66,7 +66,8 @@ defmodule PayrollWeb.ReimbursementController do
             "category" => params["category"],
             "amount" => params["amount"],
             "description" => params["description"],
-            "expense_date" => params["expense_date"]
+            "expense_date" => params["expense_date"],
+            "details" => parse_details(params["details"])
           }
           |> Enum.reject(fn {_k, v} -> is_nil(v) end)
           |> Map.new()
@@ -224,6 +225,7 @@ defmodule PayrollWeb.ReimbursementController do
       rejected_at: c.rejected_at,
       paid_at: c.paid_at,
       reject_reason: c.reject_reason,
+      details: c.details || %{},
       attachments: render_attachments(Map.get(c, :attachments)),
       employee: render_employee(c.employee),
       inserted_at: c.inserted_at
@@ -277,6 +279,28 @@ defmodule PayrollWeb.ReimbursementController do
       {n, _} -> n
       _ -> nil
     end
+  end
+
+  # `details` arrives as either a parsed map (preferred — frontend sends
+  # it as JSON-stringified inside multipart/form-data) or already-decoded
+  # Phoenix params. Strip empty strings so they don't pollute the JSON.
+  defp parse_details(nil), do: %{}
+  defp parse_details(""), do: %{}
+
+  defp parse_details(s) when is_binary(s) do
+    case Jason.decode(s) do
+      {:ok, %{} = m} -> clean_details(m)
+      _ -> %{}
+    end
+  end
+
+  defp parse_details(%{} = m), do: clean_details(m)
+  defp parse_details(_), do: %{}
+
+  defp clean_details(m) do
+    m
+    |> Enum.reject(fn {_, v} -> is_nil(v) or v == "" end)
+    |> Map.new()
   end
 
   # ---------------------------------------------------------------------

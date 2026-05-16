@@ -12,6 +12,7 @@ defmodule Payroll.Reimbursements.Claim do
     field :rejected_at, :utc_datetime
     field :paid_at, :utc_datetime
     field :reject_reason, :string
+    field :details, :map, default: %{}
 
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :approver, Payroll.HR.Employee, foreign_key: :approver_id
@@ -27,6 +28,7 @@ defmodule Payroll.Reimbursements.Claim do
   @cast_fields ~w(
     employee_id approver_id category amount status description
     expense_date reimbursement_type_id approved_at rejected_at paid_at reject_reason
+    details
   )a
 
   def changeset(claim, attrs) do

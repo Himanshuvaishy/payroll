@@ -12,6 +12,148 @@ import { useAuth } from "@/lib/auth";
 
 type View = "all" | "mine";
 
+// ---------------------------------------------------------------------
+// Per-category sub-field configs.
+// Keyed by the reimbursement type's `code` (the slug from the backend).
+// Sub-field values are packed into a single `details` JSON object that
+// gets sent alongside the claim. Backend stores it on claims.details
+// jsonb so we can filter / report later without parsing description text.
+// ---------------------------------------------------------------------
+
+type SubField =
+  | { kind: "select"; key: string; label: string; options: string[]; required?: boolean }
+  | { kind: "text"; key: string; label: string; placeholder?: string; required?: boolean }
+  | { kind: "number"; key: string; label: string; min?: number; required?: boolean }
+  | { kind: "date"; key: string; label: string; required?: boolean }
+  | { kind: "month"; key: string; label: string; required?: boolean }
+  | { kind: "checkbox"; key: string; label: string }
+  | { kind: "textarea"; key: string; label: string; placeholder?: string; required?: boolean };
+
+const SUB_FIELDS: Record<string, SubField[]> = {
+  food: [
+    {
+      kind: "select",
+      key: "meal_type",
+      label: "Meal type",
+      options: ["Breakfast", "Lunch", "Snacks", "Dinner", "Event"],
+      required: true,
+    },
+    { kind: "number", key: "people", label: "Number of people", min: 1 },
+    { kind: "text", key: "restaurant", label: "Restaurant / vendor name" },
+  ],
+  travel: [
+    {
+      kind: "select",
+      key: "mode",
+      label: "Mode of travel",
+      options: ["Cab", "Train", "Flight", "Bus", "Own vehicle"],
+      required: true,
+    },
+    { kind: "text", key: "from", label: "From", placeholder: "e.g. Mumbai", required: true },
+    { kind: "text", key: "to", label: "To", placeholder: "e.g. Pune", required: true },
+    { kind: "date", key: "travel_date", label: "Travel date", required: true },
+    { kind: "checkbox", key: "round_trip", label: "Round trip" },
+  ],
+  fuel: [
+    {
+      kind: "select",
+      key: "vehicle_type",
+      label: "Vehicle type",
+      options: ["Own", "Company"],
+      required: true,
+    },
+    { kind: "number", key: "distance_km", label: "Distance (km)", min: 0 },
+    {
+      kind: "select",
+      key: "fuel_type",
+      label: "Fuel type",
+      options: ["Petrol", "Diesel", "CNG", "Electric"],
+      required: true,
+    },
+  ],
+  hotel: [
+    { kind: "text", key: "city", label: "City", placeholder: "e.g. Bengaluru", required: true },
+    { kind: "text", key: "hotel_name", label: "Hotel name", required: true },
+    {
+      kind: "select",
+      key: "purpose",
+      label: "Purpose",
+      options: ["Client visit", "Training", "Offsite", "Other"],
+      required: true,
+    },
+  ],
+  medical: [
+    {
+      kind: "select",
+      key: "nature",
+      label: "Nature",
+      options: ["Consultation", "Pharmacy", "Hospitalization", "Diagnostic"],
+      required: true,
+    },
+    { kind: "text", key: "provider", label: "Provider / hospital name", required: true },
+  ],
+  telephone: [
+    { kind: "month", key: "billing_month", label: "Billing month", required: true },
+    {
+      kind: "select",
+      key: "provider",
+      label: "Provider",
+      options: ["Airtel", "Jio", "Vi (Vodafone-Idea)", "BSNL", "Other"],
+      required: true,
+    },
+    {
+      kind: "select",
+      key: "plan",
+      label: "Plan",
+      options: ["Work line", "Personal used for work"],
+      required: true,
+    },
+  ],
+  other: [
+    {
+      kind: "textarea",
+      key: "purpose",
+      label: "Purpose — what was this for?",
+      placeholder: "Explain in detail. This is required for the Other category.",
+      required: true,
+    },
+  ],
+};
+
+// Pretty labels for rendering the saved details back to humans.
+const SUB_FIELD_LABEL: Record<string, string> = Object.values(SUB_FIELDS)
+  .flat()
+  .reduce<Record<string, string>>((acc, f) => {
+    acc[f.key] = f.label;
+    return acc;
+  }, {});
+
+function formatDetailValue(key: string, val: unknown): string {
+  if (val === true) return "Yes";
+  if (val === false) return "No";
+  if (val === null || val === undefined || val === "") return "";
+  if (key === "travel_date" || key === "billing_month") return formatDate(String(val));
+  return String(val);
+}
+
+function renderDetailsInline(details: Record<string, unknown> | null | undefined) {
+  if (!details) return null;
+  const entries = Object.entries(details).filter(
+    ([, v]) => v !== null && v !== undefined && v !== ""
+  );
+  if (entries.length === 0) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+      {entries.map(([k, v]) => (
+        <span key={k}>
+          <span className="font-medium text-slate-600">{SUB_FIELD_LABEL[k] || k}:</span>{" "}
+          {formatDetailValue(k, v)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 const API_HOST = (process.env.NEXT_PUBLIC_API_BASE || "http://localhost:4100/api/v1")
   .replace(/\/api\/v1\/?$/, "");
 
@@ -365,7 +507,8 @@ function ClaimsTable({
                   )}
                   <td className="py-2">{c.reimbursement_type?.name || c.category || "—"}</td>
                   <td className="py-2 text-slate-600">
-                    {c.description || "—"}
+                    {c.description || (c.details && Object.keys(c.details).length > 0 ? "" : "—")}
+                    {renderDetailsInline(c.details)}
                     {c.status === "rejected" && c.reject_reason && (
                       <div className="mt-1 text-xs text-rose-600">
                         Rejected: {c.reject_reason}
@@ -488,6 +631,138 @@ function InlineReject({
   );
 }
 
+function SubFieldsSection({
+  fields,
+  values,
+  onChange,
+}: {
+  fields: SubField[];
+  values: Record<string, unknown>;
+  onChange: (key: string, val: unknown) => void;
+}) {
+  return (
+    <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+      <div className="mb-2 text-xs font-medium text-indigo-700">
+        Tell us more about this expense
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {fields.map((f) => {
+          const required = "required" in f && f.required;
+          const labelEl = (
+            <span className="text-xs text-slate-600">
+              {f.label}
+              {required && <span className="text-rose-600"> *</span>}
+            </span>
+          );
+
+          if (f.kind === "select") {
+            return (
+              <label key={f.key} className="block">
+                {labelEl}
+                <select
+                  value={String(values[f.key] ?? "")}
+                  onChange={(e) => onChange(f.key, e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="">Select…</option>
+                  {f.options.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          }
+          if (f.kind === "text") {
+            return (
+              <label key={f.key} className="block">
+                {labelEl}
+                <input
+                  type="text"
+                  value={String(values[f.key] ?? "")}
+                  onChange={(e) => onChange(f.key, e.target.value)}
+                  placeholder={f.placeholder}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              </label>
+            );
+          }
+          if (f.kind === "number") {
+            return (
+              <label key={f.key} className="block">
+                {labelEl}
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={f.min}
+                  value={String(values[f.key] ?? "")}
+                  onChange={(e) => onChange(f.key, e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              </label>
+            );
+          }
+          if (f.kind === "date") {
+            return (
+              <label key={f.key} className="block">
+                {labelEl}
+                <input
+                  type="date"
+                  value={String(values[f.key] ?? "")}
+                  onChange={(e) => onChange(f.key, e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              </label>
+            );
+          }
+          if (f.kind === "month") {
+            return (
+              <label key={f.key} className="block">
+                {labelEl}
+                <input
+                  type="month"
+                  value={String(values[f.key] ?? "")}
+                  onChange={(e) => onChange(f.key, e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              </label>
+            );
+          }
+          if (f.kind === "checkbox") {
+            return (
+              <label key={f.key} className="flex items-center gap-2 pt-5">
+                <input
+                  type="checkbox"
+                  checked={Boolean(values[f.key])}
+                  onChange={(e) => onChange(f.key, e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span className="text-xs text-slate-700">{f.label}</span>
+              </label>
+            );
+          }
+          if (f.kind === "textarea") {
+            return (
+              <label key={f.key} className="block md:col-span-2">
+                {labelEl}
+                <textarea
+                  value={String(values[f.key] ?? "")}
+                  onChange={(e) => onChange(f.key, e.target.value)}
+                  rows={3}
+                  placeholder={f.placeholder}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              </label>
+            );
+          }
+          return null;
+        })}
+      </div>
+    </div>
+  );
+}
+
 function NewClaimForm({
   types,
   onCreated,
@@ -499,14 +774,34 @@ function NewClaimForm({
   const [expenseDate, setExpenseDate] = useState(todayIso());
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
+  const [details, setDetails] = useState<Record<string, unknown>>({});
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  const selectedType = useMemo(
+    () => types.find((t) => String(t.id) === typeId) || null,
+    [types, typeId]
+  );
+  const subFields: SubField[] = useMemo(
+    () => (selectedType ? SUB_FIELDS[selectedType.code] || [] : []),
+    [selectedType]
+  );
+
+  // Reset details every time the type changes so we don't carry over
+  // stale fields from a previously selected category.
+  useEffect(() => {
+    setDetails({});
+  }, [typeId]);
 
   const total = useMemo(() => {
     return files.reduce((s, f) => s + f.size, 0);
   }, [files]);
   const oversize = files.some((f) => f.size > 5 * 1024 * 1024);
+
+  function setDetail(key: string, val: unknown) {
+    setDetails((d) => ({ ...d, [key]: val }));
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -520,6 +815,18 @@ function NewClaimForm({
       setErr("Enter a valid amount.");
       return;
     }
+
+    // Validate required sub-fields for the selected type.
+    for (const f of subFields) {
+      const isRequired = "required" in f && f.required;
+      if (!isRequired) continue;
+      const v = details[f.key];
+      if (v === undefined || v === null || v === "") {
+        setErr(`${f.label} is required.`);
+        return;
+      }
+    }
+
     if (!files.length) {
       setErr("Attach at least one supporting receipt.");
       return;
@@ -536,6 +843,7 @@ function NewClaimForm({
       fd.append("expense_date", expenseDate);
       fd.append("amount", amount);
       if (description) fd.append("description", description);
+      fd.append("details", JSON.stringify(details));
       files.forEach((f) => fd.append("attachments[]", f));
       await api("/reimbursements", { method: "POST", body: fd });
       onCreated();
@@ -586,15 +894,28 @@ function NewClaimForm({
         </label>
       </div>
 
-      <label className="block">
-        <span className="text-xs text-slate-600">Description</span>
-        <textarea
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          rows={3}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+      {subFields.length > 0 && (
+        <SubFieldsSection
+          fields={subFields}
+          values={details}
+          onChange={setDetail}
         />
-      </label>
+      )}
+
+      {/* Description is hidden for "Other" because its sub-field is a
+          required purpose textarea — having a second textarea right next
+          to it would be redundant. */}
+      {selectedType?.code !== "other" && (
+        <label className="block">
+          <span className="text-xs text-slate-600">Description (optional)</span>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={3}
+            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          />
+        </label>
+      )}
 
       <label className="block">
         <span className="text-xs text-slate-600">
