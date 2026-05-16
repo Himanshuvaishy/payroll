@@ -141,8 +141,20 @@ defmodule PayrollWeb.Router do
     delete "/leave/requests/:id", LeaveController, :delete
 
     get "/reimbursements", ReimbursementController, :index
+    get "/reimbursements/summary", ReimbursementController, :summary
     post "/reimbursements", ReimbursementController, :create
     patch "/reimbursements/:id", ReimbursementController, :update_status
+    post "/reimbursements/:id/approve", ReimbursementController, :approve
+    post "/reimbursements/:id/reject", ReimbursementController, :reject
+    post "/reimbursements/:id/pay", ReimbursementController, :pay
+
+    # Reimbursement types — list is open to all employees (needed for the
+    # claim dropdown); create / update / delete are admin-only and enforced
+    # inside the controller.
+    get "/reimbursement-types", ReimbursementController, :list_types
+    post "/reimbursement-types", ReimbursementController, :create_type
+    patch "/reimbursement-types/:id", ReimbursementController, :update_type
+    delete "/reimbursement-types/:id", ReimbursementController, :delete_type
 
     get "/tax/declaration", TaxController, :my_declaration
     post "/tax/declarations/:declaration_id/items", TaxController, :add_item

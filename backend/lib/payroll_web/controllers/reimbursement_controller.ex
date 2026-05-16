@@ -3,6 +3,10 @@ defmodule PayrollWeb.ReimbursementController do
 
   alias Payroll.{HR, Notifications, Reimbursements, Repo, Scope}
 
+  # ---------------------------------------------------------------------
+  # Claims
+  # ---------------------------------------------------------------------
+
   def index(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
     # Admins see all claims by default; pass ?mine=true to scope to themselves.
     # Non-admins always see only their own.
@@ -18,7 +22,35 @@ defmodule PayrollWeb.ReimbursementController do
         []
       end
 
+    opts =
+      case params["status"] do
+        s when s in ["pending", "approved", "paid", "rejected"] -> Keyword.put(opts, :status, s)
+        _ -> opts
+      end
+
     json(conn, %{data: Enum.map(Reimbursements.list_claims(scope, opts), &render_claim/1)})
+  end
+
+  @doc """
+  4-card status summary for the dashboard at the top of the page. Admins
+  see company-wide totals; employees see only their own (matches the
+  Razorpay layout where each employee sees their own pending/approved
+  /paid/rejected counts).
+  """
+  def summary(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
+    scope_mine? = params["mine"] == "true" or not Scope.admin?(scope)
+
+    opts =
+      if scope_mine? do
+        case HR.get_employee_for_user(scope, user.id) do
+          nil -> [employee_id: -1]
+          emp -> [employee_id: emp.id]
+        end
+      else
+        []
+      end
+
+    json(conn, %{data: Reimbursements.summary(scope, opts)})
   end
 
   def create(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
@@ -27,19 +59,31 @@ defmodule PayrollWeb.ReimbursementController do
         conn |> put_status(:unprocessable_entity) |> json(%{error: "no_employee_record"})
 
       emp ->
-        attrs = %{
-          "employee_id" => emp.id,
-          "category" => params["category"],
-          "amount" => params["amount"],
-          "description" => params["description"]
-        }
+        attrs =
+          %{
+            "employee_id" => emp.id,
+            "reimbursement_type_id" => parse_int(params["reimbursement_type_id"]),
+            "category" => params["category"],
+            "amount" => params["amount"],
+            "description" => params["description"],
+            "expense_date" => params["expense_date"]
+          }
+          |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+          |> Map.new()
 
         case Reimbursements.create_claim(scope, attrs) do
           {:ok, c} ->
-            # Background-notify admins so the response stays fast even if
-            # WhatsApp/SMS providers are slow.
-            spawn_notify_reimbursement(scope, Repo.preload(c, employee: :user))
-            conn |> put_status(:created) |> json(%{data: render_claim(c)})
+            saved_atts = save_uploads(scope, c, params["attachments"])
+
+            full = Reimbursements.get_claim(scope, c.id) || Repo.preload(c, [employee: :user])
+            spawn_notify_reimbursement(scope, full)
+
+            conn
+            |> put_status(:created)
+            |> json(%{
+              data: render_claim(full),
+              attachment_errors: Enum.filter(saved_atts, &match?({:error, _}, &1)) |> Enum.map(fn {:error, e} -> e end)
+            })
 
           {:error, cs} ->
             conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
@@ -47,30 +91,158 @@ defmodule PayrollWeb.ReimbursementController do
     end
   end
 
-  def update_status(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id, "status" => status}) do
+  # PATCH /reimbursements/:id — legacy generic status update (kept for
+  # backwards compatibility with the older frontend). New code uses the
+  # explicit /approve, /reject, /pay endpoints.
+  def update_status(%{assigns: %{scope: scope}} = conn, %{"id" => id, "status" => status}) do
     if not Scope.admin?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
-      approver = HR.get_employee_for_user(scope, user.id)
+      do_transition(conn, scope, id, status, %{})
+    end
+  end
 
-      case Reimbursements.update_status(id, status, approver && approver.id) do
-        {:ok, c} -> json(conn, %{data: render_claim(c)})
-        {:error, _} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_update"})
+  def approve(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      do_transition(conn, scope, id, "approved", %{})
+    end
+  end
+
+  def reject(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      do_transition(conn, scope, id, "rejected", %{reason: params["reason"]})
+    end
+  end
+
+  def pay(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      do_transition(conn, scope, id, "paid", %{})
+    end
+  end
+
+  defp do_transition(conn, scope, id, status, opts) do
+    %{current_user: user} = conn.assigns
+    approver = HR.get_employee_for_user(scope, user.id)
+    approver_id = approver && approver.id
+
+    result =
+      case status do
+        "approved" -> Reimbursements.approve(scope, id, approver_id)
+        "rejected" -> Reimbursements.reject(scope, id, approver_id, opts[:reason])
+        "paid" -> Reimbursements.mark_paid(scope, id, approver_id)
+        _ -> {:error, :invalid_status}
+      end
+
+    case result do
+      {:ok, claim} ->
+        spawn_notify_status_change(scope, claim, opts[:reason])
+        json(conn, %{data: render_claim(claim)})
+
+      {:error, :not_found} ->
+        conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+      {:error, {:invalid_transition, from, to}} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{error: "invalid_transition", from: from, to: to})
+
+      {:error, _} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_update"})
+    end
+  end
+
+  # ---------------------------------------------------------------------
+  # Reimbursement Types
+  # ---------------------------------------------------------------------
+
+  def list_types(%{assigns: %{scope: scope}} = conn, params) do
+    opts = if params["active_only"] == "true", do: [active_only: true], else: []
+    types = Reimbursements.list_types(scope, opts)
+    json(conn, %{data: Enum.map(types, &render_type/1)})
+  end
+
+  def create_type(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Reimbursements.create_type(scope, params) do
+        {:ok, t} -> conn |> put_status(:created) |> json(%{data: render_type(t)})
+        {:error, cs} -> conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
       end
     end
   end
+
+  def update_type(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Reimbursements.update_type(scope, id, Map.drop(params, ["id"])) do
+        {:ok, t} -> json(conn, %{data: render_type(t)})
+        {:error, :not_found} -> conn |> put_status(:not_found) |> json(%{error: "not_found"})
+        {:error, cs} -> conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+      end
+    end
+  end
+
+  def delete_type(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Reimbursements.delete_type(scope, id) do
+        {:ok, _} -> send_resp(conn, 204, "")
+        {:error, :not_found} -> conn |> put_status(:not_found) |> json(%{error: "not_found"})
+        {:error, _} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_delete"})
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------
+  # Render helpers
+  # ---------------------------------------------------------------------
 
   defp render_claim(c) do
     %{
       id: c.id,
       category: c.category,
+      reimbursement_type:
+        case Map.get(c, :reimbursement_type) do
+          %Payroll.Reimbursements.Type{} = t -> render_type(t)
+          _ -> nil
+        end,
+      reimbursement_type_id: c.reimbursement_type_id,
       amount: c.amount,
       status: c.status,
       description: c.description,
+      expense_date: c.expense_date,
+      approved_at: c.approved_at,
+      rejected_at: c.rejected_at,
+      paid_at: c.paid_at,
+      reject_reason: c.reject_reason,
+      attachments: render_attachments(Map.get(c, :attachments)),
       employee: render_employee(c.employee),
       inserted_at: c.inserted_at
     }
   end
+
+  defp render_attachments(atts) when is_list(atts) do
+    Enum.map(atts, fn a ->
+      %{id: a.id, title: a.title, path: a.path, mime: a.mime, size_bytes: a.size_bytes}
+    end)
+  end
+
+  defp render_attachments(_), do: []
+
+  defp render_type(%Payroll.Reimbursements.Type{} = t) do
+    %{id: t.id, name: t.name, code: t.code, active: t.active}
+  end
+
+  defp render_type(_), do: nil
 
   defp render_employee(%{id: _} = e) do
     %{
@@ -97,6 +269,40 @@ defmodule PayrollWeb.ReimbursementController do
     end)
   end
 
+  defp parse_int(nil), do: nil
+  defp parse_int(""), do: nil
+  defp parse_int(n) when is_integer(n), do: n
+  defp parse_int(s) when is_binary(s) do
+    case Integer.parse(s) do
+      {n, _} -> n
+      _ -> nil
+    end
+  end
+
+  # ---------------------------------------------------------------------
+  # Attachments (multipart) and notifications
+  # ---------------------------------------------------------------------
+
+  defp save_uploads(_scope, _claim, nil), do: []
+
+  defp save_uploads(scope, claim, %Plug.Upload{} = single) do
+    [Reimbursements.save_attachment(scope, claim, single)]
+  end
+
+  defp save_uploads(scope, claim, uploads) when is_list(uploads) do
+    Enum.map(uploads, fn u -> Reimbursements.save_attachment(scope, claim, u) end)
+  end
+
+  defp save_uploads(scope, claim, %{} = uploads) do
+    # Phoenix may parse `attachments[]` as a map keyed by index when the
+    # client sends them under the same field name. Normalize to a list.
+    uploads
+    |> Map.values()
+    |> Enum.map(fn u -> Reimbursements.save_attachment(scope, claim, u) end)
+  end
+
+  defp save_uploads(_scope, _claim, _other), do: []
+
   defp spawn_notify_reimbursement(scope, claim) do
     company_id = Scope.company_id(scope)
     employee_name = claim.employee && claim.employee.user && claim.employee.user.name
@@ -116,6 +322,27 @@ defmodule PayrollWeb.ReimbursementController do
         e ->
           require Logger
           Logger.error("[Reimbursement notify] #{Exception.message(e)}")
+      end
+    end)
+  end
+
+  defp spawn_notify_status_change(scope, claim, reason) do
+    company_id = Scope.company_id(scope)
+    employee_user_id = claim.employee && claim.employee.user && claim.employee.user.id
+
+    Task.start(fn ->
+      try do
+        Notifications.reimbursement_status_changed(employee_user_id, company_id, claim.status, %{
+          claim_id: claim.id,
+          category: claim.category,
+          amount: claim.amount,
+          expense_date: claim.expense_date,
+          reject_reason: reason || claim.reject_reason
+        })
+      rescue
+        e ->
+          require Logger
+          Logger.error("[Reimbursement status notify] #{Exception.message(e)}")
       end
     end)
   end

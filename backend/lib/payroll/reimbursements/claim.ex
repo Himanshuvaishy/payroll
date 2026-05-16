@@ -7,17 +7,33 @@ defmodule Payroll.Reimbursements.Claim do
     field :amount, :decimal
     field :status, :string, default: "pending"
     field :description, :string
+    field :expense_date, :date
+    field :approved_at, :utc_datetime
+    field :rejected_at, :utc_datetime
+    field :paid_at, :utc_datetime
+    field :reject_reason, :string
 
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :approver, Payroll.HR.Employee, foreign_key: :approver_id
+    belongs_to :reimbursement_type, Payroll.Reimbursements.Type
+
+    has_many :attachments, Payroll.Reimbursements.Attachment,
+      foreign_key: :claim_id,
+      on_replace: :delete
 
     timestamps(type: :utc_datetime)
   end
 
+  @cast_fields ~w(
+    employee_id approver_id category amount status description
+    expense_date reimbursement_type_id approved_at rejected_at paid_at reject_reason
+  )a
+
   def changeset(claim, attrs) do
     claim
-    |> cast(attrs, [:employee_id, :approver_id, :category, :amount, :status, :description])
-    |> validate_required([:employee_id, :category, :amount])
+    |> cast(attrs, @cast_fields)
+    |> validate_required([:employee_id, :category, :amount, :expense_date])
     |> validate_inclusion(:status, ~w(pending approved rejected paid))
+    |> validate_number(:amount, greater_than: 0)
   end
 end

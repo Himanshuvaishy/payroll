@@ -20,6 +20,7 @@ defmodule Payroll.Accounts do
     case %Company{} |> Company.changeset(attrs) |> Repo.insert() do
       {:ok, company} = ok ->
         seed_default_leave_types(company.id)
+        Payroll.Reimbursements.seed_default_types(company.id)
         ok
 
       err ->

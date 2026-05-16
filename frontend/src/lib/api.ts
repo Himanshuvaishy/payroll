@@ -168,14 +168,45 @@ export type LeaveUsage = {
 };
 export type Holiday = { id: number; name: string; date: string };
 
+export type ReimbursementType = {
+  id: number;
+  name: string;
+  code: string;
+  active: boolean;
+};
+
+export type ClaimAttachment = {
+  id: number;
+  title: string;
+  path: string;
+  mime: string;
+  size_bytes: number;
+};
+
 export type Claim = {
   id: number;
   category: string;
+  reimbursement_type?: ReimbursementType | null;
+  reimbursement_type_id?: number | null;
   amount: string;
-  status: string;
+  status: "pending" | "approved" | "paid" | "rejected" | string;
   description?: string;
+  expense_date?: string | null;
+  approved_at?: string | null;
+  rejected_at?: string | null;
+  paid_at?: string | null;
+  reject_reason?: string | null;
+  attachments?: ClaimAttachment[];
   inserted_at: string;
   employee?: { id: number; employee_code: string; name?: string | null; email?: string | null };
+};
+
+export type ClaimSummaryBucket = { count: number; amount: string };
+export type ClaimSummary = {
+  pending: ClaimSummaryBucket;
+  approved: ClaimSummaryBucket;
+  paid: ClaimSummaryBucket;
+  rejected: ClaimSummaryBucket;
 };
 
 export type PayRun = {

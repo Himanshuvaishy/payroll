@@ -128,6 +128,55 @@ defmodule Payroll.Notifications do
   end
 
   @doc """
+  Notify the employee that their reimbursement claim was approved /
+  rejected / marked paid. Creates an in-app notification AND sends
+  WhatsApp/SMS using the same delivery rules as the other status hooks.
+  """
+  def reimbursement_status_changed(employee_user_id, company_id, status, details)
+      when is_integer(employee_user_id) do
+    category = details[:category] || "expense"
+    amount = details[:amount]
+    reject_reason = details[:reject_reason]
+
+    {emoji, verb} =
+      case status do
+        "approved" -> {"✅", "approved"}
+        "rejected" -> {"❌", "rejected"}
+        "paid" -> {"💸", "paid out"}
+        _ -> {"ℹ", status}
+      end
+
+    title = "#{emoji} Reimbursement #{verb}"
+
+    base = "Your #{category} reimbursement claim of INR #{amount} was #{verb}."
+
+    body =
+      case status do
+        "rejected" when is_binary(reject_reason) and reject_reason != "" ->
+          base <> " Reason: #{reject_reason}"
+
+        _ ->
+          base
+      end
+
+    create_notification(%{
+      "user_id" => employee_user_id,
+      "company_id" => company_id,
+      "type" => "reimbursement_#{status}",
+      "title" => title,
+      "body" => body,
+      "data" => Map.new(details, fn {k, v} -> {to_string(k), to_string(v)} end)
+        |> Map.put("link", "/reimbursements")
+    })
+
+    deliver_to_user(employee_user_id, body)
+
+    :ok
+  end
+
+  def reimbursement_status_changed(_, _, _, _), do: :ok
+
+  @doc """
   Notify every admin/HR of a company that an employee did a late check-in
   (or otherwise needs review on an attendance log).
   """
