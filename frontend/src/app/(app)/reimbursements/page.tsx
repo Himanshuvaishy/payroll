@@ -161,9 +161,11 @@ function Pill({
   );
 }
 
+// One-row container for the structured details. `flex flex-wrap` keeps
+// everything on a single line on desktop and wraps gracefully on mobile.
 function MetaLine({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600">
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
       {children}
     </div>
   );
@@ -185,34 +187,30 @@ function renderDetailsInline(
   switch (typeCode) {
     case "travel":
       return (
-        <div className="mt-2">
-          {(has("from") || has("to")) && (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              {has("from") && (
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
-                  {String(details.from)}
-                </span>
-              )}
-              <span aria-hidden className="text-slate-400">→</span>
-              {has("to") && (
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
-                  {String(details.to)}
-                </span>
-              )}
-            </div>
+        <MetaLine>
+          {has("from") && (
+            <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
+              {String(details.from)}
+            </span>
           )}
-          <MetaLine>
-            {has("mode") && <Pill tone="indigo">🚕 {String(details.mode)}</Pill>}
-            {has("travel_date") && (
-              <Pill>📅 {formatDate(String(details.travel_date))}</Pill>
-            )}
-            {has("round_trip") && (
-              <Pill tone={details.round_trip ? "emerald" : "slate"}>
-                {details.round_trip ? "↔ Round trip" : "→ One way"}
-              </Pill>
-            )}
-          </MetaLine>
-        </div>
+          {has("from") && has("to") && (
+            <span aria-hidden className="text-slate-400">→</span>
+          )}
+          {has("to") && (
+            <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
+              {String(details.to)}
+            </span>
+          )}
+          {has("mode") && <Pill tone="indigo">🚕 {String(details.mode)}</Pill>}
+          {has("travel_date") && (
+            <Pill>📅 {formatDate(String(details.travel_date))}</Pill>
+          )}
+          {has("round_trip") && (
+            <Pill tone={details.round_trip ? "emerald" : "slate"}>
+              {details.round_trip ? "↔ Round trip" : "→ One way"}
+            </Pill>
+          )}
+        </MetaLine>
       );
 
     case "food":
@@ -239,23 +237,13 @@ function renderDetailsInline(
 
     case "hotel":
       return (
-        <div className="mt-2">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            {has("hotel_name") && (
-              <span className="font-medium text-slate-800">
-                🏨 {String(details.hotel_name)}
-              </span>
-            )}
-            {has("city") && (
-              <span className="text-slate-600">· {String(details.city)}</span>
-            )}
-          </div>
-          {has("purpose") && (
-            <MetaLine>
-              <Pill tone="indigo">{String(details.purpose)}</Pill>
-            </MetaLine>
+        <MetaLine>
+          {has("hotel_name") && (
+            <Pill tone="indigo">🏨 {String(details.hotel_name)}</Pill>
           )}
-        </div>
+          {has("city") && <Pill>📍 {String(details.city)}</Pill>}
+          {has("purpose") && <Pill>{String(details.purpose)}</Pill>}
+        </MetaLine>
       );
 
     case "medical":
@@ -690,82 +678,158 @@ function EmployeeRollupTable({
       {rollups.length === 0 ? (
         <p className="text-sm text-slate-600">No claims submitted yet.</p>
       ) : (
-        <div className="overflow-x-auto -mx-5 px-5">
-          <table className="w-full text-sm min-w-[820px]">
-            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="pb-2 w-6"></th>
-                <th className="pb-2">Employee</th>
-                <th className="pb-2">Breakdown</th>
-                <th className="pb-2 text-right">Total claims</th>
-                <th className="pb-2 text-right">Total amount</th>
-                <th className="pb-2 text-right">Last claim</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rollups.map((r) => {
-                const isOpen = expanded[r.employee_id] !== undefined;
-                const claims = expanded[r.employee_id];
-                return (
-                  <Fragment key={r.employee_id}>
-                    <tr
-                      className={`cursor-pointer border-b border-slate-200/50 transition hover:bg-indigo-50/40 ${
-                        isOpen ? "bg-indigo-50/40" : ""
-                      }`}
-                      onClick={() => onToggle(r.employee_id)}
-                    >
-                      <td className="py-2 text-slate-500 text-xs">
-                        {isOpen ? "▾" : "▸"}
-                      </td>
-                      <td className="py-2">
-                        <div className="font-medium">{r.employee_name || "—"}</div>
-                        <div className="text-xs text-slate-600 font-mono">
-                          {r.employee_code}
-                        </div>
-                      </td>
-                      <td className="py-2">
-                        <RollupChips r={r} />
-                      </td>
-                      <td className="py-2 text-right font-medium">{r.total_count}</td>
-                      <td className="py-2 text-right font-medium">
-                        ₹{inr(r.total_amount)}
-                      </td>
-                      <td className="py-2 text-right text-xs text-slate-500">
-                        {formatDate(r.last_claim_at)}
-                      </td>
-                    </tr>
-                    {isOpen && (
-                      <tr className="bg-slate-50">
-                        <td colSpan={6} className="p-0">
-                          <div className="border-l-2 border-indigo-200 px-5 py-4">
-                            {claims === "loading" ? (
-                              <p className="text-xs text-slate-500">Loading claims…</p>
-                            ) : !claims || claims.length === 0 ? (
-                              <p className="text-xs text-slate-500">
-                                No claims to show.
-                              </p>
-                            ) : (
-                              <ExpandedClaimsList
-                                claims={claims}
-                                busyId={busyId}
-                                rejectingId={rejectingId}
-                                onApprove={onApprove}
-                                onPay={onPay}
-                                onStartReject={onStartReject}
-                                onCancelReject={onCancelReject}
-                                onReject={onReject}
-                              />
-                            )}
+        <>
+          {/* Desktop ≥md: table layout */}
+          <div className="hidden md:block overflow-x-auto -mx-5 px-5">
+            <table className="w-full text-sm">
+              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="pb-2 w-6"></th>
+                  <th className="pb-2">Employee</th>
+                  <th className="pb-2">Breakdown</th>
+                  <th className="pb-2 text-right">Total claims</th>
+                  <th className="pb-2 text-right">Total amount</th>
+                  <th className="pb-2 text-right">Last claim</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rollups.map((r) => {
+                  const isOpen = expanded[r.employee_id] !== undefined;
+                  const claims = expanded[r.employee_id];
+                  return (
+                    <Fragment key={r.employee_id}>
+                      <tr
+                        className={`cursor-pointer border-b border-slate-200/50 transition hover:bg-indigo-50/40 ${
+                          isOpen ? "bg-indigo-50/40" : ""
+                        }`}
+                        onClick={() => onToggle(r.employee_id)}
+                      >
+                        <td className="py-2 text-slate-500 text-xs">
+                          {isOpen ? "▾" : "▸"}
+                        </td>
+                        <td className="py-2">
+                          <div className="font-medium">{r.employee_name || "—"}</div>
+                          <div className="text-xs text-slate-600 font-mono">
+                            {r.employee_code}
                           </div>
                         </td>
+                        <td className="py-2">
+                          <RollupChips r={r} />
+                        </td>
+                        <td className="py-2 text-right font-medium">{r.total_count}</td>
+                        <td className="py-2 text-right font-medium">
+                          ₹{inr(r.total_amount)}
+                        </td>
+                        <td className="py-2 text-right text-xs text-slate-500">
+                          {formatDate(r.last_claim_at)}
+                        </td>
                       </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      {isOpen && (
+                        <tr className="bg-slate-50">
+                          <td colSpan={6} className="p-0">
+                            <div className="border-l-2 border-indigo-200 px-5 py-4">
+                              {claims === "loading" ? (
+                                <p className="text-xs text-slate-500">Loading claims…</p>
+                              ) : !claims || claims.length === 0 ? (
+                                <p className="text-xs text-slate-500">
+                                  No claims to show.
+                                </p>
+                              ) : (
+                                <ExpandedClaimsList
+                                  claims={claims}
+                                  busyId={busyId}
+                                  rejectingId={rejectingId}
+                                  onApprove={onApprove}
+                                  onPay={onPay}
+                                  onStartReject={onStartReject}
+                                  onCancelReject={onCancelReject}
+                                  onReject={onReject}
+                                />
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile <md: card list — same data, vertical stack so it
+              never forces horizontal scroll on a phone. */}
+          <ul className="md:hidden space-y-3">
+            {rollups.map((r) => {
+              const isOpen = expanded[r.employee_id] !== undefined;
+              const claims = expanded[r.employee_id];
+              return (
+                <li
+                  key={r.employee_id}
+                  className="rounded-xl border border-slate-200 bg-white"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onToggle(r.employee_id)}
+                    className={`w-full text-left p-3 ${
+                      isOpen ? "bg-indigo-50/40" : ""
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-slate-500">
+                            {isOpen ? "▾" : "▸"}
+                          </span>
+                          <span className="font-medium truncate">
+                            {r.employee_name || "—"}
+                          </span>
+                        </div>
+                        <div className="ml-5 text-[11px] text-slate-600 font-mono">
+                          {r.employee_code}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-semibold">
+                          ₹{inr(r.total_amount)}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {r.total_count} claim{r.total_count === 1 ? "" : "s"}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-2">
+                      <RollupChips r={r} />
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-500">
+                      Last claim: {formatDate(r.last_claim_at)}
+                    </div>
+                  </button>
+                  {isOpen && (
+                    <div className="border-t border-slate-200 bg-slate-50 px-3 py-3">
+                      {claims === "loading" ? (
+                        <p className="text-xs text-slate-500">Loading claims…</p>
+                      ) : !claims || claims.length === 0 ? (
+                        <p className="text-xs text-slate-500">No claims to show.</p>
+                      ) : (
+                        <ExpandedClaimsList
+                          claims={claims}
+                          busyId={busyId}
+                          rejectingId={rejectingId}
+                          onApprove={onApprove}
+                          onPay={onPay}
+                          onStartReject={onStartReject}
+                          onCancelReject={onCancelReject}
+                          onReject={onReject}
+                        />
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
     </section>
   );
@@ -918,52 +982,128 @@ function ClaimsTable({
           No claims {view === "mine" ? "from you yet" : "submitted yet"}.
         </p>
       ) : (
-        <div className="overflow-x-auto -mx-5 px-5">
-          <table className="w-full text-sm min-w-[860px]">
-            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="pb-2">Expense date</th>
-                {showAdminCols && <th className="pb-2">Employee</th>}
-                <th className="pb-2">Type</th>
-                <th className="pb-2">Description</th>
-                <th className="pb-2">Receipts</th>
-                <th className="pb-2 text-right">Amount</th>
-                <th className="pb-2">Status</th>
-                {showAdminCols && <th className="pb-2 text-right">Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((c) => (
-                <tr key={c.id} className="border-b border-slate-200/50 align-top">
-                  <td className="py-2 text-slate-700">{formatDate(c.expense_date || c.inserted_at)}</td>
-                  {showAdminCols && (
-                    <td className="py-2">
-                      <div className="font-medium">{c.employee?.name || "—"}</div>
-                      <div className="text-xs text-slate-600 font-mono">{c.employee?.employee_code}</div>
-                    </td>
-                  )}
-                  <td className="py-2">{c.reimbursement_type?.name || c.category || "—"}</td>
-                  <td className="py-2 text-slate-600">
-                    {c.description || (c.details && Object.keys(c.details).length > 0 ? "" : "—")}
-                    {renderDetailsInline(c.details, c.reimbursement_type?.code)}
-                    {c.status === "rejected" && c.reject_reason && (
-                      <div className="mt-1 text-xs text-rose-600">
-                        Rejected: {c.reject_reason}
-                      </div>
+        <>
+          {/* Desktop ≥md: table */}
+          <div className="hidden md:block overflow-x-auto -mx-5 px-5">
+            <table className="w-full text-sm">
+              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="pb-2">Expense date</th>
+                  {showAdminCols && <th className="pb-2">Employee</th>}
+                  <th className="pb-2">Type</th>
+                  <th className="pb-2">Description</th>
+                  <th className="pb-2">Receipts</th>
+                  <th className="pb-2 text-right">Amount</th>
+                  <th className="pb-2">Status</th>
+                  {showAdminCols && <th className="pb-2 text-right">Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((c) => (
+                  <tr key={c.id} className="border-b border-slate-200/50 align-top">
+                    <td className="py-2 text-slate-700">{formatDate(c.expense_date || c.inserted_at)}</td>
+                    {showAdminCols && (
+                      <td className="py-2">
+                        <div className="font-medium">{c.employee?.name || "—"}</div>
+                        <div className="text-xs text-slate-600 font-mono">{c.employee?.employee_code}</div>
+                      </td>
                     )}
-                  </td>
-                  <td className="py-2"><AttachmentChips atts={c.attachments} /></td>
-                  <td className="py-2 text-right font-medium">₹{inr(c.amount)}</td>
-                  <td className="py-2"><StatusPill status={c.status} /></td>
-                  {showAdminCols && (
-                    <td className="py-2 text-right whitespace-nowrap">
-                      {rejectingId === c.id ? (
-                        <InlineReject
-                          busy={busyId === c.id}
-                          onCancel={onCancelReject}
-                          onSubmit={(reason) => onReject(c.id, reason)}
-                        />
-                      ) : (
+                    <td className="py-2">{c.reimbursement_type?.name || c.category || "—"}</td>
+                    <td className="py-2 text-slate-600">
+                      {c.description || (c.details && Object.keys(c.details).length > 0 ? "" : "—")}
+                      {renderDetailsInline(c.details, c.reimbursement_type?.code)}
+                      {c.status === "rejected" && c.reject_reason && (
+                        <div className="mt-1 text-xs text-rose-600">
+                          Rejected: {c.reject_reason}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2"><AttachmentChips atts={c.attachments} /></td>
+                    <td className="py-2 text-right font-medium">₹{inr(c.amount)}</td>
+                    <td className="py-2"><StatusPill status={c.status} /></td>
+                    {showAdminCols && (
+                      <td className="py-2 text-right whitespace-nowrap">
+                        {rejectingId === c.id ? (
+                          <InlineReject
+                            busy={busyId === c.id}
+                            onCancel={onCancelReject}
+                            onSubmit={(reason) => onReject(c.id, reason)}
+                          />
+                        ) : (
+                          <ActionButtons
+                            claim={c}
+                            busy={busyId === c.id}
+                            onApprove={() => onApprove(c.id)}
+                            onReject={() => onStartReject(c.id)}
+                            onPay={() => onPay(c.id)}
+                          />
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile <md: card list */}
+          <ul className="md:hidden space-y-3">
+            {items.map((c) => (
+              <li
+                key={c.id}
+                className="rounded-xl border border-slate-200 bg-white p-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-slate-800">
+                        {c.reimbursement_type?.name || c.category || "—"}
+                      </span>
+                      <StatusPill status={c.status} />
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {formatDate(c.expense_date || c.inserted_at)}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-semibold">₹{inr(c.amount)}</div>
+                  </div>
+                </div>
+
+                {showAdminCols && c.employee && (
+                  <div className="mt-2 text-[11px] text-slate-600">
+                    {c.employee.name}{" "}
+                    <span className="font-mono">· {c.employee.employee_code}</span>
+                  </div>
+                )}
+
+                {c.description && (
+                  <div className="mt-1.5 text-xs text-slate-700">{c.description}</div>
+                )}
+                {renderDetailsInline(c.details, c.reimbursement_type?.code)}
+
+                {c.status === "rejected" && c.reject_reason && (
+                  <div className="mt-1.5 text-xs text-rose-600">
+                    Rejected: {c.reject_reason}
+                  </div>
+                )}
+
+                {c.attachments && c.attachments.length > 0 && (
+                  <div className="mt-2">
+                    <AttachmentChips atts={c.attachments} />
+                  </div>
+                )}
+
+                {showAdminCols && (
+                  <div className="mt-3 border-t border-slate-100 pt-2">
+                    {rejectingId === c.id ? (
+                      <InlineReject
+                        busy={busyId === c.id}
+                        onCancel={onCancelReject}
+                        onSubmit={(reason) => onReject(c.id, reason)}
+                      />
+                    ) : (
+                      <div className="flex justify-end">
                         <ActionButtons
                           claim={c}
                           busy={busyId === c.id}
@@ -971,14 +1111,14 @@ function ClaimsTable({
                           onReject={() => onStartReject(c.id)}
                           onPay={() => onPay(c.id)}
                         />
-                      )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );
