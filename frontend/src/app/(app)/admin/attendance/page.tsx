@@ -835,7 +835,14 @@ function RowList({
                     >
                       {firstName(e.name) || e.employee_code}
                     </Link>
-                    {e.source === "log" && e.check_in_at && (
+                    {/* Green check + time only when the log is still
+                        Present or Half-day. Once admin marks the row
+                        Absent we hide the success affordance — the
+                        physical tap may have happened, but the day
+                        shouldn't read as "in". Show a small "marked
+                        absent" pill instead so the metadata isn't
+                        lost. */}
+                    {e.source === "log" && e.check_in_at && e.status !== "absent" && (
                       <span className="text-[11px] text-emerald-700 whitespace-nowrap inline-flex items-center gap-1">
                         ✓{" "}
                         {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
@@ -854,6 +861,11 @@ function RowList({
                             📍
                           </a>
                         )}
+                      </span>
+                    )}
+                    {e.source === "log" && e.status === "absent" && (
+                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">
+                        marked absent
                       </span>
                     )}
                     {e.source === "leave" && (
@@ -1032,13 +1044,21 @@ function ShiftSection({
                       >
                         {firstName(e.name) || e.employee_code}
                       </Link>
-                      {e.source === "log" && e.check_in_at && (
+                      {/* Suppress the green check + time when admin
+                          marked the row Absent — see the parallel
+                          comment in the wide-layout row above. */}
+                      {e.source === "log" && e.check_in_at && e.status !== "absent" && (
                         <span className="text-[11px] text-emerald-700 whitespace-nowrap">
                           ✓{" "}
                           {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
                             hour: "numeric",
                             minute: "2-digit",
                           })}
+                        </span>
+                      )}
+                      {e.source === "log" && e.status === "absent" && (
+                        <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">
+                          marked absent
                         </span>
                       )}
                       {e.source === "leave" && (

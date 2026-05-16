@@ -5,6 +5,33 @@ import Link from "next/link";
 import { api, type Holiday } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
+/**
+ * Build a "27m late" / "1h 12m late" string for a UTC check-in time
+ * vs the user's late_after HH:MM cutoff (interpreted as IST). Returns
+ * an empty string if the check-in was at-or-before the cutoff, or if
+ * either input is missing — keeps the rendering site simple.
+ */
+function lateByLabel(
+  checkInIso: string | null | undefined,
+  lateAfter: string | null | undefined,
+): string {
+  if (!checkInIso || !lateAfter) return "";
+  const m = /^(\d{1,2}):(\d{2})/.exec(lateAfter);
+  if (!m) return "";
+  const cutoffMin = Number(m[1]) * 60 + Number(m[2]);
+  const utc = new Date(checkInIso);
+  if (Number.isNaN(utc.getTime())) return "";
+  // Add 5h30m so the resulting Date's UTC components express IST.
+  const ist = new Date(utc.getTime() + (5 * 60 + 30) * 60_000);
+  const checkInMin = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const delay = checkInMin - cutoffMin;
+  if (delay <= 0) return "";
+  if (delay < 60) return `${delay}m late`;
+  const h = Math.floor(delay / 60);
+  const mins = delay % 60;
+  return mins === 0 ? `${h}h late` : `${h}h ${mins}m late`;
+}
+
 type LeaveUsageRow = {
   id: number;
   name: string;
@@ -392,7 +419,13 @@ export default function DashboardPage() {
               {isAdmin ? "No late marks yet." : "You have not come late yet."}
             </li>
           ) : (
-            data.attendance.late_history.map((l) => (
+            data.attendance.late_history.map((l) => {
+              // Compute "how late" using the user's late_after cutoff
+              // (data.today.late_after). On the employee's own
+              // dashboard this is always their shift's cutoff, so the
+              // math is correct without per-row shift info.
+              const lateByText = lateByLabel(l.check_in_at, data.today.late_after);
+              return (
               <li
                 key={l.id}
                 className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-2 last:border-0"
@@ -407,6 +440,11 @@ export default function DashboardPage() {
                       hour: "numeric",
                       minute: "2-digit",
                     })}
+                    {lateByText && (
+                      <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                        {lateByText}
+                      </span>
+                    )}
                     {l.review_status === "pending" && (
                       <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700">
                         {isAdmin ? "pending review" : "waiting for manager"}
@@ -422,7 +460,8 @@ export default function DashboardPage() {
                   Late
                 </span>
               </li>
-            ))
+              );
+            })
           )}
         </DetailPanel>
       )}

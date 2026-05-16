@@ -386,10 +386,27 @@ class _AdminDailyAttendanceScreenState
                 Text(r['employee_code'].toString(),
                     style: const TextStyle(
                         color: kMuted, fontSize: 11, fontFamily: 'monospace')),
-                if (r['source'] == 'log' && r['check_in_at'] != null)
+                // Green check + time only when the log's effective
+                // status is Present or Half-day. If admin marked the
+                // row Absent the green check is misleading — the
+                // physical check-in might have happened (a phone tap)
+                // but the day shouldn't render as if the person was
+                // "in". Show a faded "marked absent" pill instead so
+                // the time isn't lost entirely.
+                if (r['source'] == 'log' && r['check_in_at'] != null && r['review_status'] != 'absent')
                   Text(
                       '✓ ${DateFormat('h:mm a').format(DateTime.parse(r['check_in_at'].toString()).toLocal())}',
                       style: const TextStyle(color: kEmeraldDark, fontSize: 11)),
+                if (r['source'] == 'log' && r['review_status'] == 'absent')
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: kRose.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: const Text('marked absent',
+                        style: TextStyle(color: kRose, fontSize: 10, fontWeight: FontWeight.w600)),
+                  ),
                 if (r['source'] == 'leave')
                   const Text('🌴 leave',
                       style: TextStyle(color: kVioletDark, fontSize: 11)),
