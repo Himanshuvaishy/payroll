@@ -269,16 +269,35 @@ defmodule Payroll.Accounts do
   visit the page. A new item arriving later will re-trigger the badge
   because its `inserted_at` is newer than the stamp.
 
+  Uses an atomic Postgres `||` (jsonb merge) so two concurrent calls
+  for different surfaces don't lose updates — without this, the second
+  request's read-modify-write would overwrite the first's surface key.
+
   Returns `{:ok, user}` or `{:error, :invalid_surface}`.
   """
-  def mark_notifications_seen(%User{} = user, surface)
+  def mark_notifications_seen(%User{id: user_id} = _user, surface)
       when surface in @valid_dismiss_surfaces do
     now = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
-    map = (user.notification_dismissed_at || %{}) |> Map.put(surface, now)
 
-    user
-    |> Ecto.Changeset.change(notification_dismissed_at: map)
-    |> Repo.update()
+    case Repo.query(
+           """
+           UPDATE users
+              SET notification_dismissed_at = COALESCE(notification_dismissed_at, '{}'::jsonb)
+                                              || jsonb_build_object($1::text, $2::text)
+            WHERE id = $3
+           RETURNING id
+           """,
+           [surface, now, user_id]
+         ) do
+      {:ok, %{num_rows: 1}} ->
+        {:ok, Repo.get!(User, user_id)}
+
+      {:ok, _} ->
+        {:error, :not_found}
+
+      {:error, _} = err ->
+        err
+    end
   end
 
   def mark_notifications_seen(_, _), do: {:error, :invalid_surface}

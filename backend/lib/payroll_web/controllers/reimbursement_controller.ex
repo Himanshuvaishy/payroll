@@ -235,9 +235,15 @@ defmodule PayrollWeb.ReimbursementController do
   # ---------------------------------------------------------------------
 
   def list_finance_contacts(%{assigns: %{scope: scope}} = conn, params) do
-    opts = if params["active_only"] == "true", do: [active_only: true], else: []
-    contacts = Reimbursements.list_finance_contacts(scope, opts)
-    json(conn, %{data: Enum.map(contacts, &render_finance_contact/1)})
+    # Finance phone numbers are PII — block non-admin employees even
+    # though the frontend already guards this. Defense in depth.
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      opts = if params["active_only"] == "true", do: [active_only: true], else: []
+      contacts = Reimbursements.list_finance_contacts(scope, opts)
+      json(conn, %{data: Enum.map(contacts, &render_finance_contact/1)})
+    end
   end
 
   def create_finance_contact(%{assigns: %{scope: scope}} = conn, params) do

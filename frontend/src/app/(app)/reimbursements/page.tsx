@@ -405,11 +405,26 @@ export default function ReimbursementsPage() {
   useEffect(() => {
     if (!me) return;
     void loadTypes();
-    if (isAdmin) {
-      void api<{ data: { id: number; active: boolean }[] }>("/finance-contacts?active_only=true")
-        .then((r) => setFinanceContactsCount(r.data.length))
-        .catch(() => setFinanceContactsCount(null));
+
+    if (!isAdmin) return;
+
+    async function reloadContactsCount() {
+      try {
+        const r = await api<{ data: { id: number; active: boolean }[] }>(
+          "/finance-contacts?active_only=true"
+        );
+        setFinanceContactsCount(r.data.length);
+      } catch {
+        setFinanceContactsCount(null);
+      }
     }
+
+    void reloadContactsCount();
+    // Refetch when the tab regains focus — admin adding a contact in a
+    // separate tab should clear this page's amber banner on return.
+    const onFocus = () => void reloadContactsCount();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, isAdmin]);
 

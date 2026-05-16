@@ -204,11 +204,15 @@ defmodule Payroll.Notifications do
             [c.phone]
 
           err ->
+            # Audit list only reflects sends that were at least queued
+            # successfully — don't claim "forwarded to X" if Twilio /
+            # MSG91 returned an error. Failure is logged so the admin
+            # can investigate via the droplet logs.
             Logger.warning(
               "[Finance notify] send to #{c.phone} failed: #{inspect(err)}"
             )
 
-            [c.phone]
+            []
         end
       end)
     end
