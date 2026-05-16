@@ -137,22 +137,171 @@ function formatDetailValue(key: string, val: unknown): string {
   return String(val);
 }
 
-function renderDetailsInline(details: Record<string, unknown> | null | undefined) {
-  if (!details) return null;
-  const entries = Object.entries(details).filter(
-    ([, v]) => v !== null && v !== undefined && v !== ""
-  );
-  if (entries.length === 0) return null;
+// Tiny pill primitive shared across the category-specific layouts.
+function Pill({
+  tone = "slate",
+  children,
+}: {
+  tone?: "slate" | "indigo" | "emerald" | "amber" | "rose";
+  children: React.ReactNode;
+}) {
+  const palette = {
+    slate: "bg-slate-100 text-slate-700",
+    indigo: "bg-indigo-100 text-indigo-700",
+    emerald: "bg-emerald-100 text-emerald-700",
+    amber: "bg-amber-100 text-amber-700",
+    rose: "bg-rose-100 text-rose-700",
+  }[tone];
   return (
-    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
-      {entries.map(([k, v]) => (
-        <span key={k}>
-          <span className="font-medium text-slate-600">{SUB_FIELD_LABEL[k] || k}:</span>{" "}
-          {formatDetailValue(k, v)}
-        </span>
-      ))}
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${palette}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+function MetaLine({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600">
+      {children}
     </div>
   );
+}
+
+// Render details with category-aware layout. Travel gets a "From → To"
+// row, Food highlights the meal type, Hotel emphasises city + name, etc.
+// Anything we don't have a layout for falls back to the generic key:value
+// pill list so newly-added types still display reasonably.
+function renderDetailsInline(
+  details: Record<string, unknown> | null | undefined,
+  typeCode?: string | null
+) {
+  if (!details) return null;
+  const has = (k: string) =>
+    details[k] !== null && details[k] !== undefined && details[k] !== "";
+  if (!Object.keys(details).some((k) => has(k))) return null;
+
+  switch (typeCode) {
+    case "travel":
+      return (
+        <div className="mt-2">
+          {(has("from") || has("to")) && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              {has("from") && (
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
+                  {String(details.from)}
+                </span>
+              )}
+              <span aria-hidden className="text-slate-400">→</span>
+              {has("to") && (
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
+                  {String(details.to)}
+                </span>
+              )}
+            </div>
+          )}
+          <MetaLine>
+            {has("mode") && <Pill tone="indigo">🚕 {String(details.mode)}</Pill>}
+            {has("travel_date") && (
+              <Pill>📅 {formatDate(String(details.travel_date))}</Pill>
+            )}
+            {has("round_trip") && (
+              <Pill tone={details.round_trip ? "emerald" : "slate"}>
+                {details.round_trip ? "↔ Round trip" : "→ One way"}
+              </Pill>
+            )}
+          </MetaLine>
+        </div>
+      );
+
+    case "food":
+      return (
+        <MetaLine>
+          {has("meal_type") && <Pill tone="indigo">🍽 {String(details.meal_type)}</Pill>}
+          {has("people") && <Pill>👥 {String(details.people)} people</Pill>}
+          {has("restaurant") && (
+            <span className="text-slate-600">@ {String(details.restaurant)}</span>
+          )}
+        </MetaLine>
+      );
+
+    case "fuel":
+      return (
+        <MetaLine>
+          {has("vehicle_type") && (
+            <Pill tone="indigo">🚗 {String(details.vehicle_type)} vehicle</Pill>
+          )}
+          {has("fuel_type") && <Pill>⛽ {String(details.fuel_type)}</Pill>}
+          {has("distance_km") && <Pill>📏 {String(details.distance_km)} km</Pill>}
+        </MetaLine>
+      );
+
+    case "hotel":
+      return (
+        <div className="mt-2">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {has("hotel_name") && (
+              <span className="font-medium text-slate-800">
+                🏨 {String(details.hotel_name)}
+              </span>
+            )}
+            {has("city") && (
+              <span className="text-slate-600">· {String(details.city)}</span>
+            )}
+          </div>
+          {has("purpose") && (
+            <MetaLine>
+              <Pill tone="indigo">{String(details.purpose)}</Pill>
+            </MetaLine>
+          )}
+        </div>
+      );
+
+    case "medical":
+      return (
+        <MetaLine>
+          {has("nature") && <Pill tone="indigo">🩺 {String(details.nature)}</Pill>}
+          {has("provider") && (
+            <span className="text-slate-600">@ {String(details.provider)}</span>
+          )}
+        </MetaLine>
+      );
+
+    case "telephone":
+      return (
+        <MetaLine>
+          {has("billing_month") && (
+            <Pill tone="indigo">📅 {formatDate(String(details.billing_month))}</Pill>
+          )}
+          {has("provider") && <Pill>📞 {String(details.provider)}</Pill>}
+          {has("plan") && <Pill>{String(details.plan)}</Pill>}
+        </MetaLine>
+      );
+
+    case "other":
+      return has("purpose") ? (
+        <div className="mt-1.5 rounded-md border-l-2 border-slate-300 bg-slate-50 px-3 py-1.5 text-xs italic text-slate-600">
+          “{String(details.purpose)}”
+        </div>
+      ) : null;
+
+    default: {
+      // Generic fallback for any future type that doesn't have a custom
+      // layout yet — keep the key:value pill list so it still reads.
+      const entries = Object.entries(details).filter(([, v]) => v !== null && v !== undefined && v !== "");
+      return (
+        <MetaLine>
+          {entries.map(([k, v]) => (
+            <span key={k}>
+              <span className="font-medium text-slate-700">{SUB_FIELD_LABEL[k] || k}:</span>{" "}
+              {formatDetailValue(k, v)}
+            </span>
+          ))}
+        </MetaLine>
+      );
+    }
+  }
 }
 
 const API_HOST = (process.env.NEXT_PUBLIC_API_BASE || "http://localhost:4100/api/v1")
@@ -694,7 +843,7 @@ function ExpandedClaimsList({
               {c.description && (
                 <div className="mt-1 text-xs text-slate-600">{c.description}</div>
               )}
-              {renderDetailsInline(c.details)}
+              {renderDetailsInline(c.details, c.reimbursement_type?.code)}
               {c.status === "rejected" && c.reject_reason && (
                 <div className="mt-1 text-xs text-rose-600">
                   Rejected: {c.reject_reason}
@@ -796,7 +945,7 @@ function ClaimsTable({
                   <td className="py-2">{c.reimbursement_type?.name || c.category || "—"}</td>
                   <td className="py-2 text-slate-600">
                     {c.description || (c.details && Object.keys(c.details).length > 0 ? "" : "—")}
-                    {renderDetailsInline(c.details)}
+                    {renderDetailsInline(c.details, c.reimbursement_type?.code)}
                     {c.status === "rejected" && c.reject_reason && (
                       <div className="mt-1 text-xs text-rose-600">
                         Rejected: {c.reject_reason}
