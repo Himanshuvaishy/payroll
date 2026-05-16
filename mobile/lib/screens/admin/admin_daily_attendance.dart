@@ -546,9 +546,29 @@ class _AdminDailyAttendanceScreenState
                     p['employee_name']?.toString() ??
                         p['employee_code'].toString(),
                     style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text(
-                    'In ${DateFormat('h:mm a').format(DateTime.parse(p['check_in_at'].toString()).toLocal())} · ${p['shift']}',
-                    style: const TextStyle(color: kMuted, fontSize: 11)),
+                Row(children: [
+                  Expanded(
+                    child: Text(
+                        'In ${DateFormat('h:mm a').format(DateTime.parse(p['check_in_at'].toString()).toLocal())} · ${p['shift']}',
+                        style: const TextStyle(color: kMuted, fontSize: 11)),
+                  ),
+                  // How many minutes past the shift cutoff. Mirrors
+                  // the web's `lateBy()` helper so admin sees "37m
+                  // late" instead of just a raw check-in time.
+                  if (p['check_in_at'] != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: kAmber.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        _lateBy(p['check_in_at'].toString(), p['shift']?.toString() ?? ''),
+                        style: const TextStyle(
+                            color: kAmberDark, fontSize: 10, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                ]),
                 Text(p['late_reason']?.toString() ?? '—',
                     style: const TextStyle(color: kSubText, fontSize: 12),
                     maxLines: 2,
@@ -591,6 +611,33 @@ class _AdminDailyAttendanceScreenState
                 color: color, fontWeight: FontWeight.w600, fontSize: 11)),
       ),
     );
+  }
+
+  /// "37m late" / "1h 12m late" — minutes past the IST cutoff for
+  /// the employee's shift. Keep the cutoff map in sync with the
+  /// backend's `late?/2` (dashboard.ex) and the web's
+  /// CUTOFF_IST_MIN. Returns "on time" if the check-in is at-or-
+  /// before the cutoff (shouldn't happen for a pending review, but
+  /// safe fallback so we don't render "-5m late").
+  String _lateBy(String checkInIso, String shift) {
+    const cutoffMinByShift = {
+      'morning': 7 * 60 + 15, // 07:15 IST
+      'evening': 14 * 60 + 15, // 14:15 IST
+      'tech': 9 * 60 + 15, // 09:15 IST
+      'ops': 9 * 60 + 15, // 09:15 IST
+    };
+    final cutoff = cutoffMinByShift[shift] ?? 8 * 60;
+    final utc = DateTime.tryParse(checkInIso);
+    if (utc == null) return '—';
+    // IST = UTC + 5:30
+    final ist = utc.toUtc().add(const Duration(hours: 5, minutes: 30));
+    final checkInMin = ist.hour * 60 + ist.minute;
+    final delay = checkInMin - cutoff;
+    if (delay <= 0) return 'on time';
+    if (delay < 60) return '${delay}m late';
+    final h = delay ~/ 60;
+    final m = delay % 60;
+    return m == 0 ? '${h}h late' : '${h}h ${m}m late';
   }
 
   Widget _banner(String text, Color tone) {
