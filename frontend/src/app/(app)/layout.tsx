@@ -228,10 +228,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             ))}
           </>
         ) : (
-          // Plain employee — minimal sidebar: Dashboard + Attendance only.
-          // Per Divya's request: kitchen staff don't need My Pay / Tax /
-          // Compliance / Documents in the sidebar. They reach what they
-          // need via the avatar dropdown when relevant.
+          // Plain employee — minimal sidebar: Dashboard + Attendance +
+          // Reimbursements. Per Divya's request kitchen staff don't need
+          // My Pay / Tax / Compliance / Documents in the sidebar; they
+          // reach those via the avatar dropdown when relevant.
+          // Reimbursements is the exception — every employee can file a
+          // claim, so it lives in the sidebar.
           <>
             {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
             <NavLink
@@ -247,6 +249,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               icon="🕒"
               active={pathname === "/attendance"}
               collapsed={mode === "desktop" && collapsed}
+            />
+            <NavLink
+              href="/reimbursements"
+              label={t("nav_reimbursements")}
+              icon="🧾"
+              active={pathname === "/reimbursements"}
+              collapsed={mode === "desktop" && collapsed}
+              badge={reimbursementsBadge}
             />
           </>
         )}
