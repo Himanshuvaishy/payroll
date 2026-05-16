@@ -101,6 +101,20 @@ const DEFAULT_TIMINGS: CompanyTimings = {
   ops_late_after_time: "09:15",
 };
 
+// Format an "HH:MM" 24-hour string into "h:MM AM/PM" for display
+// inside team-card headers. Matches the time-input widget that
+// renders 24h values like "15:00" as "03:00 PM" in the browser.
+function formatHHMM(s: string | null | undefined): string {
+  if (!s) return "—";
+  const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
+  if (!m) return s;
+  const h24 = Number(m[1]);
+  const min = m[2];
+  const period = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${min} ${period}`;
+}
+
 // Parse "HH:MM" → minutes-since-midnight. Returns null on garbage so
 // callers can fall back; we treat that as 8 AM by convention (see
 // cutoffMinForShift below).
@@ -796,6 +810,20 @@ export default function DailyAttendancePage() {
         <div className="text-sm text-slate-600">Loading…</div>
       ) : (
         <>
+          {/* Team timings editor — sits at the top per Himanshu so the
+              admin sees the controls before the team breakdown. Each
+              card below also surfaces its current start + late-after
+              so the values are reachable without expanding the panel. */}
+          <TeamTimingsPanel
+            open={timingsOpen}
+            setOpen={setTimingsOpen}
+            draft={timingsDraft}
+            setDraft={setTimingsDraft}
+            saved={timings}
+            saving={savingTimings}
+            onSave={saveTimings}
+          />
+
           <div className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-4">
             <ShiftColumn
               title="🍳 Kitchen team AM"
@@ -813,6 +841,7 @@ export default function DailyAttendancePage() {
               onClearShiftOverride={clearShiftOverride}
               savingId={savingOne}
               touched={touched}
+              timings={timings ?? DEFAULT_TIMINGS}
             />
             <ShiftColumn
               title="🍳 Kitchen team PM"
@@ -830,6 +859,7 @@ export default function DailyAttendancePage() {
               onClearShiftOverride={clearShiftOverride}
               savingId={savingOne}
               touched={touched}
+              timings={timings ?? DEFAULT_TIMINGS}
             />
             <ShiftColumn
               title="💻 Tech team"
@@ -847,6 +877,7 @@ export default function DailyAttendancePage() {
               onClearShiftOverride={clearShiftOverride}
               savingId={savingOne}
               touched={touched}
+              timings={timings ?? DEFAULT_TIMINGS}
             />
             <ShiftColumn
               title="⚙️ Ops team"
@@ -864,99 +895,113 @@ export default function DailyAttendancePage() {
               onClearShiftOverride={clearShiftOverride}
               savingId={savingOne}
               touched={touched}
+              timings={timings ?? DEFAULT_TIMINGS}
             />
           </div>
         </>
       )}
 
-      {/* Inline team-timings editor. Lives at the bottom of the page
-          so it's the LAST thing admin sees — they wanted it
-          accessible from Daily without bouncing to Company Settings.
-          Editing here PATCHes /company; new cutoffs apply to every
-          employee on that team from the next check-in. Past late-
-          marks are recomputed against the new cutoff because the
-          late-by chip recomputes on each render against `timings`. */}
-      <section className="mt-6 rounded-2xl border border-slate-200 bg-white">
-        <button
-          type="button"
-          onClick={() => setTimingsOpen((v) => !v)}
-          className="flex w-full items-center justify-between gap-2 px-5 py-4 text-left hover:bg-slate-50 rounded-2xl"
-          aria-expanded={timingsOpen}
-        >
-          <div className="flex items-center gap-2">
-            <span className="text-base">⚙</span>
-            <h2 className="text-sm font-semibold tracking-tight text-slate-800">
-              Team timings
-            </h2>
-            <span className="text-[11px] text-slate-500">
-              · changes apply to every employee on that team
-            </span>
-          </div>
-          <span className="text-xs text-slate-500">{timingsOpen ? "▾" : "▸"}</span>
-        </button>
+    </div>
+  );
+}
 
-        {timingsOpen && (
-          <div className="border-t border-slate-200 px-5 py-4 space-y-3">
-            <TimingRow
-              label="🌅 Kitchen AM"
-              start={timingsDraft.morning_start_time}
-              late={timingsDraft.morning_late_after_time}
-              onStart={(v) => setTimingsDraft({ ...timingsDraft, morning_start_time: v })}
-              onLate={(v) => setTimingsDraft({ ...timingsDraft, morning_late_after_time: v })}
-            />
-            <TimingRow
-              label="🌙 Kitchen PM"
-              start={timingsDraft.evening_start_time}
-              late={timingsDraft.evening_late_after_time}
-              onStart={(v) => setTimingsDraft({ ...timingsDraft, evening_start_time: v })}
-              onLate={(v) => setTimingsDraft({ ...timingsDraft, evening_late_after_time: v })}
-            />
-            <TimingRow
-              label="💻 Tech team"
-              start={timingsDraft.tech_start_time}
-              late={timingsDraft.tech_late_after_time}
-              onStart={(v) => setTimingsDraft({ ...timingsDraft, tech_start_time: v })}
-              onLate={(v) => setTimingsDraft({ ...timingsDraft, tech_late_after_time: v })}
-            />
-            <TimingRow
-              label="📊 Ops team"
-              start={timingsDraft.ops_start_time}
-              late={timingsDraft.ops_late_after_time}
-              onStart={(v) => setTimingsDraft({ ...timingsDraft, ops_start_time: v })}
-              onLate={(v) => setTimingsDraft({ ...timingsDraft, ops_late_after_time: v })}
-            />
+function TeamTimingsPanel({
+  open,
+  setOpen,
+  draft,
+  setDraft,
+  saved,
+  saving,
+  onSave,
+}: {
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  draft: CompanyTimings;
+  setDraft: (t: CompanyTimings) => void;
+  saved: CompanyTimings | null;
+  saving: boolean;
+  onSave: () => void;
+}) {
+  return (
+    <section className="mb-4 rounded-2xl border border-slate-200 bg-white">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center justify-between gap-2 px-5 py-4 text-left hover:bg-slate-50 rounded-2xl"
+        aria-expanded={open}
+      >
+        <div className="flex items-center gap-2">
+          <span className="text-base">⚙</span>
+          <h2 className="text-sm font-semibold tracking-tight text-slate-800">
+            Team timings
+          </h2>
+          <span className="text-[11px] text-slate-500">
+            · changes apply to every employee on that team
+          </span>
+        </div>
+        <span className="text-xs text-slate-500">{open ? "▾" : "▸"}</span>
+      </button>
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              <p className="text-[11px] text-slate-500 leading-snug max-w-[440px]">
-                Each value is HH:MM in 24-hour IST. Past late-marks
-                on this page recompute against the new cutoff once
-                you save. The forgot-checkout reminder and dashboard
-                use the same values.
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setTimingsDraft(timings ?? DEFAULT_TIMINGS)}
-                  disabled={savingTimings}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100 disabled:opacity-50"
-                >
-                  Reset
-                </button>
-                <button
-                  type="button"
-                  onClick={saveTimings}
-                  disabled={savingTimings}
-                  className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
-                >
-                  {savingTimings ? "Saving…" : "Save timings"}
-                </button>
-              </div>
+      {open && (
+        <div className="border-t border-slate-200 px-5 py-4 space-y-3">
+          <TimingRow
+            label="🌅 Kitchen AM"
+            start={draft.morning_start_time}
+            late={draft.morning_late_after_time}
+            onStart={(v) => setDraft({ ...draft, morning_start_time: v })}
+            onLate={(v) => setDraft({ ...draft, morning_late_after_time: v })}
+          />
+          <TimingRow
+            label="🌙 Kitchen PM"
+            start={draft.evening_start_time}
+            late={draft.evening_late_after_time}
+            onStart={(v) => setDraft({ ...draft, evening_start_time: v })}
+            onLate={(v) => setDraft({ ...draft, evening_late_after_time: v })}
+          />
+          <TimingRow
+            label="💻 Tech team"
+            start={draft.tech_start_time}
+            late={draft.tech_late_after_time}
+            onStart={(v) => setDraft({ ...draft, tech_start_time: v })}
+            onLate={(v) => setDraft({ ...draft, tech_late_after_time: v })}
+          />
+          <TimingRow
+            label="📊 Ops team"
+            start={draft.ops_start_time}
+            late={draft.ops_late_after_time}
+            onStart={(v) => setDraft({ ...draft, ops_start_time: v })}
+            onLate={(v) => setDraft({ ...draft, ops_late_after_time: v })}
+          />
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <p className="text-[11px] text-slate-500 leading-snug max-w-[440px]">
+              Each value is HH:MM in 24-hour IST. Past late-marks on
+              this page recompute against the new cutoff once you
+              save. The forgot-checkout reminder and dashboard use
+              the same values.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDraft(saved ?? DEFAULT_TIMINGS)}
+                disabled={saving}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100 disabled:opacity-50"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+              >
+                {saving ? "Saving…" : "Save timings"}
+              </button>
             </div>
           </div>
-        )}
-      </section>
-
-    </div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -1018,8 +1063,18 @@ function ShiftColumn(props: {
   onClearShiftOverride?: (empId: number) => void;
   savingId: number | null;
   touched: Set<number>;
+  timings: CompanyTimings;
 }) {
-  const { title, count } = props;
+  const { title, count, shiftKey, timings } = props;
+
+  // The team's current cutoffs, surfaced under the headline count so
+  // admin doesn't have to scroll to the settings panel just to remind
+  // themselves "what was the late cutoff for Tech today?". Format
+  // matches the time inputs in the Team timings editor.
+  const startKey = `${shiftKey}_start_time` as keyof CompanyTimings;
+  const lateKey = `${shiftKey}_late_after_time` as keyof CompanyTimings;
+  const startTime = formatHHMM(timings[startKey]);
+  const lateAfterTime = formatHHMM(timings[lateKey]);
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
@@ -1030,6 +1085,14 @@ function ShiftColumn(props: {
         </div>
         <div className="mt-1 text-2xl font-semibold text-slate-900">
           {count.present}/{count.total}
+        </div>
+        {/* Shift cutoffs — quick reference so admin sees "what counts
+            as late for this team today" without opening the settings
+            panel. Edit values via the panel at the top of the page. */}
+        <div className="mt-0.5 text-[11px] text-slate-500">
+          Start <span className="font-medium text-slate-700">{startTime}</span>
+          {" · Late after "}
+          <span className="font-medium text-slate-700">{lateAfterTime}</span>
         </div>
         {/* Breakdown reflects DB state. Pending = late check-in awaiting
             admin review; not marked = no log at all. They block payroll
