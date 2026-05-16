@@ -161,6 +161,15 @@ defmodule PayrollWeb.Router do
     patch "/reimbursement-types/:id", ReimbursementController, :update_type
     delete "/reimbursement-types/:id", ReimbursementController, :delete_type
 
+    # Finance contacts — people on the accounts team who get pinged on
+    # WhatsApp/SMS when an admin approves a reimbursement. Read is open
+    # so the reimbursements page can show "(no finance contacts set up)"
+    # hints; mutations are admin-only and enforced in the controller.
+    get "/finance-contacts", ReimbursementController, :list_finance_contacts
+    post "/finance-contacts", ReimbursementController, :create_finance_contact
+    patch "/finance-contacts/:id", ReimbursementController, :update_finance_contact
+    delete "/finance-contacts/:id", ReimbursementController, :delete_finance_contact
+
     get "/tax/declaration", TaxController, :my_declaration
     post "/tax/declarations/:declaration_id/items", TaxController, :add_item
     get "/tax/projection", TaxController, :projection

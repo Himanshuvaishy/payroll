@@ -328,6 +328,7 @@ export default function ReimbursementsPage() {
   const [rollups, setRollups] = useState<EmployeeRollup[]>([]);
   const [summary, setSummary] = useState<ClaimSummary | null>(null);
   const [types, setTypes] = useState<ReimbursementType[]>([]);
+  const [financeContactsCount, setFinanceContactsCount] = useState<number | null>(null);
   // Kept around so we can re-introduce a toggle later if needed; admins
   // are locked to "all" via the !isAdmin guard on every render that
   // touches it.
@@ -404,8 +405,13 @@ export default function ReimbursementsPage() {
   useEffect(() => {
     if (!me) return;
     void loadTypes();
+    if (isAdmin) {
+      void api<{ data: { id: number; active: boolean }[] }>("/finance-contacts?active_only=true")
+        .then((r) => setFinanceContactsCount(r.data.length))
+        .catch(() => setFinanceContactsCount(null));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me]);
+  }, [me, isAdmin]);
 
   // Clear the red sidebar badge for admins the moment they land on this
   // page. The badge is per-user and only re-triggers when a NEW claim
@@ -476,6 +482,14 @@ export default function ReimbursementsPage() {
         <div className="flex items-center gap-2">
           {isAdmin && (
             <Link
+              href="/admin/finance-contacts"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Finance contacts
+            </Link>
+          )}
+          {isAdmin && (
+            <Link
               href="/admin/reimbursement-types"
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
@@ -497,6 +511,21 @@ export default function ReimbursementsPage() {
           )}
         </div>
       </div>
+
+      {isAdmin && financeContactsCount === 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <div className="font-medium">No finance contacts set up yet</div>
+          <div className="mt-1 text-xs">
+            When you approve a reimbursement we&apos;d auto-message your finance team on WhatsApp / SMS — but no contacts are configured.{" "}
+            <Link
+              href="/admin/finance-contacts"
+              className="underline font-medium hover:text-amber-900"
+            >
+              Add a contact →
+            </Link>
+          </div>
+        </div>
+      )}
 
       <SummaryCards summary={summary} />
 
@@ -638,6 +667,20 @@ function StatusPill({ status }: { status: string }) {
     <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${cls}`}>
       {status}
     </span>
+  );
+}
+
+// Subtle audit chip shown on claims that have been auto-forwarded to
+// the company's finance contacts on approval. Lets the admin see at a
+// glance that the WhatsApp/SMS fan-out actually fired.
+function ForwardedToFinanceStamp({ claim }: { claim: Claim }) {
+  if (!claim.shared_with_finance_at) return null;
+  const n = claim.shared_with_finance_phones?.length || 0;
+  return (
+    <div className="mt-1 text-[11px] text-emerald-700">
+      📤 Forwarded to finance{n > 1 ? ` (${n} contacts)` : ""} ·{" "}
+      {formatDate(claim.shared_with_finance_at)}
+    </div>
   );
 }
 
@@ -932,6 +975,7 @@ function ExpandedClaimsList({
                   Rejected: {c.reject_reason}
                 </div>
               )}
+              <ForwardedToFinanceStamp claim={c} />
               <div className="mt-2">
                 <AttachmentChips atts={c.attachments} />
               </div>
@@ -1036,6 +1080,7 @@ function ClaimsTable({
                           Rejected: {c.reject_reason}
                         </div>
                       )}
+                      <ForwardedToFinanceStamp claim={c} />
                     </td>
                     <td className="py-2"><AttachmentChips atts={c.attachments} /></td>
                     <td className="py-2 text-right font-medium">₹{inr(c.amount)}</td>
@@ -1106,6 +1151,8 @@ function ClaimsTable({
                     Rejected: {c.reject_reason}
                   </div>
                 )}
+
+                <ForwardedToFinanceStamp claim={c} />
 
                 {c.attachments && c.attachments.length > 0 && (
                   <div className="mt-2">

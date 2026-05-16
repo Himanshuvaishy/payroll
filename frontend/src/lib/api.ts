@@ -175,6 +175,13 @@ export type ReimbursementType = {
   active: boolean;
 };
 
+export type FinanceContact = {
+  id: number;
+  name: string;
+  phone: string;
+  active: boolean;
+};
+
 export type ClaimAttachment = {
   id: number;
   title: string;
@@ -197,6 +204,8 @@ export type Claim = {
   paid_at?: string | null;
   reject_reason?: string | null;
   details?: Record<string, unknown> | null;
+  shared_with_finance_at?: string | null;
+  shared_with_finance_phones?: string[];
   attachments?: ClaimAttachment[];
   inserted_at: string;
   employee?: { id: number; employee_code: string; name?: string | null; email?: string | null };

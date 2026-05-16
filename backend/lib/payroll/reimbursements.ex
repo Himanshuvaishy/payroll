@@ -14,7 +14,7 @@ defmodule Payroll.Reimbursements do
   import Ecto.Query
   alias Payroll.{Repo, Scope}
   alias Payroll.HR.Employee
-  alias Payroll.Reimbursements.{Attachment, Claim, Type}
+  alias Payroll.Reimbursements.{Attachment, Claim, FinanceContact, Type}
 
   @uploads_root System.get_env("UPLOADS_ROOT") || "/opt/payroll/uploads"
   @public_path_prefix "/uploads"
@@ -103,6 +103,83 @@ defmodule Payroll.Reimbursements do
     end
 
     :ok
+  end
+
+  # ---------------------------------------------------------------------
+  # Finance Contacts (notified on approve)
+  # ---------------------------------------------------------------------
+
+  def list_finance_contacts(%Scope{} = scope, opts \\ []) do
+    only_active? = Keyword.get(opts, :active_only, false)
+
+    base =
+      from(c in FinanceContact,
+        where: c.company_id == ^Scope.company_id(scope),
+        order_by: [asc: c.name]
+      )
+
+    query = if only_active?, do: from(c in base, where: c.active == true), else: base
+    Repo.all(query)
+  end
+
+  def list_finance_contacts_for_company(company_id, opts \\ []) do
+    only_active? = Keyword.get(opts, :active_only, false)
+
+    base =
+      from(c in FinanceContact,
+        where: c.company_id == ^company_id,
+        order_by: [asc: c.name]
+      )
+
+    query = if only_active?, do: from(c in base, where: c.active == true), else: base
+    Repo.all(query)
+  end
+
+  def get_finance_contact(%Scope{} = scope, id) do
+    Repo.get_by(FinanceContact, id: id, company_id: Scope.company_id(scope))
+  end
+
+  def create_finance_contact(%Scope{} = scope, attrs) do
+    attrs = stringify(attrs) |> Map.put("company_id", Scope.company_id(scope))
+
+    %FinanceContact{}
+    |> FinanceContact.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  def update_finance_contact(%Scope{} = scope, id, attrs) do
+    case get_finance_contact(scope, id) do
+      nil ->
+        {:error, :not_found}
+
+      c ->
+        c
+        |> FinanceContact.changeset(Map.delete(stringify(attrs), "company_id"))
+        |> Repo.update()
+    end
+  end
+
+  def delete_finance_contact(%Scope{} = scope, id) do
+    case get_finance_contact(scope, id) do
+      nil -> {:error, :not_found}
+      c -> Repo.delete(c)
+    end
+  end
+
+  @doc """
+  Stamp a claim with the time + phone list of finance contacts that
+  were notified. Idempotent — overwrites any previous stamp so a
+  re-approval (or future "resend" button) updates the audit trail.
+  """
+  def mark_shared_with_finance(%Claim{} = claim, phones) when is_list(phones) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    claim
+    |> Claim.changeset(%{
+      "shared_with_finance_at" => now,
+      "shared_with_finance_phones" => phones
+    })
+    |> Repo.update()
   end
 
   # ---------------------------------------------------------------------

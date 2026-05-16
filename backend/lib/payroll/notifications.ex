@@ -177,6 +177,142 @@ defmodule Payroll.Notifications do
   def reimbursement_status_changed(_, _, _, _), do: :ok
 
   @doc """
+  Fire a WhatsApp/SMS to every active finance contact on the company,
+  asking them to pay this approved claim and reply once done. Falls
+  back to SMS if WhatsApp isn't configured (handled by Payroll.SMS).
+  Returns the list of phones that were actually attempted so the
+  caller can stamp the claim.
+  """
+  def notify_finance_of_approved_claim(company_id, claim) do
+    contacts = Payroll.Reimbursements.list_finance_contacts_for_company(company_id, active_only: true)
+
+    if contacts == [] do
+      Logger.info(
+        "[Finance notify] company=#{company_id} claim=#{claim.id}: no active finance contacts configured"
+      )
+
+      []
+    else
+      body = build_finance_message(claim, company_id)
+
+      Enum.flat_map(contacts, fn c ->
+        case Payroll.SMS.send(c.phone, body) do
+          :ok ->
+            [c.phone]
+
+          {:ok, _} ->
+            [c.phone]
+
+          err ->
+            Logger.warning(
+              "[Finance notify] send to #{c.phone} failed: #{inspect(err)}"
+            )
+
+            [c.phone]
+        end
+      end)
+    end
+  end
+
+  defp build_finance_message(claim, company_id) do
+    company = Payroll.Repo.get(Payroll.Accounts.Company, company_id)
+    company_name = (company && company.name) || "Payroll"
+
+    employee_name =
+      case claim do
+        %{employee: %{user: %{name: n}}} when is_binary(n) and n != "" -> n
+        _ -> nil
+      end
+
+    employee_code = claim.employee && claim.employee.employee_code
+    employee_label = Enum.filter([employee_name, employee_code], & &1) |> Enum.join(" · ")
+
+    type_name =
+      case claim do
+        %{reimbursement_type: %{name: n}} when is_binary(n) -> n
+        _ -> claim.category || "Expense"
+      end
+
+    expense_line =
+      [
+        claim.expense_date && "Expense date: #{claim.expense_date}",
+        claim.amount && "Amount: INR #{claim.amount}"
+      ]
+      |> Enum.filter(& &1)
+      |> Enum.join(" · ")
+
+    details_line = format_details_for_message(claim)
+
+    desc_line =
+      case claim.description do
+        d when is_binary(d) and d != "" -> "Note: #{d}"
+        _ -> nil
+      end
+
+    receipts_line =
+      case claim do
+        %{attachments: atts} when is_list(atts) and atts != [] ->
+          urls =
+            atts
+            |> Enum.map(fn a -> attachment_url(a.path) end)
+            |> Enum.join("\n  ")
+
+          "Receipts:\n  " <> urls
+
+        _ ->
+          nil
+      end
+
+    link = "https://payroll.amigo.gg/reimbursements"
+
+    [
+      "🧾 Reimbursement to pay - #{company_name}",
+      "",
+      "Employee: #{employee_label}",
+      "Type: #{type_name}",
+      details_line,
+      expense_line,
+      desc_line,
+      receipts_line,
+      "",
+      "Once paid, please reply so the owner can mark it complete.",
+      link
+    ]
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.join("\n")
+  end
+
+  defp format_details_for_message(%{details: details}) when is_map(details) and map_size(details) > 0 do
+    details
+    |> Enum.filter(fn {_k, v} -> not is_nil(v) and v != "" end)
+    |> Enum.map(fn {k, v} -> "#{humanize_key(k)}: #{format_value(v)}" end)
+    |> Enum.join(" · ")
+    |> case do
+      "" -> nil
+      s -> s
+    end
+  end
+
+  defp format_details_for_message(_), do: nil
+
+  defp humanize_key(k) do
+    k
+    |> to_string()
+    |> String.replace("_", " ")
+    |> String.capitalize()
+  end
+
+  defp format_value(true), do: "Yes"
+  defp format_value(false), do: "No"
+  defp format_value(v), do: to_string(v)
+
+  defp attachment_url("/" <> _ = path) do
+    "https://payroll.amigo.gg" <> path
+  end
+
+  defp attachment_url(path), do: to_string(path)
+
+  @doc """
   Notify every admin/HR of a company that an employee did a late check-in
   (or otherwise needs review on an attendance log).
   """

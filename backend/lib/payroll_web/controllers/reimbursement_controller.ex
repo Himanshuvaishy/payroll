@@ -163,6 +163,13 @@ defmodule PayrollWeb.ReimbursementController do
     case result do
       {:ok, claim} ->
         spawn_notify_status_change(scope, claim, opts[:reason])
+
+        # On approve, ALSO fan out a WhatsApp/SMS to every active finance
+        # contact so they can pay externally and confirm back to the owner.
+        if claim.status == "approved" do
+          spawn_notify_finance(scope, claim)
+        end
+
         json(conn, %{data: render_claim(claim)})
 
       {:error, :not_found} ->
@@ -224,6 +231,55 @@ defmodule PayrollWeb.ReimbursementController do
   end
 
   # ---------------------------------------------------------------------
+  # Finance Contacts (notified on approve)
+  # ---------------------------------------------------------------------
+
+  def list_finance_contacts(%{assigns: %{scope: scope}} = conn, params) do
+    opts = if params["active_only"] == "true", do: [active_only: true], else: []
+    contacts = Reimbursements.list_finance_contacts(scope, opts)
+    json(conn, %{data: Enum.map(contacts, &render_finance_contact/1)})
+  end
+
+  def create_finance_contact(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Reimbursements.create_finance_contact(scope, params) do
+        {:ok, c} -> conn |> put_status(:created) |> json(%{data: render_finance_contact(c)})
+        {:error, cs} -> conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+      end
+    end
+  end
+
+  def update_finance_contact(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Reimbursements.update_finance_contact(scope, id, Map.drop(params, ["id"])) do
+        {:ok, c} -> json(conn, %{data: render_finance_contact(c)})
+        {:error, :not_found} -> conn |> put_status(:not_found) |> json(%{error: "not_found"})
+        {:error, cs} -> conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+      end
+    end
+  end
+
+  def delete_finance_contact(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Reimbursements.delete_finance_contact(scope, id) do
+        {:ok, _} -> send_resp(conn, 204, "")
+        {:error, :not_found} -> conn |> put_status(:not_found) |> json(%{error: "not_found"})
+        {:error, _} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_delete"})
+      end
+    end
+  end
+
+  defp render_finance_contact(%Payroll.Reimbursements.FinanceContact{} = c) do
+    %{id: c.id, name: c.name, phone: c.phone, active: c.active}
+  end
+
+  # ---------------------------------------------------------------------
   # Render helpers
   # ---------------------------------------------------------------------
 
@@ -246,6 +302,8 @@ defmodule PayrollWeb.ReimbursementController do
       paid_at: c.paid_at,
       reject_reason: c.reject_reason,
       details: c.details || %{},
+      shared_with_finance_at: c.shared_with_finance_at,
+      shared_with_finance_phones: c.shared_with_finance_phones || [],
       attachments: render_attachments(Map.get(c, :attachments)),
       employee: render_employee(c.employee),
       inserted_at: c.inserted_at
@@ -366,6 +424,24 @@ defmodule PayrollWeb.ReimbursementController do
         e ->
           require Logger
           Logger.error("[Reimbursement notify] #{Exception.message(e)}")
+      end
+    end)
+  end
+
+  defp spawn_notify_finance(scope, claim) do
+    company_id = Scope.company_id(scope)
+
+    Task.start(fn ->
+      try do
+        phones = Notifications.notify_finance_of_approved_claim(company_id, claim)
+
+        if phones != [] do
+          _ = Reimbursements.mark_shared_with_finance(claim, phones)
+        end
+      rescue
+        e ->
+          require Logger
+          Logger.error("[Finance notify] #{Exception.message(e)}")
       end
     end)
   end
