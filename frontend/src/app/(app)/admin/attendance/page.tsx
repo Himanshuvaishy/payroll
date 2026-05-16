@@ -73,33 +73,25 @@ function shiftLabel(shift: string): string {
   }
 }
 
-// Per-company shift timings. Used to compute the late-by badge AND
-// rendered in the inline settings panel at the bottom of this page
-// so admin can edit them without leaving the Daily view.
-type CompanyTimings = {
-  morning_start_time: string;
-  morning_late_after_time: string;
-  evening_start_time: string;
-  evening_late_after_time: string;
-  tech_start_time: string;
-  tech_late_after_time: string;
-  ops_start_time: string;
-  ops_late_after_time: string;
+// A row from the /shifts endpoint. Source of truth for everything
+// shift-related on this page — late-by math, column rendering,
+// Team timings panel. Admin can edit / add / soft-delete via the
+// panel; new rows immediately drive new columns on the next render.
+type Shift = {
+  id: number;
+  code: string;
+  name: string;
+  emoji: string | null;
+  start_time: string;
+  late_after_time: string;
+  end_time: string;
+  sort_order: number;
+  active: boolean;
 };
 
-// Fallback used while /company is loading or if a field comes back
-// blank. Keep in sync with the Company schema defaults so the math
-// doesn't go silently wrong if the API hiccups.
-const DEFAULT_TIMINGS: CompanyTimings = {
-  morning_start_time: "07:00",
-  morning_late_after_time: "07:15",
-  evening_start_time: "15:00",
-  evening_late_after_time: "15:15",
-  tech_start_time: "09:00",
-  tech_late_after_time: "09:15",
-  ops_start_time: "09:00",
-  ops_late_after_time: "09:15",
-};
+// Used while /shifts is loading. Keeps the math from going silently
+// wrong if the API hiccups; once shifts arrive we use those.
+const DEFAULT_LATE_AFTER_MIN = 8 * 60;
 
 // Format an "HH:MM" 24-hour string into "h:MM AM/PM" for display
 // inside team-card headers. Matches the time-input widget that
@@ -129,36 +121,19 @@ function parseHHMM(s: string | null | undefined): number | null {
 }
 
 // Resolve the late-cutoff (IST minutes) for a given shift code from
-// the live company config. Falls back to DEFAULT_TIMINGS, then to
-// 08:00 as a last-resort sanity value.
-function cutoffMinForShift(
-  shift: string,
-  timings: CompanyTimings | null,
-): number {
-  const t = timings ?? DEFAULT_TIMINGS;
-  const key =
-    shift === "morning"
-      ? "morning_late_after_time"
-      : shift === "evening"
-        ? "evening_late_after_time"
-        : shift === "tech"
-          ? "tech_late_after_time"
-          : shift === "ops"
-            ? "ops_late_after_time"
-            : null;
-  if (!key) return 8 * 60;
-  return parseHHMM(t[key as keyof CompanyTimings]) ?? 8 * 60;
+// the live shifts list. Falls back to 08:00 if the shift code isn't
+// found — same behaviour as the legacy hardcoded map.
+function cutoffMinForShift(code: string, shifts: Shift[]): number {
+  const s = shifts.find((s) => s.code === code);
+  if (!s) return DEFAULT_LATE_AFTER_MIN;
+  return parseHHMM(s.late_after_time) ?? DEFAULT_LATE_AFTER_MIN;
 }
 
 // How long the employee was late vs their shift cutoff, expressed as
 // "1h 12m" / "27m" / "<1m". Used on the pending-review card and the
 // per-row chip on each Daily entry.
-function lateBy(
-  checkInIso: string,
-  shift: string,
-  timings: CompanyTimings | null,
-): string {
-  const cutoff = cutoffMinForShift(shift, timings);
+function lateBy(checkInIso: string, code: string, shifts: Shift[]): string {
+  const cutoff = cutoffMinForShift(code, shifts);
   const utc = new Date(checkInIso);
   // Convert UTC to IST (UTC+5:30)
   const istMs = utc.getTime() + 5.5 * 60 * 60 * 1000;
@@ -187,82 +162,109 @@ export default function DailyAttendancePage() {
   // or typed in the reason field). Only these get the per-row Save button.
   const [touched, setTouched] = useState<Set<number>>(new Set());
 
-  // Live company timings, pulled from /company. Drives the late-by
-  // chip math AND the settings panel at the bottom. Null while
-  // loading; fall back to DEFAULT_TIMINGS via cutoffMinForShift().
-  const [timings, setTimings] = useState<CompanyTimings | null>(null);
-
-  // Editable draft of the settings panel — separate from `timings`
-  // so admin's in-progress typing isn't clobbered by a background
-  // /company refetch. Synced from `timings` on initial load and
-  // after a successful save.
-  const [timingsDraft, setTimingsDraft] = useState<CompanyTimings>(DEFAULT_TIMINGS);
+  // Live shifts list (source of truth for cutoffs + columns). Empty
+  // array while loading; lateBy() falls back to 08:00 in that case.
+  const [shifts, setShifts] = useState<Shift[]>([]);
   const [timingsOpen, setTimingsOpen] = useState(false);
-  const [savingTimings, setSavingTimings] = useState(false);
+  const [savingShiftId, setSavingShiftId] = useState<number | "new" | null>(null);
 
-  async function loadTimings() {
+  async function loadShifts() {
     try {
-      const r = await api<{ data: Partial<CompanyTimings> }>("/company");
-      const t: CompanyTimings = {
-        morning_start_time: r.data.morning_start_time ?? DEFAULT_TIMINGS.morning_start_time,
-        morning_late_after_time:
-          r.data.morning_late_after_time ?? DEFAULT_TIMINGS.morning_late_after_time,
-        evening_start_time: r.data.evening_start_time ?? DEFAULT_TIMINGS.evening_start_time,
-        evening_late_after_time:
-          r.data.evening_late_after_time ?? DEFAULT_TIMINGS.evening_late_after_time,
-        tech_start_time: r.data.tech_start_time ?? DEFAULT_TIMINGS.tech_start_time,
-        tech_late_after_time:
-          r.data.tech_late_after_time ?? DEFAULT_TIMINGS.tech_late_after_time,
-        ops_start_time: r.data.ops_start_time ?? DEFAULT_TIMINGS.ops_start_time,
-        ops_late_after_time:
-          r.data.ops_late_after_time ?? DEFAULT_TIMINGS.ops_late_after_time,
-      };
-      setTimings(t);
-      setTimingsDraft(t);
+      const r = await api<{ data: Shift[] }>("/shifts");
+      setShifts(r.data);
     } catch {
-      // /company is non-critical for the page; lateBy() falls back
-      // to DEFAULT_TIMINGS so the rest of the page still works.
+      // Non-critical: the page still loads; late-by math defaults.
     }
   }
 
-  async function saveTimings() {
-    // Validate: each `late_after` must be at or after its `start`.
-    // Otherwise we'd flag on-time check-ins as late.
-    const pairs: [string, string, string][] = [
-      ["Kitchen AM", timingsDraft.morning_start_time, timingsDraft.morning_late_after_time],
-      ["Kitchen PM", timingsDraft.evening_start_time, timingsDraft.evening_late_after_time],
-      ["Tech team", timingsDraft.tech_start_time, timingsDraft.tech_late_after_time],
-      ["Ops team", timingsDraft.ops_start_time, timingsDraft.ops_late_after_time],
-    ];
-    for (const [name, start, late] of pairs) {
-      const s = parseHHMM(start);
-      const l = parseHHMM(late);
-      if (s === null || l === null) {
-        setErr(`${name}: enter both times as HH:MM (24-hour).`);
-        return;
-      }
-      if (l < s) {
-        setErr(`${name}: "Late after" (${late}) is before "Start" (${start}).`);
-        return;
-      }
+  async function saveShift(shift: Shift, patch: Partial<Shift>) {
+    // Validate before sending so the panel can show a friendly
+    // error instead of a 422 from the backend.
+    const merged = { ...shift, ...patch };
+    const s = parseHHMM(merged.start_time);
+    const l = parseHHMM(merged.late_after_time);
+    const e = parseHHMM(merged.end_time);
+    if (s === null || l === null || e === null) {
+      setErr(`${merged.name}: enter Start, Late after, and End as HH:MM (24-hour).`);
+      return;
+    }
+    if (l < s) {
+      setErr(`${merged.name}: "Late after" (${merged.late_after_time}) is before "Start" (${merged.start_time}).`);
+      return;
+    }
+    if (e <= s) {
+      setErr(`${merged.name}: "End" (${merged.end_time}) must be after "Start" (${merged.start_time}).`);
+      return;
     }
 
-    setSavingTimings(true);
+    setSavingShiftId(shift.id);
     setErr(null);
     setInfo(null);
     try {
-      await api("/company", { method: "PATCH", body: timingsDraft });
-      setInfo(
-        "Team timings saved. New cutoffs apply to every employee on each team from the next check-in.",
-      );
-      await loadTimings();
-      // Roll-call uses the cutoff via the late-by chip; reload it so
-      // the visible "Xm late" pills recompute against the new values.
+      await api(`/shifts/${shift.id}`, { method: "PATCH", body: patch });
+      setInfo("Saved. New cutoffs apply from the next check-in.");
+      await loadShifts();
       await load(date);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not save team timings.");
+    } catch (err) {
+      setErr(err instanceof Error ? err.message : "Could not save shift.");
     } finally {
-      setSavingTimings(false);
+      setSavingShiftId(null);
+    }
+  }
+
+  async function addShift(payload: Omit<Shift, "id" | "sort_order" | "active">) {
+    const s = parseHHMM(payload.start_time);
+    const l = parseHHMM(payload.late_after_time);
+    const e = parseHHMM(payload.end_time);
+    if (!payload.code.match(/^[a-z0-9_]+$/)) {
+      setErr("Team code must be lowercase letters / digits / underscores only.");
+      return;
+    }
+    if (!payload.name.trim()) {
+      setErr("Team name is required.");
+      return;
+    }
+    if (s === null || l === null || e === null) {
+      setErr("Enter Start, Late after, and End as HH:MM (24-hour).");
+      return;
+    }
+    if (l < s) {
+      setErr(`"Late after" must be at or after "Start".`);
+      return;
+    }
+    if (e <= s) {
+      setErr(`"End" must be after "Start".`);
+      return;
+    }
+
+    setSavingShiftId("new");
+    setErr(null);
+    setInfo(null);
+    try {
+      await api("/shifts", { method: "POST", body: payload });
+      setInfo(`Added team "${payload.name}". Assign employees to it via the employee detail page.`);
+      await loadShifts();
+    } catch (err) {
+      setErr(err instanceof Error ? err.message : "Could not add team.");
+    } finally {
+      setSavingShiftId(null);
+    }
+  }
+
+  async function deleteShift(shift: Shift) {
+    if (!confirm(`Delete team "${shift.name}"? Employees still assigned to it will block the delete.`)) return;
+    setSavingShiftId(shift.id);
+    setErr(null);
+    setInfo(null);
+    try {
+      await api(`/shifts/${shift.id}`, { method: "DELETE" });
+      setInfo(`Deleted "${shift.name}".`);
+      await loadShifts();
+      await load(date);
+    } catch (err) {
+      setErr(err instanceof Error ? err.message : "Could not delete team.");
+    } finally {
+      setSavingShiftId(null);
     }
   }
 
@@ -363,11 +365,11 @@ export default function DailyAttendancePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
 
-  // /company fetch is independent of the date — load once on mount.
-  // Re-fetched after saveTimings() so the in-memory copy and the
-  // settings draft stay in sync.
+  // /shifts fetch is independent of the date — load once on mount.
+  // Re-fetched after every save/create/delete so the in-memory copy
+  // and the panel stay in sync.
   useEffect(() => {
-    void loadTimings();
+    void loadShifts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -617,11 +619,18 @@ export default function DailyAttendancePage() {
     }
   }
 
-  // Group by shift
-  const morning = entries.filter((e) => e.shift === "morning");
-  const evening = entries.filter((e) => e.shift === "evening");
-  const tech = entries.filter((e) => e.shift === "tech");
-  const ops = entries.filter((e) => e.shift === "ops");
+  // Group by shift code. Buckets one entry-list per active shift,
+  // plus a single "other" bucket for any employee whose shift code
+  // isn't in the shifts table (deactivated shift, or a code that
+  // got removed without reassigning). That catch-all keeps people
+  // visible on this page no matter what's been edited.
+  const entriesByShift: Record<string, RollCallEntry[]> = {};
+  shifts.forEach((s) => {
+    entriesByShift[s.code] = entries.filter((e) => e.shift === s.code);
+  });
+  const orphans = entries.filter(
+    (e) => !shifts.some((s) => s.code === e.shift),
+  );
 
   // Counters reflect the SERVER's truth (e.status) — not the local
   // `edits` map. Previously we used edits, which auto-converted
@@ -643,10 +652,11 @@ export default function DailyAttendancePage() {
     };
   }
 
-  const mC = countFor(morning);
-  const eC = countFor(evening);
-  const tC = countFor(tech);
-  const oC = countFor(ops);
+  const countsByShift: Record<string, ReturnType<typeof countFor>> = {};
+  shifts.forEach((s) => {
+    countsByShift[s.code] = countFor(entriesByShift[s.code] || []);
+  });
+  const orphansCount = countFor(orphans);
 
   return (
     <div className="space-y-6">
@@ -731,7 +741,7 @@ export default function DailyAttendancePage() {
                           shift's official cutoff. Helps admin decide:
                           a 5-min delay is different from a 2-hour one. */}
                       <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
-                        ⏱ {lateBy(p.check_in_at, p.shift, timings)} late
+                        ⏱ {lateBy(p.check_in_at, p.shift, shifts)} late
                       </span>
                     </div>
                     <div className="mt-1 text-sm text-slate-700">
@@ -810,93 +820,73 @@ export default function DailyAttendancePage() {
         <div className="text-sm text-slate-600">Loading…</div>
       ) : (
         <>
-          {/* Team timings editor — sits at the top per Himanshu so the
-              admin sees the controls before the team breakdown. Each
-              card below also surfaces its current start + late-after
-              so the values are reachable without expanding the panel. */}
+          {/* Team timings editor — sits at the top. Now driven entirely
+              by the /shifts list, with Add / Edit / Delete actions.
+              New shifts immediately produce new columns below on
+              the next render. */}
           <TeamTimingsPanel
             open={timingsOpen}
             setOpen={setTimingsOpen}
-            draft={timingsDraft}
-            setDraft={setTimingsDraft}
-            saved={timings}
-            saving={savingTimings}
-            onSave={saveTimings}
+            shifts={shifts}
+            savingId={savingShiftId}
+            onSaveShift={saveShift}
+            onAddShift={addShift}
+            onDeleteShift={deleteShift}
           />
 
-          <div className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-4">
-            <ShiftColumn
-              title="🍳 Kitchen team AM"
-              emoji="🍳"
-              shiftKey="morning"
-              count={mC}
-              entries={morning}
-              edits={edits}
-              isPast={date < todayIso()}
-              date={date}
-              onStatus={setStatus}
-              onReason={setReason}
-              onSaveOne={saveOne}
-              onChangeShift={changeShift}
-              onClearShiftOverride={clearShiftOverride}
-              savingId={savingOne}
-              touched={touched}
-              timings={timings ?? DEFAULT_TIMINGS}
-            />
-            <ShiftColumn
-              title="🍳 Kitchen team PM"
-              emoji="🍳"
-              shiftKey="evening"
-              count={eC}
-              entries={evening}
-              edits={edits}
-              isPast={date < todayIso()}
-              date={date}
-              onStatus={setStatus}
-              onReason={setReason}
-              onSaveOne={saveOne}
-              onChangeShift={changeShift}
-              onClearShiftOverride={clearShiftOverride}
-              savingId={savingOne}
-              touched={touched}
-              timings={timings ?? DEFAULT_TIMINGS}
-            />
-            <ShiftColumn
-              title="💻 Tech team"
-              emoji="💻"
-              shiftKey="tech"
-              count={tC}
-              entries={tech}
-              edits={edits}
-              isPast={date < todayIso()}
-              date={date}
-              onStatus={setStatus}
-              onReason={setReason}
-              onSaveOne={saveOne}
-              onChangeShift={changeShift}
-              onClearShiftOverride={clearShiftOverride}
-              savingId={savingOne}
-              touched={touched}
-              timings={timings ?? DEFAULT_TIMINGS}
-            />
-            <ShiftColumn
-              title="⚙️ Ops team"
-              emoji="⚙️"
-              shiftKey="ops"
-              count={oC}
-              entries={ops}
-              edits={edits}
-              isPast={date < todayIso()}
-              date={date}
-              onStatus={setStatus}
-              onReason={setReason}
-              onSaveOne={saveOne}
-              onChangeShift={changeShift}
-              onClearShiftOverride={clearShiftOverride}
-              savingId={savingOne}
-              touched={touched}
-              timings={timings ?? DEFAULT_TIMINGS}
-            />
+          {/* Grid columns scale to the number of shifts so 4 fits as 2x2
+              on tablets and 4 wide on desktop. With 5+ teams it wraps
+              naturally. */}
+          <div
+            className={`grid gap-4 grid-cols-1 md:grid-cols-2 ${
+              shifts.length >= 4 ? "xl:grid-cols-4" : "xl:grid-cols-3"
+            }`}
+          >
+            {shifts.map((s) => {
+              const emojiPrefix = s.emoji ? `${s.emoji} ` : "";
+              return (
+                <ShiftColumn
+                  key={s.code}
+                  title={`${emojiPrefix}${s.name}`}
+                  emoji={s.emoji || ""}
+                  shiftKey={s.code}
+                  count={countsByShift[s.code] || countFor([])}
+                  entries={entriesByShift[s.code] || []}
+                  edits={edits}
+                  isPast={date < todayIso()}
+                  date={date}
+                  onStatus={setStatus}
+                  onReason={setReason}
+                  onSaveOne={saveOne}
+                  onChangeShift={changeShift}
+                  onClearShiftOverride={clearShiftOverride}
+                  savingId={savingOne}
+                  touched={touched}
+                  shiftRow={s}
+                />
+              );
+            })}
+            {orphans.length > 0 && (
+              <ShiftColumn
+                key="__orphans"
+                title="👥 Other / unassigned"
+                emoji="👥"
+                shiftKey="__orphans"
+                count={orphansCount}
+                entries={orphans}
+                edits={edits}
+                isPast={date < todayIso()}
+                date={date}
+                onStatus={setStatus}
+                onReason={setReason}
+                onSaveOne={saveOne}
+                onChangeShift={changeShift}
+                onClearShiftOverride={clearShiftOverride}
+                savingId={savingOne}
+                touched={touched}
+                shiftRow={null}
+              />
+            )}
           </div>
         </>
       )}
@@ -908,20 +898,48 @@ export default function DailyAttendancePage() {
 function TeamTimingsPanel({
   open,
   setOpen,
-  draft,
-  setDraft,
-  saved,
-  saving,
-  onSave,
+  shifts,
+  savingId,
+  onSaveShift,
+  onAddShift,
+  onDeleteShift,
 }: {
   open: boolean;
   setOpen: (v: boolean) => void;
-  draft: CompanyTimings;
-  setDraft: (t: CompanyTimings) => void;
-  saved: CompanyTimings | null;
-  saving: boolean;
-  onSave: () => void;
+  shifts: Shift[];
+  savingId: number | "new" | null;
+  onSaveShift: (shift: Shift, patch: Partial<Shift>) => void;
+  onAddShift: (payload: Omit<Shift, "id" | "sort_order" | "active">) => void;
+  onDeleteShift: (shift: Shift) => void;
 }) {
+  // Local draft state per row so admin's in-progress edits aren't
+  // clobbered by a /shifts refetch that fires after they save a
+  // different row.
+  const [drafts, setDrafts] = useState<Record<number, Partial<Shift>>>({});
+  const [adding, setAdding] = useState<boolean>(false);
+  const [newDraft, setNewDraft] = useState<Omit<Shift, "id" | "sort_order" | "active">>({
+    code: "",
+    name: "",
+    emoji: "🧑‍🍳",
+    start_time: "09:00",
+    late_after_time: "09:15",
+    end_time: "18:00",
+  });
+
+  function draftFor(s: Shift): Shift {
+    return { ...s, ...(drafts[s.id] || {}) };
+  }
+
+  function updateDraft(s: Shift, patch: Partial<Shift>) {
+    setDrafts({ ...drafts, [s.id]: { ...(drafts[s.id] || {}), ...patch } });
+  }
+
+  function hasUnsavedChanges(s: Shift): boolean {
+    const d = drafts[s.id];
+    if (!d) return false;
+    return Object.entries(d).some(([k, v]) => (s as unknown as Record<string, unknown>)[k] !== v);
+  }
+
   return (
     <section className="mb-4 rounded-2xl border border-slate-200 bg-white">
       <button
@@ -936,7 +954,7 @@ function TeamTimingsPanel({
             Team timings
           </h2>
           <span className="text-[11px] text-slate-500">
-            · changes apply to every employee on that team
+            · {shifts.length} team{shifts.length === 1 ? "" : "s"} · changes apply to every employee on that team
           </span>
         </div>
         <span className="text-xs text-slate-500">{open ? "▾" : "▸"}</span>
@@ -944,113 +962,203 @@ function TeamTimingsPanel({
 
       {open && (
         <div className="border-t border-slate-200 px-5 py-4 space-y-3">
-          <TimingRow
-            label="🌅 Kitchen AM"
-            start={draft.morning_start_time}
-            late={draft.morning_late_after_time}
-            onStart={(v) => setDraft({ ...draft, morning_start_time: v })}
-            onLate={(v) => setDraft({ ...draft, morning_late_after_time: v })}
-          />
-          <TimingRow
-            label="🌙 Kitchen PM"
-            start={draft.evening_start_time}
-            late={draft.evening_late_after_time}
-            onStart={(v) => setDraft({ ...draft, evening_start_time: v })}
-            onLate={(v) => setDraft({ ...draft, evening_late_after_time: v })}
-          />
-          <TimingRow
-            label="💻 Tech team"
-            start={draft.tech_start_time}
-            late={draft.tech_late_after_time}
-            onStart={(v) => setDraft({ ...draft, tech_start_time: v })}
-            onLate={(v) => setDraft({ ...draft, tech_late_after_time: v })}
-          />
-          <TimingRow
-            label="📊 Ops team"
-            start={draft.ops_start_time}
-            late={draft.ops_late_after_time}
-            onStart={(v) => setDraft({ ...draft, ops_start_time: v })}
-            onLate={(v) => setDraft({ ...draft, ops_late_after_time: v })}
-          />
+          {shifts.map((s) => {
+            const d = draftFor(s);
+            const dirty = hasUnsavedChanges(s);
+            const busy = savingId === s.id;
+            return (
+              <div
+                key={s.id}
+                className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50/50 p-2"
+              >
+                <div className="w-44 shrink-0 text-sm font-medium text-slate-800">
+                  <span className="mr-1">{d.emoji || "👥"}</span>
+                  <input
+                    type="text"
+                    value={d.name}
+                    onChange={(e) => updateDraft(s, { name: e.target.value })}
+                    className="w-32 rounded-md border border-transparent bg-transparent px-1 py-0.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  />
+                  <div className="text-[10px] text-slate-500 font-mono mt-0.5 ml-5">{s.code}</div>
+                </div>
+                <TimeInput
+                  label="Start"
+                  value={d.start_time}
+                  onChange={(v) => updateDraft(s, { start_time: v })}
+                />
+                <TimeInput
+                  label="Late after"
+                  value={d.late_after_time}
+                  onChange={(v) => updateDraft(s, { late_after_time: v })}
+                />
+                <TimeInput
+                  label="End"
+                  value={d.end_time}
+                  onChange={(v) => updateDraft(s, { end_time: v })}
+                />
+                <div className="ml-auto flex items-center gap-2">
+                  {dirty && (
+                    <button
+                      type="button"
+                      onClick={() => onSaveShift(s, drafts[s.id] || {})}
+                      disabled={busy}
+                      className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+                    >
+                      {busy ? "Saving…" : "Save"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onDeleteShift(s)}
+                    disabled={busy}
+                    title="Delete this team (blocked if employees are still assigned)"
+                    className="rounded-md border border-rose-200 px-2 py-1.5 text-xs text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            );
+          })}
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-            <p className="text-[11px] text-slate-500 leading-snug max-w-[440px]">
-              Each value is HH:MM in 24-hour IST. Past late-marks on
-              this page recompute against the new cutoff once you
-              save. The forgot-checkout reminder and dashboard use
-              the same values.
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setDraft(saved ?? DEFAULT_TIMINGS)}
-                disabled={saving}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100 disabled:opacity-50"
-              >
-                Reset
-              </button>
-              <button
-                type="button"
-                onClick={onSave}
-                disabled={saving}
-                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
-              >
-                {saving ? "Saving…" : "Save timings"}
-              </button>
+          {!adding && (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="rounded-lg border border-dashed border-slate-300 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              + Add team
+            </button>
+          )}
+
+          {adding && (
+            <div className="rounded-lg border-2 border-dashed border-indigo-300 bg-indigo-50/40 p-3">
+              <div className="text-xs font-semibold tracking-wider uppercase text-indigo-700 mb-2">
+                New team
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="text-[11px] text-slate-600">Display name</span>
+                  <input
+                    type="text"
+                    value={newDraft.name}
+                    onChange={(e) => setNewDraft({ ...newDraft, name: e.target.value })}
+                    placeholder="Late night cleanup"
+                    className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] text-slate-600">Code (stable id)</span>
+                  <input
+                    type="text"
+                    value={newDraft.code}
+                    onChange={(e) => setNewDraft({ ...newDraft, code: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })}
+                    placeholder="late_cleanup"
+                    className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] text-slate-600">Emoji (optional)</span>
+                  <input
+                    type="text"
+                    value={newDraft.emoji ?? ""}
+                    onChange={(e) => setNewDraft({ ...newDraft, emoji: e.target.value })}
+                    placeholder="🌃"
+                    className="mt-0.5 w-20 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <TimeInput
+                    label="Start"
+                    value={newDraft.start_time}
+                    onChange={(v) => setNewDraft({ ...newDraft, start_time: v })}
+                  />
+                  <TimeInput
+                    label="Late after"
+                    value={newDraft.late_after_time}
+                    onChange={(v) => setNewDraft({ ...newDraft, late_after_time: v })}
+                  />
+                  <TimeInput
+                    label="End"
+                    value={newDraft.end_time}
+                    onChange={(v) => setNewDraft({ ...newDraft, end_time: v })}
+                  />
+                </div>
+              </div>
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAdding(false)}
+                  disabled={savingId === "new"}
+                  className="rounded-md border border-slate-300 px-3 py-1.5 text-xs hover:bg-slate-100 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddShift(newDraft);
+                    // Optimistically reset so admin can chain-add.
+                    // On error the form resets cleanly anyway.
+                    setAdding(false);
+                    setNewDraft({
+                      code: "",
+                      name: "",
+                      emoji: "🧑‍🍳",
+                      start_time: "09:00",
+                      late_after_time: "09:15",
+                      end_time: "18:00",
+                    });
+                  }}
+                  disabled={savingId === "new"}
+                  className="rounded-md bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+                >
+                  {savingId === "new" ? "Adding…" : "Add team"}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
+
+          <p className="pt-2 text-[11px] text-slate-500 leading-snug border-t border-slate-100">
+            HH:MM in 24-hour IST. Changes apply to every employee on
+            that team from the next check-in. Past late-marks on this
+            page recompute against the new cutoff. The forgot-checkout
+            reminder (end + 1h) and auto-checkout (end + 3h) use the
+            same values.
+          </p>
         </div>
       )}
     </section>
   );
 }
 
-function TimingRow({
+function TimeInput({
   label,
-  start,
-  late,
-  onStart,
-  onLate,
+  value,
+  onChange,
 }: {
   label: string;
-  start: string;
-  late: string;
-  onStart: (v: string) => void;
-  onLate: (v: string) => void;
+  value: string;
+  onChange: (v: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div className="w-32 shrink-0 text-sm font-medium text-slate-800">
-        {label}
-      </div>
-      <label className="flex items-center gap-2 text-xs text-slate-600">
-        Start
-        <input
-          type="time"
-          value={start}
-          onChange={(e) => onStart(e.target.value)}
-          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
-          step={60}
-        />
-      </label>
-      <label className="flex items-center gap-2 text-xs text-slate-600">
-        Late after
-        <input
-          type="time"
-          value={late}
-          onChange={(e) => onLate(e.target.value)}
-          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
-          step={60}
-        />
-      </label>
-    </div>
+    <label className="flex items-center gap-2 text-xs text-slate-600">
+      {label}
+      <input
+        type="time"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
+        step={60}
+      />
+    </label>
   );
 }
 
 function ShiftColumn(props: {
   title: string;
   emoji: string;
-  shiftKey: "morning" | "evening" | "tech" | "ops";
+  shiftKey: string;
   count: { total: number; present: number; absent: number; half: number; pending: number; notMarked: number };
   entries: RollCallEntry[];
   edits: Record<number, Edit>;
@@ -1063,18 +1171,17 @@ function ShiftColumn(props: {
   onClearShiftOverride?: (empId: number) => void;
   savingId: number | null;
   touched: Set<number>;
-  timings: CompanyTimings;
+  shiftRow: Shift | null;
 }) {
-  const { title, count, shiftKey, timings } = props;
+  const { title, count, shiftRow } = props;
 
-  // The team's current cutoffs, surfaced under the headline count so
-  // admin doesn't have to scroll to the settings panel just to remind
-  // themselves "what was the late cutoff for Tech today?". Format
-  // matches the time inputs in the Team timings editor.
-  const startKey = `${shiftKey}_start_time` as keyof CompanyTimings;
-  const lateKey = `${shiftKey}_late_after_time` as keyof CompanyTimings;
-  const startTime = formatHHMM(timings[startKey]);
-  const lateAfterTime = formatHHMM(timings[lateKey]);
+  // Cutoffs surfaced under the headline count so admin doesn't have
+  // to scroll to the settings panel just to remind themselves "what
+  // was the late cutoff for Tech today?". Falls back to "—" for the
+  // synthetic "Other / unassigned" column where there's no Shift row.
+  const startTime = shiftRow ? formatHHMM(shiftRow.start_time) : "—";
+  const lateAfterTime = shiftRow ? formatHHMM(shiftRow.late_after_time) : "—";
+  const endTime = shiftRow ? formatHHMM(shiftRow.end_time) : "—";
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
@@ -1090,8 +1197,10 @@ function ShiftColumn(props: {
             as late for this team today" without opening the settings
             panel. Edit values via the panel at the top of the page. */}
         <div className="mt-0.5 text-[11px] text-slate-500">
-          Start <span className="font-medium text-slate-700">{startTime}</span>
-          {" · Late after "}
+          <span className="font-medium text-slate-700">{startTime}</span>
+          {" → "}
+          <span className="font-medium text-slate-700">{endTime}</span>
+          {" · late after "}
           <span className="font-medium text-slate-700">{lateAfterTime}</span>
         </div>
         {/* Breakdown reflects DB state. Pending = late check-in awaiting

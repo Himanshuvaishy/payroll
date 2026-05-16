@@ -619,13 +619,24 @@ defmodule Payroll.Attendance do
   # ----- Attendance logs (check-in/out) -----
 
   @doc """
-  Find the active (not yet checked out) log for the employee today.
+  Find the active (not yet checked out) log for the employee.
+
+  Used to be scoped to `work_date == today_utc` which broke late-
+  night checkouts: an evening-shift cook tapping Check Out at 6 AM
+  next morning hit the UTC-midnight cliff and got
+  `:not_checked_in`. Now we look for any open log in the last 48
+  hours (covers all shifts including the Kitchen PM that wraps past
+  midnight) and pick the most recent. The auto-checkout cron is
+  what eventually closes anything older than that window, so the
+  48h cap just prevents resurrecting an ancient orphan.
   """
   def active_log(employee_id) do
-    today = Date.utc_today()
+    cutoff = DateTime.utc_now() |> DateTime.add(-48 * 3600, :second)
 
     from(l in AttendanceLog,
-      where: l.employee_id == ^employee_id and l.work_date == ^today and is_nil(l.check_out_at),
+      where:
+        l.employee_id == ^employee_id and is_nil(l.check_out_at) and
+          l.check_in_at >= ^cutoff,
       order_by: [desc: l.check_in_at],
       limit: 1
     )
@@ -738,20 +749,36 @@ defmodule Payroll.Attendance do
     end
   end
 
-  defp window_for_shift(company, "evening") do
-    {company.evening_start_time || "14:00", company.evening_late_after_time || "15:00"}
+  # Resolve the {start, late_after} window for a shift code. Primary
+  # source is the shifts table (admin-editable). For the four legacy
+  # codes we still fall through to the Company.*_start_time columns,
+  # which lets late-arrival detection keep working if the shift row
+  # is somehow missing.
+  defp window_for_shift(company, code) do
+    case company && Payroll.Shifts.get_active_shift(company.id, code) do
+      %Payroll.Shifts.Shift{start_time: s, late_after_time: l}
+      when is_binary(s) and is_binary(l) and s != "" and l != "" ->
+        {s, l}
+
+      _ ->
+        legacy_window_for_shift(company, code)
+    end
   end
 
-  defp window_for_shift(company, "tech") do
+  defp legacy_window_for_shift(company, "evening") do
+    {company.evening_start_time || "15:00", company.evening_late_after_time || "15:15"}
+  end
+
+  defp legacy_window_for_shift(company, "tech") do
     {company.tech_start_time || "09:00", company.tech_late_after_time || "09:15"}
   end
 
-  defp window_for_shift(company, "ops") do
+  defp legacy_window_for_shift(company, "ops") do
     {company.ops_start_time || "09:00", company.ops_late_after_time || "09:15"}
   end
 
-  defp window_for_shift(company, _) do
-    {company.morning_start_time || "07:00", company.morning_late_after_time || "08:00"}
+  defp legacy_window_for_shift(company, _) do
+    {company.morning_start_time || "07:00", company.morning_late_after_time || "07:15"}
   end
 
   defp parse_hhmm(s) when is_binary(s) do
@@ -1046,11 +1073,17 @@ defmodule Payroll.Attendance do
   end
 
   defp late_after_for(shift, company) do
-    case shift do
-      "evening" -> (company && company.evening_late_after_time) || "14:15"
-      "tech" -> (company && company.tech_late_after_time) || "09:15"
-      "ops" -> (company && company.ops_late_after_time) || "09:15"
-      _ -> (company && company.morning_late_after_time) || "08:00"
+    case company && Payroll.Shifts.get_active_shift(company.id, shift) do
+      %Payroll.Shifts.Shift{late_after_time: t} when is_binary(t) and t != "" ->
+        t
+
+      _ ->
+        case shift do
+          "evening" -> (company && company.evening_late_after_time) || "15:15"
+          "tech" -> (company && company.tech_late_after_time) || "09:15"
+          "ops" -> (company && company.ops_late_after_time) || "09:15"
+          _ -> (company && company.morning_late_after_time) || "07:15"
+        end
     end
   end
 

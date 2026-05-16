@@ -187,11 +187,22 @@ defmodule Payroll.Dashboard do
   end
 
   defp late_after_for_employee(%Scope{company: company}, %Employee{shift: shift}) do
-    case shift do
-      "evening" -> (company && company.evening_late_after_time) || "14:15"
-      "tech" -> (company && company.tech_late_after_time) || "09:15"
-      "ops" -> (company && company.ops_late_after_time) || "09:15"
-      _ -> (company && company.morning_late_after_time) || "07:15"
+    # New source of truth: the shifts table. Falls back to the
+    # legacy Company.*_late_after_time columns for the four
+    # original codes so anything we missed during the refactor
+    # still resolves to a sensible value. Custom shifts created
+    # via the Team Timings panel only resolve via Payroll.Shifts.
+    case company && Payroll.Shifts.get_active_shift(company.id, shift) do
+      %Payroll.Shifts.Shift{late_after_time: t} when is_binary(t) and t != "" ->
+        t
+
+      _ ->
+        case shift do
+          "evening" -> (company && company.evening_late_after_time) || "14:15"
+          "tech" -> (company && company.tech_late_after_time) || "09:15"
+          "ops" -> (company && company.ops_late_after_time) || "09:15"
+          _ -> (company && company.morning_late_after_time) || "07:15"
+        end
     end
   end
 

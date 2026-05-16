@@ -69,6 +69,17 @@ defmodule PayrollWeb.Router do
     patch "/company", CompanyController, :update
     put "/company", CompanyController, :update
 
+    # Per-company shifts. Replaces the hardcoded 4 codes
+    # (morning / evening / tech / ops) with admin-editable rows.
+    # Read is open to all members so the employee app can render
+    # their own shift cutoff; write is admin-only (enforced in
+    # both controller + Payroll.Shifts).
+    get "/shifts", ShiftController, :index
+    post "/shifts", ShiftController, :create
+    patch "/shifts/:id", ShiftController, :update
+    put "/shifts/:id", ShiftController, :update
+    delete "/shifts/:id", ShiftController, :delete
+
     get "/documents", DocumentController, :index
     post "/documents", DocumentController, :create
     delete "/documents/:id", DocumentController, :delete

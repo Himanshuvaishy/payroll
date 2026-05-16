@@ -184,12 +184,21 @@ defmodule PayrollWeb.EmployeeController do
       # Late detection — match the dashboard's logic. A log is "late" when
       # its check_in_at is strictly after the company's late_after_time for
       # the employee's shift, regardless of whether a late_reason was given.
+      # Primary source: shifts table; falls through to legacy
+      # Company.*_late_after_time for the four pre-refactor codes.
       late_after =
-        case emp.shift do
-          "evening" -> (scope.company && scope.company.evening_late_after_time) || "14:15"
-          "tech" -> (scope.company && scope.company.tech_late_after_time) || "09:15"
-          "ops" -> (scope.company && scope.company.ops_late_after_time) || "09:15"
-          _ -> (scope.company && scope.company.morning_late_after_time) || "07:15"
+        case scope.company &&
+               Payroll.Shifts.get_active_shift(scope.company.id, emp.shift) do
+          %Payroll.Shifts.Shift{late_after_time: t} when is_binary(t) and t != "" ->
+            t
+
+          _ ->
+            case emp.shift do
+              "evening" -> (scope.company && scope.company.evening_late_after_time) || "15:15"
+              "tech" -> (scope.company && scope.company.tech_late_after_time) || "09:15"
+              "ops" -> (scope.company && scope.company.ops_late_after_time) || "09:15"
+              _ -> (scope.company && scope.company.morning_late_after_time) || "07:15"
+            end
         end
 
       all_logs =
