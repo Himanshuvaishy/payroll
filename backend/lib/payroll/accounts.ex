@@ -260,6 +260,29 @@ defmodule Payroll.Accounts do
     |> Repo.update()
   end
 
+  @valid_dismiss_surfaces ~w(reimbursements attendance leaves)
+
+  @doc """
+  Stamp the user's `notification_dismissed_at[surface]` to `now`. The
+  dashboard approvals summary filters out items whose `inserted_at` is
+  before this timestamp so the sidebar badge clears the moment they
+  visit the page. A new item arriving later will re-trigger the badge
+  because its `inserted_at` is newer than the stamp.
+
+  Returns `{:ok, user}` or `{:error, :invalid_surface}`.
+  """
+  def mark_notifications_seen(%User{} = user, surface)
+      when surface in @valid_dismiss_surfaces do
+    now = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+    map = (user.notification_dismissed_at || %{}) |> Map.put(surface, now)
+
+    user
+    |> Ecto.Changeset.change(notification_dismissed_at: map)
+    |> Repo.update()
+  end
+
+  def mark_notifications_seen(_, _), do: {:error, :invalid_surface}
+
   defp stringify(map) when is_map(map) do
     Map.new(map, fn
       {k, v} when is_atom(k) -> {Atom.to_string(k), v}

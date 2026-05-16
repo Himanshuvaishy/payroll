@@ -73,10 +73,15 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       if (!document.hidden) void load();
     }, 30_000);
     const onFocus = () => void load();
+    // Pages dispatch this event after calling /approvals/seen so the
+    // red badge clears instantly rather than waiting for the next poll.
+    const onApprovalsUpdated = () => void load();
     window.addEventListener("focus", onFocus);
+    window.addEventListener("approvals-updated", onApprovalsUpdated);
     return () => {
       window.clearInterval(id);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("approvals-updated", onApprovalsUpdated);
     };
   }, [isAdmin, pathname]);
 

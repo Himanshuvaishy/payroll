@@ -213,6 +213,25 @@ export default function DailyAttendancePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
 
+  // Clear the red sidebar badge the moment an admin lands here. The
+  // Daily Attendance badge sums late-review + leave counts, so we
+  // dismiss both surfaces. New items arriving later will re-trigger
+  // the badge because their inserted_at will be newer than this stamp.
+  useEffect(() => {
+    void Promise.all([
+      api("/approvals/seen", { method: "POST", body: { surface: "attendance" } }),
+      api("/approvals/seen", { method: "POST", body: { surface: "leaves" } }),
+    ])
+      .then(() => {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("approvals-updated"));
+        }
+      })
+      .catch(() => {
+        /* non-critical; badge will clear on next 30s poll */
+      });
+  }, []);
+
   // Live auto-refresh — every 10s pull the latest roll-call + pending
   // reviews in the background WITHOUT flashing a Loading… placeholder
   // or clobbering the admin's in-progress edits. Pauses while the tab

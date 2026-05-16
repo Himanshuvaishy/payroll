@@ -252,11 +252,22 @@ defmodule Payroll.Dashboard do
     else
       company_id = Scope.company_id(scope)
 
+      # Per-user dismiss timestamps — when an admin visits the relevant
+      # page we stamp it as "seen" and only items newer than the stamp
+      # contribute to the badge. Default is the unix epoch so unseen
+      # users see every pending item.
+      dismissed = (scope.user && scope.user.notification_dismissed_at) || %{}
+      reimb_after = dismissed_after(dismissed, "reimbursements")
+      attendance_after = dismissed_after(dismissed, "attendance")
+      leaves_after = dismissed_after(dismissed, "leaves")
+
       leaves =
         from(r in LeaveRequest,
           join: e in Employee,
           on: r.employee_id == e.id,
-          where: e.company_id == ^company_id and r.status == "pending",
+          where:
+            e.company_id == ^company_id and r.status == "pending" and
+              r.inserted_at > ^leaves_after,
           select: count(r.id)
         )
         |> Repo.one()
@@ -268,7 +279,9 @@ defmodule Payroll.Dashboard do
         from(a in AttendanceLog,
           join: e in Employee,
           on: a.employee_id == e.id,
-          where: e.company_id == ^company_id and a.review_status == "pending",
+          where:
+            e.company_id == ^company_id and a.review_status == "pending" and
+              a.inserted_at > ^attendance_after,
           select: count(a.id)
         )
         |> Repo.one()
@@ -277,7 +290,9 @@ defmodule Payroll.Dashboard do
         from(c in Payroll.Reimbursements.Claim,
           join: e in Employee,
           on: c.employee_id == e.id,
-          where: e.company_id == ^company_id and c.status == "pending",
+          where:
+            e.company_id == ^company_id and c.status == "pending" and
+              c.inserted_at > ^reimb_after,
           select: count(c.id)
         )
         |> Repo.one()
@@ -290,6 +305,21 @@ defmodule Payroll.Dashboard do
       }
     end
   end
+
+  defp dismissed_after(map, key) when is_map(map) do
+    case Map.get(map, key) do
+      ts when is_binary(ts) ->
+        case DateTime.from_iso8601(ts) do
+          {:ok, dt, _} -> dt
+          _ -> ~U[1970-01-01 00:00:00Z]
+        end
+
+      _ ->
+        ~U[1970-01-01 00:00:00Z]
+    end
+  end
+
+  defp dismissed_after(_, _), do: ~U[1970-01-01 00:00:00Z]
 
   # ----- Since-joining stats -----
 

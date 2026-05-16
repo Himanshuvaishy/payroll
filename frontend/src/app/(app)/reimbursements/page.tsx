@@ -407,6 +407,25 @@ export default function ReimbursementsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me]);
 
+  // Clear the red sidebar badge for admins the moment they land on this
+  // page. The badge is per-user and only re-triggers when a NEW claim
+  // arrives after this timestamp.
+  useEffect(() => {
+    if (!me || !isAdmin) return;
+    void api("/approvals/seen", {
+      method: "POST",
+      body: { surface: "reimbursements" },
+    })
+      .then(() => {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("approvals-updated"));
+        }
+      })
+      .catch(() => {
+        /* non-critical; badge will clear on next 30s poll */
+      });
+  }, [me, isAdmin]);
+
   useEffect(() => {
     if (!me) return;
     void refresh();

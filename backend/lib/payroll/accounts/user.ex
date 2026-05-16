@@ -10,6 +10,7 @@ defmodule Payroll.Accounts.User do
     field :phone, :string
     field :avatar_path, :string
     field :confirmed_at, :utc_datetime
+    field :notification_dismissed_at, :map, default: %{}
 
     has_many :memberships, Payroll.Accounts.Membership
 

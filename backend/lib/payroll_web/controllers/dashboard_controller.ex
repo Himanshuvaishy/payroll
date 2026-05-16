@@ -62,6 +62,33 @@ defmodule PayrollWeb.DashboardController do
     json(conn, %{data: Dashboard.admin_pending_approvals_summary(scope)})
   end
 
+  @doc """
+  Stamp a sidebar surface as "seen" for the current user. Returns the
+  fresh approvals summary so the caller can update its local state
+  without waiting for the next poll. Surface must be one of
+  reimbursements / attendance / leaves.
+  """
+  def mark_approvals_seen(%{assigns: %{scope: scope, current_user: user}} = conn, %{
+        "surface" => surface
+      })
+      when surface in ["reimbursements", "attendance", "leaves"] do
+    case Payroll.Accounts.mark_notifications_seen(user, surface) do
+      {:ok, updated_user} ->
+        # Use the updated user for the fresh summary so the response
+        # reflects the just-dismissed state.
+        new_scope = %{scope | user: updated_user}
+        conn
+        |> assign(:current_user, updated_user)
+        |> json(%{data: Dashboard.admin_pending_approvals_summary(new_scope)})
+
+      {:error, _} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_update"})
+    end
+  end
+
+  def mark_approvals_seen(conn, _),
+    do: conn |> put_status(:bad_request) |> json(%{error: "invalid_surface"})
+
   defp count_active_employees(scope) do
     company_id = Scope.company_id(scope)
 
