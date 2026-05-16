@@ -208,7 +208,16 @@ defmodule Payroll.Notifications do
       "link" => link
     }
 
-    notify_admins(company_id, "late_check_in", title, body, data, link)
+    # Dedupe across the day. Without this, 5 tech employees
+    # arriving at 9:25–9:40 + 2 admins = 10 fresh notifications in
+    # the bell every morning; Shashank told us this read as the bell
+    # "showing continuously". Admin's count of pending reviews is
+    # already surfaced via the dashboard's Approvals queue tile, the
+    # Daily Attendance banner, and the sidebar badge — so it's safe
+    # to let just the first late check-in of the day ring the bell
+    # and the rest update those count surfaces silently.
+    notify_admins(company_id, "late_check_in", title, body, data, link,
+      dedupe_window_hours: 24)
   end
 
   @doc """
@@ -351,7 +360,7 @@ defmodule Payroll.Notifications do
 
   # ----- Core fan-out -----
 
-  defp notify_admins(company_id, type, title, body, data, link \\ nil) do
+  defp notify_admins(company_id, type, title, body, data, link \\ nil, opts \\ []) do
     admin_users =
       from(m in Membership,
         join: u in User,
@@ -363,18 +372,31 @@ defmodule Payroll.Notifications do
 
     sms_url = "https://payroll.amigo.gg" <> (link || "/dashboard")
 
-    Enum.each(admin_users, fn user ->
-      create_notification(%{
-        "user_id" => user.id,
-        "company_id" => company_id,
-        "type" => type,
-        "title" => title,
-        "body" => body,
-        "data" => data
-      })
+    # Dedup window: when set, skip creating a new in-app notification
+    # for any admin who already has an UNREAD one of the same `type`
+    # within the lookback. SMS is suppressed too — high-frequency
+    # types (late_check_in is the obvious one) shouldn't spam either
+    # channel just because three more events fired in the same hour.
+    # Read-and-cleared notifications don't count, so once the admin
+    # taps the bell the next event surfaces normally.
+    dedupe_hours = Keyword.get(opts, :dedupe_window_hours, 0)
 
-      if user.phone do
-        deliver(user.phone, "#{title}: #{body} #{sms_url}")
+    Enum.each(admin_users, fn user ->
+      if dedupe_hours > 0 and admin_has_unread_of_type?(user.id, company_id, type, dedupe_hours) do
+        :skip
+      else
+        create_notification(%{
+          "user_id" => user.id,
+          "company_id" => company_id,
+          "type" => type,
+          "title" => title,
+          "body" => body,
+          "data" => data
+        })
+
+        if user.phone do
+          deliver(user.phone, "#{title}: #{body} #{sms_url}")
+        end
       end
     end)
 
@@ -385,6 +407,25 @@ defmodule Payroll.Notifications do
     %Notification{}
     |> Notification.changeset(attrs)
     |> Repo.insert()
+  end
+
+  # True when this admin already has an unread notification of the
+  # given type within the lookback window. Used by notify_admins/7
+  # to suppress duplicate bells for high-frequency events — see the
+  # comment above the `dedupe_hours` block for the user-facing reason.
+  defp admin_has_unread_of_type?(user_id, company_id, type, hours)
+       when is_integer(hours) and hours > 0 do
+    since = DateTime.utc_now() |> DateTime.add(-hours * 3600, :second)
+
+    Repo.exists?(
+      from n in Notification,
+        where:
+          n.user_id == ^user_id and
+            n.company_id == ^company_id and
+            n.type == ^type and
+            is_nil(n.read_at) and
+            n.inserted_at >= ^since
+    )
   end
 
   defp deliver_to_user(user_id, body) do
