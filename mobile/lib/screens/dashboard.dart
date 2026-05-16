@@ -6,6 +6,7 @@ import '../api.dart';
 import '../auth.dart';
 import '../i18n.dart';
 import '../theme.dart';
+import 'admin/admin_employee_detail.dart';
 
 class DashboardScreen extends StatefulWidget {
   /// Callback invoked when an owner taps one of the admin home tiles
@@ -321,6 +322,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final leaves = approvalsSummary?['leaves'] ?? 0;
     final lateReviews = approvalsSummary?['late_reviews'] ?? 0;
     final reimb = approvalsSummary?['reimbursements'] ?? 0;
+    final pendingApprovals = (d['pending_approvals'] as List?) ?? const [];
     final subParts = <String>[];
     if (leaves > 0) subParts.add('$leaves ${t.tr('leave')}');
     if (lateReviews > 0) subParts.add('$lateReviews ${t.tr('late')}');
@@ -333,24 +335,58 @@ class _DashboardScreenState extends State<DashboardScreen> {
     const int tabClaims = 3;
     const int tabPayRuns = 4;
 
-    // Approvals queue routing mirrors the web: late reviews live on
-    // the Daily tab, leaves on Attendance, reimbursements on Claims.
-    // Pick the destination based on what's actually waiting so the
-    // admin lands somewhere with the work, not on an empty queue.
+    // Approvals queue routing — try to land the admin on the actual
+    // work, not a generic landing page:
+    //   - Late check-in reviews live on the Daily tab.
+    //   - Reimbursements live on the Claims tab.
+    //   - Leave approvals live on the employee's profile (Leaves tab
+    //     inside admin_employee_detail) — no centralised list. When
+    //     there's exactly one pending leave we deep-link straight to
+    //     it; for multiple, we fall through to Employees so admin can
+    //     scan the list.
     VoidCallback? approvalsTap;
-    if (total > 0 && widget.onChangeTab != null) {
-      approvalsTap = () {
-        if (lateReviews > 0 && leaves == 0 && reimb == 0) {
-          widget.onChangeTab!(tabDaily);
-        } else if (reimb > 0 && leaves == 0 && lateReviews == 0) {
-          widget.onChangeTab!(tabClaims);
-        } else {
-          // Mixed queue or only leaves — Claims tab holds the largest
-          // share of pending items for kitchen managers; safer default
-          // than Daily.
-          widget.onChangeTab!(tabClaims);
+    if (total > 0) {
+      if (lateReviews > 0 && leaves == 0 && reimb == 0) {
+        if (widget.onChangeTab != null) {
+          approvalsTap = () => widget.onChangeTab!(tabDaily);
         }
-      };
+      } else if (reimb > 0 && leaves == 0 && lateReviews == 0) {
+        if (widget.onChangeTab != null) {
+          approvalsTap = () => widget.onChangeTab!(tabClaims);
+        }
+      } else if (leaves > 0 && lateReviews == 0 && reimb == 0) {
+        // Leaves only. Deep-link to the single pending leave if there
+        // is exactly one; otherwise jump to Employees so admin can
+        // pick whose profile to open.
+        if (pendingApprovals.length == 1) {
+          final a = pendingApprovals.first as Map?;
+          final emp = a?['employee'] as Map?;
+          final empId = emp?['id'];
+          final name = emp?['name']?.toString() ??
+              emp?['employee_code']?.toString() ?? '—';
+          if (empId is int) {
+            approvalsTap = () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AdminEmployeeDetailScreen(
+                    employeeId: empId,
+                    name: name,
+                    initialTab: 1,
+                  ),
+                ),
+              );
+              if (mounted) _load();
+            };
+          }
+        } else if (widget.onChangeTab != null) {
+          approvalsTap = () => widget.onChangeTab!(tabEmployees);
+        }
+      } else if (widget.onChangeTab != null) {
+        // Mixed — Daily is the safest single landing since it carries
+        // the late-review banner and is the screen admin checks first.
+        approvalsTap = () => widget.onChangeTab!(tabDaily);
+      }
     }
 
     return GridView.count(
@@ -592,27 +628,58 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 8),
           ...approvals.take(5).map((a) {
             final emp = a['employee'] as Map?;
-            final name = emp?['name'] ?? emp?['employee_code'] ?? '—';
+            final empId = emp?['id'];
+            final name = emp?['name']?.toString() ?? emp?['employee_code']?.toString() ?? '—';
             final leaveType = (a['leave_type'] as Map?)?['name'] ?? 'Leave';
-            return Container(
-              margin: const EdgeInsets.symmetric(vertical: 4),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: kCard,
-                border: Border.all(color: kBorderSoft),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('$name · $leaveType',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 13)),
-                  Text(
-                    '${a['start_date']} → ${a['end_date']} · ${a['days']} ${t.tr('day(s)')}',
-                    style: const TextStyle(color: kSubText, fontSize: 11),
+            // Tap → open the employee's detail screen on the Leaves
+            // tab (index 1) so the admin lands directly on the
+            // Approve/Reject buttons for the pending row. Falls back
+            // to no-op if the employee id wasn't returned for some
+            // reason (defensive — backend always sends it).
+            return InkWell(
+              onTap: empId is int
+                  ? () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => AdminEmployeeDetailScreen(
+                            employeeId: empId,
+                            name: name,
+                            initialTab: 1,
+                          ),
+                        ),
+                      );
+                      // Reload home so the approved/rejected row
+                      // disappears from the pending list.
+                      if (mounted) _load();
+                    }
+                  : null,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: kCard,
+                  border: Border.all(color: kBorderSoft),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('$name · $leaveType',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600, fontSize: 13)),
+                        Text(
+                          '${a['start_date']} → ${a['end_date']} · ${a['days']} ${t.tr('day(s)')}',
+                          style: const TextStyle(color: kSubText, fontSize: 11),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
+                  const Icon(Icons.chevron_right, size: 18, color: kMuted),
+                ]),
               ),
             );
           }),

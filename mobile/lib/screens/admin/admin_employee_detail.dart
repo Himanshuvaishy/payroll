@@ -6,10 +6,19 @@ import '../../api.dart';
 import '../../theme.dart';
 
 class AdminEmployeeDetailScreen extends StatefulWidget {
-  const AdminEmployeeDetailScreen(
-      {super.key, required this.employeeId, required this.name});
+  const AdminEmployeeDetailScreen({
+    super.key,
+    required this.employeeId,
+    required this.name,
+    this.initialTab = 0,
+  });
   final int employeeId;
   final String name;
+
+  /// 0 = Calendar, 1 = Leaves, 2 = Profile. Defaults to Calendar.
+  /// Set to 1 when deep-linking from the home "Pending approvals"
+  /// card so the admin lands directly on the Approve/Reject buttons.
+  final int initialTab;
 
   @override
   State<AdminEmployeeDetailScreen> createState() =>
@@ -27,7 +36,11 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 3, vsync: this);
+    _tab = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 2),
+    );
     _load();
   }
 

@@ -397,6 +397,27 @@ class _AdminDailyAttendanceScreenState
                   Text(
                       '✓ ${DateFormat('h:mm a').format(DateTime.parse(r['check_in_at'].toString()).toLocal())}',
                       style: const TextStyle(color: kEmeraldDark, fontSize: 11)),
+                // "Xm late" amber pill — only when the check-in
+                // is past the shift cutoff. Same _lateBy() helper as
+                // the pending-review card, so admin sees the delay
+                // duration in one glance whether or not the row
+                // still needs a review decision.
+                if (r['source'] == 'log' &&
+                    r['check_in_at'] != null &&
+                    r['review_status'] != 'absent' &&
+                    _isLate(r['check_in_at'].toString(), r['shift']?.toString() ?? ''))
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: kAmber.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      _lateBy(r['check_in_at'].toString(), r['shift']?.toString() ?? ''),
+                      style: const TextStyle(
+                          color: kAmberDark, fontSize: 10, fontWeight: FontWeight.w600),
+                    ),
+                  ),
                 if (r['source'] == 'log' && r['review_status'] == 'absent')
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -628,6 +649,25 @@ class _AdminDailyAttendanceScreenState
                 color: color, fontWeight: FontWeight.w600, fontSize: 11)),
       ),
     );
+  }
+
+  /// True when the check-in is strictly past the shift cutoff.
+  /// Same cutoff table as `_lateBy()`; kept as a separate predicate
+  /// so callers can decide whether to render the pill at all (we
+  /// don't want a green-time-only row to also show "on time" — it's
+  /// redundant and visually noisy).
+  bool _isLate(String checkInIso, String shift) {
+    const cutoffMinByShift = {
+      'morning': 7 * 60 + 15,
+      'evening': 14 * 60 + 15,
+      'tech': 9 * 60 + 15,
+      'ops': 9 * 60 + 15,
+    };
+    final cutoff = cutoffMinByShift[shift] ?? 8 * 60;
+    final utc = DateTime.tryParse(checkInIso);
+    if (utc == null) return false;
+    final ist = utc.toUtc().add(const Duration(hours: 5, minutes: 30));
+    return (ist.hour * 60 + ist.minute) > cutoff;
   }
 
   /// "37m late" / "1h 12m late" — minutes past the IST cutoff for
