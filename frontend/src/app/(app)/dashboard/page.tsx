@@ -836,7 +836,7 @@ function PendingApprovalsCard({
                   </span>
                   {overdue && (
                     <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">
-                      {a.hours_pending}h pending
+                      {a.hours_pending} hrs pending
                     </span>
                   )}
                 </div>

@@ -135,7 +135,7 @@ defmodule PayrollWeb.LeaveController do
         conn |> put_status(:unprocessable_entity) |> json(%{error: "no_employee_record"})
 
       true ->
-        days = compute_days(params["start_date"], params["end_date"])
+        days = compute_days(scope, params["start_date"], params["end_date"])
 
         # Admin can specify status (e.g. pre-approve their own creation), others always pending.
         status =
@@ -247,6 +247,92 @@ defmodule PayrollWeb.LeaveController do
     end
   end
 
+  @doc """
+  Employee-driven leave withdrawal. Unlike delete/2 (admin-only hard
+  delete), cancel marks the row "cancelled" so the history stays
+  visible to admin. Allowed for status pending OR approved, as long as
+  the leave hasn't started yet.
+  """
+  def cancel(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id}) do
+    case Attendance.cancel_leave_request(scope, id, user.id) do
+      {:ok, r} ->
+        json(conn, %{data: render_req(r)})
+
+      {:error, :not_found} ->
+        conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+      {:error, :forbidden} ->
+        conn
+        |> put_status(:forbidden)
+        |> json(%{error: "forbidden", message: "You can only cancel your own leave."})
+
+      {:error, :already_started} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "already_started",
+          message:
+            "Leave has already started — ask your admin to mark the day(s) differently if your plans changed."
+        })
+
+      {:error, {:invalid_status, status}} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "invalid_status",
+          message: "Can't cancel a #{status} leave."
+        })
+
+      {:error, cs} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+    end
+  end
+
+  # ----- Holidays admin CRUD -----
+
+  def create_holiday(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Attendance.add_holiday(scope, params) do
+        {:ok, h} ->
+          conn |> put_status(:created) |> json(%{data: %{id: h.id, name: h.name, date: h.date}})
+
+        {:error, cs} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+      end
+    end
+  end
+
+  def update_holiday(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Attendance.update_holiday(scope, id, Map.drop(params, ["id"])) do
+        {:ok, h} ->
+          json(conn, %{data: %{id: h.id, name: h.name, date: h.date}})
+
+        {:error, :not_found} ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+        {:error, cs} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+      end
+    end
+  end
+
+  def delete_holiday(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      case Attendance.delete_holiday(scope, id) do
+        {:ok, _} -> send_resp(conn, :no_content, "")
+        {:error, :not_found} -> conn |> put_status(:not_found) |> json(%{error: "not_found"})
+        {:error, _} -> conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_delete"})
+      end
+    end
+  end
+
   def approve(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id} = params) do
     if not Scope.admin?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
@@ -307,16 +393,22 @@ defmodule PayrollWeb.LeaveController do
     end
   end
 
-  defp compute_days(s, e) when is_binary(s) and is_binary(e) do
+  # Excludes Sundays + company holidays — weekly offs aren't leave days
+  # and shouldn't burn quota. Pre-2026-05-18 this was a plain
+  # `Date.diff + 1`, so applying for a week containing a Sunday counted
+  # 7 days against quota.
+  defp compute_days(%Scope{} = scope, s, e) when is_binary(s) and is_binary(e) do
+    company_id = Scope.company_id(scope)
+
     with {:ok, sd} <- Date.from_iso8601(s),
          {:ok, ed} <- Date.from_iso8601(e) do
-      Decimal.new(Date.diff(ed, sd) + 1)
+      Attendance.working_days_between(company_id, sd, ed)
     else
       _ -> Decimal.new(1)
     end
   end
 
-  defp compute_days(_, _), do: Decimal.new(1)
+  defp compute_days(_, _, _), do: Decimal.new(1)
 
   defp render_req(r) do
     %{

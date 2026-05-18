@@ -84,6 +84,37 @@ export function LeaveRequestsTable({
     }
   }
 
+  // Employee-side withdrawal — soft-cancels the leave (status flips to
+  // "cancelled"). Allowed only on pending or approved-not-yet-started
+  // rows. Backend enforces the actual rules; we just present the option.
+  async function withdraw(req: LeaveRequest) {
+    const days = req.days;
+    if (!confirm(`Withdraw this ${days}-day ${req.leave_type?.name || ""} leave request?`)) return;
+    setBusyId(req.id);
+    try {
+      await api(`/leave/requests/${req.id}/cancel`, { method: "POST", body: {} });
+      onChanged();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Withdraw failed");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const todayIso = (() => {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${d.getFullYear()}-${m}-${day}`;
+  })();
+
+  // Show the Withdraw button to employees on their own pending /
+  // approved leaves that haven't started yet.
+  function canWithdraw(r: LeaveRequest) {
+    if (r.status !== "pending" && r.status !== "approved") return false;
+    return r.start_date > todayIso;
+  }
+
   const counts = {
     pending: filtered.filter((r) => r.status === "pending").length,
     approved: filtered.filter((r) => r.status === "approved").length,
@@ -149,7 +180,7 @@ export function LeaveRequestsTable({
                 <th className="pb-2">Days</th>
                 <th className="pb-2">Reason</th>
                 <th className="pb-2">Status</th>
-                {isAdmin && <th className="pb-2 text-right">Actions</th>}
+                <th className="pb-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -180,35 +211,52 @@ export function LeaveRequestsTable({
                   <td className="py-2">
                     <StatusPill status={r.status} />
                   </td>
-                  {isAdmin && (
-                    <td className="py-2 text-right whitespace-nowrap">
-                      {r.status === "pending" && (
-                        <>
-                          <button
-                            disabled={busyId === r.id}
-                            onClick={() => setStatus(r, "approve")}
-                            className="text-xs text-emerald-700 hover:text-emerald-700 mr-3 disabled:opacity-50"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            disabled={busyId === r.id}
-                            onClick={() => setStatus(r, "reject")}
-                            className="text-xs text-rose-700 hover:text-rose-700 mr-3 disabled:opacity-50"
-                          >
-                            Reject
-                          </button>
-                        </>
-                      )}
-                      <button
-                        disabled={busyId === r.id}
-                        onClick={() => remove(r.id)}
-                        className="text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  )}
+                  <td className="py-2 text-right whitespace-nowrap">
+                    {isAdmin ? (
+                      <>
+                        {r.status === "pending" && (
+                          <>
+                            <button
+                              disabled={busyId === r.id}
+                              onClick={() => setStatus(r, "approve")}
+                              className="text-xs text-emerald-700 hover:text-emerald-700 mr-3 disabled:opacity-50"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              disabled={busyId === r.id}
+                              onClick={() => setStatus(r, "reject")}
+                              className="text-xs text-rose-700 hover:text-rose-700 mr-3 disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        <button
+                          disabled={busyId === r.id}
+                          onClick={() => remove(r.id)}
+                          className="text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
+                        >
+                          Delete
+                        </button>
+                      </>
+                    ) : (
+                      // Employee side: only show Withdraw on their own
+                      // pending/approved-not-yet-started leaves. Rejected
+                      // and cancelled rows have no action.
+                      canWithdraw(r) ? (
+                        <button
+                          disabled={busyId === r.id}
+                          onClick={() => withdraw(r)}
+                          className="text-xs text-rose-700 hover:text-rose-800 disabled:opacity-50"
+                        >
+                          Withdraw
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

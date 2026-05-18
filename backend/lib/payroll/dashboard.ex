@@ -286,13 +286,18 @@ defmodule Payroll.Dashboard do
       # Only TRULY pending late check-ins count toward the badge.
       # Once an admin reviews and approves (or rejects) a late check-in, it
       # should drop off the queue — even if late_reason is still set.
+      # Also exclude auto-marked absent rows (synthetic logs created by
+      # `AttendanceCron.mark_absent_auto` and `sync_attendance_log!`)
+      # so a no-show doesn't get surfaced as a late-checkin.
       late_reviews =
         from(a in AttendanceLog,
           join: e in Employee,
           on: a.employee_id == e.id,
           where:
             e.company_id == ^company_id and a.review_status == "pending" and
-              a.inserted_at > ^attendance_after,
+              a.inserted_at > ^attendance_after and
+              not is_nil(a.late_reason) and a.late_reason != "" and
+              not like(a.late_reason, "Auto-marked%"),
           select: count(a.id)
         )
         |> Repo.one()

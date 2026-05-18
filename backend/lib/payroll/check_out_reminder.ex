@@ -66,10 +66,36 @@ defmodule Payroll.CheckOutReminder do
   # missing data without crashing the cron.
   defp should_remind?(%AttendanceLog{check_in_at: nil}), do: false
 
-  defp should_remind?(%AttendanceLog{employee: emp} = log) do
+  defp should_remind?(%AttendanceLog{employee: emp, work_date: work_date} = log) do
     company_id = emp && emp.company_id
     shift_code = emp && emp.shift
 
+    cond do
+      # Suppress the "you forgot to check out" ping on the employee's
+      # weekly off (Sunday) or a company holiday. Surfacing it on a
+      # day off (when they aren't supposed to be working at all) makes
+      # the system look broken. Note this filters by `work_date` —
+      # carry-over check-ins from a working day into Sunday still
+      # behave correctly because work_date stays Saturday.
+      is_struct(work_date, Date) and Date.day_of_week(work_date) == 7 ->
+        false
+
+      is_struct(work_date, Date) and company_id != nil and holiday_on?(company_id, work_date) ->
+        false
+
+      true ->
+        check_shift_window(log, company_id, shift_code)
+    end
+  end
+
+  defp holiday_on?(company_id, %Date{} = date) do
+    Repo.exists?(
+      from h in Payroll.Attendance.Holiday,
+        where: h.company_id == ^company_id and h.date == ^date
+    )
+  end
+
+  defp check_shift_window(log, company_id, shift_code) do
     case Shifts.get_active_shift(company_id, shift_code) do
       %Payroll.Shifts.Shift{end_time: end_time} when is_binary(end_time) and end_time != "" ->
         reminder_due?(log, end_time)
@@ -81,6 +107,10 @@ defmodule Payroll.CheckOutReminder do
         elapsed >= 9 * 3600
     end
   end
+
+  # `check_shift_window/3` was extracted from should_remind?/1 above so
+  # we can do the day-of-week + holiday guard before consulting shifts.
+  # See should_remind?/1 for the entry point.
 
   defp reminder_due?(%AttendanceLog{check_in_at: check_in_utc, work_date: work_date}, end_time_str) do
     case parse_hhmm(end_time_str) do

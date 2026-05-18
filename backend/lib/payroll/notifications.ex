@@ -336,7 +336,11 @@ defmodule Payroll.Notifications do
       "#{name} checked in late on #{work_date}." <>
         if(late_reason && late_reason != "", do: " Reason: #{late_reason}", else: "")
 
-    link = if employee_id, do: "/admin/employees/#{employee_id}", else: "/attendance"
+    # Route admins to the central pending-reviews queue so they can
+    # approve/reject without first navigating into the employee
+    # profile. Previously the link went to /admin/employees/:id which
+    # was an extra hop from the actual approval action.
+    link = "/admin/attendance"
 
     data = %{
       "log_id" => log_id,

@@ -53,6 +53,20 @@ defmodule Payroll.Attendance do
     |> Repo.insert()
   end
 
+  def update_holiday(%Scope{} = scope, id, attrs) do
+    case Repo.get_by(Holiday, id: id, company_id: Scope.company_id(scope)) do
+      nil -> {:error, :not_found}
+      h -> h |> Holiday.changeset(Map.delete(stringify(attrs), "company_id")) |> Repo.update()
+    end
+  end
+
+  def delete_holiday(%Scope{} = scope, id) do
+    case Repo.get_by(Holiday, id: id, company_id: Scope.company_id(scope)) do
+      nil -> {:error, :not_found}
+      h -> Repo.delete(h)
+    end
+  end
+
   # ----- Leave requests -----
 
   def list_leave_requests(%Scope{} = scope, opts \\ []) do
@@ -69,6 +83,78 @@ defmodule Payroll.Attendance do
 
     query = if employee_id, do: from(r in query, where: r.employee_id == ^employee_id), else: query
     Repo.all(query)
+  end
+
+  @doc """
+  Count working days between two dates inclusive, EXCLUDING Sundays
+  (the weekly off) AND company holidays. Used by both leave-day
+  calculation and the dashboard's working-days arithmetic so they
+  stay in sync.
+
+  Returns a `Decimal` so it fits the leave_request.days field.
+  """
+  def working_days_between(company_id, %Date{} = from, %Date{} = to) when company_id != nil do
+    if Date.compare(from, to) == :gt do
+      Decimal.new(0)
+    else
+      holidays =
+        from(h in Holiday,
+          where: h.company_id == ^company_id and h.date >= ^from and h.date <= ^to,
+          select: h.date
+        )
+        |> Repo.all()
+        |> MapSet.new()
+
+      count =
+        Date.range(from, to)
+        |> Enum.count(fn d -> Date.day_of_week(d) != 7 and not MapSet.member?(holidays, d) end)
+
+      Decimal.new(count)
+    end
+  end
+
+  def working_days_between(_, _, _), do: Decimal.new(0)
+
+  @doc """
+  Employee-driven leave withdrawal. Sets the request to "cancelled"
+  with the actor recorded as the cancelling employee.
+
+  Rules:
+    * Only the employee who owns the request can cancel (admins use
+      the existing delete path for hard removal).
+    * Status must be "pending" OR "approved" — already rejected /
+      cancelled rows can't be cancelled again.
+    * start_date must be in the future. Once the leave has started
+      (today or earlier), the employee can't unilaterally withdraw —
+      they need an admin to mark the day differently.
+  """
+  def cancel_leave_request(%Scope{} = scope, leave_id, requesting_user_id) do
+    case Repo.get(LeaveRequest, leave_id) do
+      nil ->
+        {:error, :not_found}
+
+      %LeaveRequest{} = r ->
+        emp = Repo.get(Payroll.HR.Employee, r.employee_id)
+
+        cond do
+          emp == nil or emp.company_id != Scope.company_id(scope) ->
+            {:error, :not_found}
+
+          emp.user_id != requesting_user_id ->
+            {:error, :forbidden}
+
+          r.status not in ["pending", "approved"] ->
+            {:error, {:invalid_status, r.status}}
+
+          Date.compare(r.start_date, ist_today()) != :gt ->
+            {:error, :already_started}
+
+          true ->
+            r
+            |> LeaveRequest.changeset(%{"status" => "cancelled"})
+            |> Repo.update()
+        end
+    end
   end
 
   def create_leave_request(%Scope{} = _scope, attrs) do
@@ -912,10 +998,23 @@ defmodule Payroll.Attendance do
   def list_pending_reviews(%Scope{} = scope) do
     company_id = Scope.company_id(scope)
 
+    # Defensive filter: never surface rows that were synthesised by
+    # `AttendanceCron.mark_absent_auto/3` or `sync_attendance_log!/3`.
+    # Those use a 04:00 UTC anchor and either no late_reason or a
+    # prefix of "Auto-marked:". We require:
+    #   1. late_reason is set (no real late check-in goes through
+    #      without an employee-supplied reason)
+    #   2. late_reason isn't an "Auto-marked:" sentinel
+    # Without this, a no-show employee (status="absent") whose row
+    # somehow ended up with review_status="pending" would land in the
+    # admin's late-review queue.
     from(l in AttendanceLog,
       join: e in Payroll.HR.Employee,
       on: l.employee_id == e.id,
-      where: e.company_id == ^company_id and l.review_status == "pending",
+      where:
+        e.company_id == ^company_id and l.review_status == "pending" and
+          not is_nil(l.late_reason) and l.late_reason != "" and
+          not like(l.late_reason, "Auto-marked%"),
       order_by: [asc: l.check_in_at],
       preload: [employee: :user]
     )

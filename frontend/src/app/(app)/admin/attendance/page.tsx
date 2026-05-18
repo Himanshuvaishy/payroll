@@ -697,6 +697,12 @@ export default function DailyAttendancePage() {
           >
             Today
           </button>
+          <Link
+            href="/admin/holidays"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            🏖 Holidays
+          </Link>
           <ExportMenu currentDate={date} />
         </div>
       </div>

@@ -149,10 +149,20 @@ defmodule PayrollWeb.Router do
     get "/leave/usage/me", LeaveController, :my_usage
     get "/leave/usage/:employee_id", LeaveController, :usage_for
     get "/leave/holidays", LeaveController, :list_holidays
+    # Admin-only holiday CRUD. Adding a holiday makes that date behave
+    # the same as a Sunday — check-in/out disabled, excluded from leave
+    # day count, no checkout reminders.
+    post "/leave/holidays", LeaveController, :create_holiday
+    patch "/leave/holidays/:id", LeaveController, :update_holiday
+    delete "/leave/holidays/:id", LeaveController, :delete_holiday
     get "/leave/requests", LeaveController, :index
     post "/leave/requests", LeaveController, :create
     post "/leave/requests/:id/approve", LeaveController, :approve
     post "/leave/requests/:id/reject", LeaveController, :reject
+    # Employee-driven withdrawal (status -> cancelled). Allowed for
+    # pending or approved-not-yet-started leaves. Admin still uses
+    # DELETE for hard removal.
+    post "/leave/requests/:id/cancel", LeaveController, :cancel
     delete "/leave/requests/:id", LeaveController, :delete
 
     get "/reimbursements", ReimbursementController, :index

@@ -427,6 +427,7 @@ export default function AttendancePage() {
         <NewLeaveForm
           types={types}
           usage={usage}
+          holidays={holidays}
           onCreated={() => {
             setShowForm(false);
             void load();
@@ -783,10 +784,12 @@ function ClockCard({
 function NewLeaveForm({
   types,
   usage,
+  holidays,
   onCreated,
 }: {
   types: LeaveType[];
   usage: LeaveUsage[];
+  holidays: Holiday[];
   onCreated: () => void;
 }) {
   const [leaveTypeId, setLeaveTypeId] = useState<number | "">("");
@@ -809,15 +812,32 @@ function NewLeaveForm({
 
   const selectedUsage =
     leaveTypeId === "" ? null : usage.find((u) => u.id === leaveTypeId) || null;
-  const requestedDays =
-    startDate && endDate
-      ? Math.max(
-          1,
-          Math.floor(
-            (new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400000
-          ) + 1
-        )
-      : 0;
+
+  // Compute working days between start and end, EXCLUDING Sundays
+  // (day-of-week === 0 in JS Date) and company holidays. This mirrors
+  // the backend's `Attendance.working_days_between/3` so the preview
+  // matches what gets saved. Previously this used raw `Date.diff + 1`,
+  // so a 7-day request that included a Sunday over-counted as 7 days.
+  const holidaySet = new Set(holidays.map((h) => h.date));
+  const requestedDays = (() => {
+    if (!startDate || !endDate) return 0;
+    const s = new Date(startDate);
+    const e = new Date(endDate);
+    if (e.getTime() < s.getTime()) return 0;
+    let count = 0;
+    for (
+      const d = new Date(s.getTime());
+      d.getTime() <= e.getTime();
+      d.setDate(d.getDate() + 1)
+    ) {
+      const dow = d.getDay(); // 0 = Sunday
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+        d.getDate()
+      ).padStart(2, "0")}`;
+      if (dow !== 0 && !holidaySet.has(iso)) count++;
+    }
+    return count;
+  })();
   const monthlyQuota = selectedUsage?.monthly_quota
     ? Number(selectedUsage.monthly_quota)
     : null;
@@ -874,6 +894,15 @@ function NewLeaveForm({
         min={startDate || todayIso}
       />
       <Input label="Reason" value={reason} onChange={setReason} />
+
+      {requestedDays > 0 && startDate && endDate && (
+        <div className="md:col-span-4">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+            <strong>{requestedDays}</strong> working day(s) — Sundays and company
+            holidays in this range are excluded from the count.
+          </div>
+        </div>
+      )}
 
       {selectedUsage && monthlyQuota !== null && (
         <div className="md:col-span-4">

@@ -1095,6 +1095,12 @@ defmodule PayrollWeb.AttendanceController do
     #     (`manager` role) are NOT included. For Salad House this
     #     resolves to Divya (owner) + Om (HR); Shashank (owner, no
     #     phone) and the outlet managers Nandani/Vinod are excluded.
+    #
+    # Ordering: owner first, then admin, then hr, with name as
+    # tie-breaker. Previously the query had no ORDER BY, so Postgres
+    # returned rows in arbitrary order — Om kept appearing before Divya
+    # on the late-checkin popup. Owner-first matches the escalation
+    # mental model (call boss first).
     from(m in Payroll.Accounts.Membership,
       join: u in Payroll.Accounts.User,
       on: m.user_id == u.id,
@@ -1102,7 +1108,15 @@ defmodule PayrollWeb.AttendanceController do
         m.company_id == ^company_id and m.active == true and
           m.role in ["owner", "admin", "hr"] and
           not is_nil(u.phone) and u.phone != "",
-      select: %{name: u.name, phone: u.phone}
+      order_by: [
+        asc:
+          fragment(
+            "CASE ? WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'hr' THEN 3 ELSE 4 END",
+            m.role
+          ),
+        asc: u.name
+      ],
+      select: %{name: u.name, phone: u.phone, role: m.role}
     )
     |> Repo.all()
     |> Enum.filter(fn a -> a.name && a.name != "" end)
