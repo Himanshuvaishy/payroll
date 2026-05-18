@@ -60,12 +60,45 @@ export default function InviteWizardPage() {
     email: "",
   });
 
+  // Inline-create-team state — admin can spin up a new team without
+  // leaving the wizard. New team is auto-selected on success.
+  const [creatingTeam, setCreatingTeam] = useState(false);
+  const [newTeamName, setNewTeamName] = useState("");
+  const [creatingBusy, setCreatingBusy] = useState(false);
+  const [createErr, setCreateErr] = useState<string | null>(null);
+
   // Pull the team list once so the dropdown on step 2 is populated.
   useEffect(() => {
     void api<{ data: Department[] }>("/departments")
       .then((r) => setTeams(r.data))
       .catch(() => setTeams([]));
   }, []);
+
+  async function createTeamInline() {
+    const name = newTeamName.trim();
+    if (!name) {
+      setCreateErr("Team name is required.");
+      return;
+    }
+    setCreatingBusy(true);
+    setCreateErr(null);
+    try {
+      const r = await api<{ data: Department }>("/departments", {
+        method: "POST",
+        body: { name },
+      });
+      // Refresh the list + auto-select the new team in the dropdown.
+      const list = await api<{ data: Department[] }>("/departments");
+      setTeams(list.data);
+      setS((prev) => ({ ...prev, department_id: r.data.id }));
+      setNewTeamName("");
+      setCreatingTeam(false);
+    } catch (e) {
+      setCreateErr(e instanceof Error ? e.message : "Could not create team");
+    } finally {
+      setCreatingBusy(false);
+    }
+  }
 
   function next() {
     setErr(null);
@@ -271,7 +304,7 @@ export default function InviteWizardPage() {
                 ]}
               />
             </div>
-            <div className="mt-3">
+            <div className="mt-3 space-y-2">
               <label className="block">
                 <span className="text-xs text-slate-600">Team (optional)</span>
                 <select
@@ -295,16 +328,77 @@ export default function InviteWizardPage() {
                   ))}
                 </select>
               </label>
-              {teams.length === 0 && (
-                <p className="mt-1 text-[11px] text-slate-500">
-                  No teams set up yet.{" "}
+
+              {/* Inline team create — admin can spin up a new team
+                  without leaving the wizard. New team is auto-selected. */}
+              {!creatingTeam ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatingTeam(true);
+                    setCreateErr(null);
+                  }}
+                  className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                >
+                  + Create new team
+                </button>
+              ) : (
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50/30 p-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700">
+                    New team
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <input
+                      autoFocus
+                      value={newTeamName}
+                      onChange={(e) => setNewTeamName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void createTeamInline();
+                        }
+                      }}
+                      placeholder="e.g. Front desk"
+                      className="flex-1 min-w-[180px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={creatingBusy || !newTeamName.trim()}
+                      onClick={() => void createTeamInline()}
+                      className="rounded-lg bg-indigo-500 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+                    >
+                      {creatingBusy ? "Saving…" : "Create"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={creatingBusy}
+                      onClick={() => {
+                        setCreatingTeam(false);
+                        setNewTeamName("");
+                        setCreateErr(null);
+                      }}
+                      className="text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  {createErr && (
+                    <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-700">
+                      {createErr}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {teams.length === 0 && !creatingTeam && (
+                <p className="text-[11px] text-slate-500">
+                  No teams set up yet — create one above, or{" "}
                   <Link
                     href="/admin/teams"
                     className="text-indigo-600 underline hover:text-indigo-700"
                   >
-                    Create one
-                  </Link>{" "}
-                  if you want to group employees.
+                    open the Teams page →
+                  </Link>
                 </p>
               )}
             </div>
