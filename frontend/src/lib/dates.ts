@@ -1,0 +1,90 @@
+// Shared date helpers used by date-range filters across the app.
+// Keeps the YYYY-MM-DD format the API expects, and the Indian FY
+// rule (Apr 1 → Mar 31) in one place.
+
+export function isoDay(d: Date): string {
+  return d.toLocaleDateString("en-CA"); // YYYY-MM-DD
+}
+
+export function today(): string {
+  return isoDay(new Date());
+}
+
+export function firstOfMonth(now: Date = new Date()): string {
+  return isoDay(new Date(now.getFullYear(), now.getMonth(), 1));
+}
+
+export function lastOfMonth(now: Date = new Date()): string {
+  return isoDay(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+}
+
+export function firstOfPrevMonth(now: Date = new Date()): string {
+  return isoDay(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+}
+
+export function lastOfPrevMonth(now: Date = new Date()): string {
+  return isoDay(new Date(now.getFullYear(), now.getMonth(), 0));
+}
+
+// Indian Financial Year: Apr 1 of year Y → Mar 31 of year Y+1.
+// `fyForDate(2025-12-15)` → "2025-2026". `fyForDate(2026-02-10)` → "2025-2026".
+export function fyForDate(d: Date = new Date()): string {
+  const fyStart = d.getMonth() + 1 >= 4 ? d.getFullYear() : d.getFullYear() - 1;
+  return `${fyStart}-${fyStart + 1}`;
+}
+
+export function fyBounds(now: Date = new Date()): { from: string; to: string } {
+  const fyStartYear = now.getMonth() + 1 >= 4 ? now.getFullYear() : now.getFullYear() - 1;
+  return {
+    from: isoDay(new Date(fyStartYear, 3, 1)), // Apr 1
+    to: isoDay(new Date(fyStartYear + 1, 2, 31)), // Mar 31 next year
+  };
+}
+
+export type DateRangePreset = "month" | "lastMonth" | "fy" | "all" | "custom";
+
+export type DateRange = {
+  from: string;
+  to: string;
+  preset: DateRangePreset;
+};
+
+// "All" uses a sentinel epoch-to-far-future so the same comparators work
+// without having to special-case the preset in every callsite.
+const ALL_FROM = "0001-01-01";
+const ALL_TO = "9999-12-31";
+
+export function rangeForPreset(preset: DateRangePreset, now: Date = new Date()): DateRange {
+  switch (preset) {
+    case "month":
+      return { from: firstOfMonth(now), to: isoDay(now), preset };
+
+    case "lastMonth":
+      return { from: firstOfPrevMonth(now), to: lastOfPrevMonth(now), preset };
+
+    case "fy": {
+      const { from, to } = fyBounds(now);
+      return { from, to, preset };
+    }
+
+    case "all":
+      return { from: ALL_FROM, to: ALL_TO, preset };
+
+    case "custom":
+      // Caller controls custom range; default to "this month" if invoked
+      // without explicit bounds.
+      return { from: firstOfMonth(now), to: isoDay(now), preset };
+  }
+}
+
+export function isWithinRange(dateStr: string, range: DateRange): boolean {
+  if (!dateStr) return false;
+  return dateStr >= range.from && dateStr <= range.to;
+}
+
+// Render label for the range header. "All" shows the literal word; any
+// other preset shows "from → to".
+export function rangeLabel(range: DateRange): string {
+  if (range.preset === "all") return "All time";
+  return `${range.from} → ${range.to}`;
+}

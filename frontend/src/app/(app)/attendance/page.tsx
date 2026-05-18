@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useEffect, useMemo, useState, FormEvent } from "react";
 import { api, type Employee, type Holiday, type LeaveRequest, type LeaveType, type LeaveUsage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { CheckCaptureModal } from "./check-capture";
 import { LeaveRequestsTable } from "./admin-leaves";
+import { DateRangeFilter } from "@/components/date-range-filter";
+import { type DateRange, rangeForPreset } from "@/lib/dates";
 
 type CheckMode = "in" | "out" | null;
 
@@ -366,35 +368,7 @@ export default function AttendancePage() {
 
       {/* Recent attendance — replaces calendar visual with a clean list */}
       {attendance && attendance.recent.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-sm font-semibold tracking-tight">Recent attendance</h2>
-          <div className="overflow-x-auto -mx-5 px-5">
-            <table className="w-full text-sm min-w-[460px]">
-              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="pb-2">Date</th>
-                  <th className="pb-2">Check-in</th>
-                  <th className="pb-2">Check-out</th>
-                  <th className="pb-2 text-right">Hours</th>
-                </tr>
-              </thead>
-              <tbody>
-                {attendance.recent.slice(0, 10).map((l) => (
-                  <tr key={l.id} className="border-b border-slate-200/50">
-                    <td className="py-2">{l.work_date}</td>
-                    <td className="py-2 text-slate-500">
-                      {new Date(l.check_in_at).toLocaleTimeString()}
-                    </td>
-                    <td className="py-2 text-slate-500">
-                      {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
-                    </td>
-                    <td className="py-2 text-right">{l.hours ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <RecentAttendanceSection logs={attendance.recent} />
       )}
 
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -465,6 +439,68 @@ export default function AttendancePage() {
           above (line ~352) — both rendered the same attendance.recent
           data. Removed per Divya's feedback. */}
     </div>
+  );
+}
+
+function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
+  // Default to this month — matches the leaves view so the employee
+  // sees a consistent date scope. They can switch via the pills.
+  const [range, setRange] = useState<DateRange>(rangeForPreset("month"));
+
+  const filtered = useMemo(() => {
+    if (range.preset === "all") return logs;
+    return logs.filter((l) => {
+      const d = l.work_date || "";
+      return d >= range.from && d <= range.to;
+    });
+  }, [logs, range]);
+
+  const totalHours = filtered.reduce((sum, l) => sum + Number(l.hours || 0), 0);
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h2 className="mb-3 text-sm font-semibold tracking-tight">Recent attendance</h2>
+
+      <DateRangeFilter
+        range={range}
+        onChange={setRange}
+        summary={`${totalHours.toFixed(1)} hrs · ${filtered.length} day(s)`}
+        className="mb-4"
+      />
+
+      {filtered.length === 0 ? (
+        <p className="text-sm text-slate-600">
+          No attendance logs in this range. Pick a wider range or click &quot;All&quot;.
+        </p>
+      ) : (
+        <div className="overflow-x-auto -mx-5 px-5">
+          <table className="w-full text-sm min-w-[460px]">
+            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="pb-2">Date</th>
+                <th className="pb-2">Check-in</th>
+                <th className="pb-2">Check-out</th>
+                <th className="pb-2 text-right">Hours</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((l) => (
+                <tr key={l.id} className="border-b border-slate-200/50">
+                  <td className="py-2">{l.work_date}</td>
+                  <td className="py-2 text-slate-500">
+                    {new Date(l.check_in_at).toLocaleTimeString()}
+                  </td>
+                  <td className="py-2 text-slate-500">
+                    {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
+                  </td>
+                  <td className="py-2 text-right">{l.hours ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

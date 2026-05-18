@@ -1,12 +1,14 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   api,
   type Employee,
   type LeaveRequest,
   type LeaveType,
 } from "@/lib/api";
+import { DateRangeFilter } from "@/components/date-range-filter";
+import { type DateRange, rangeForPreset } from "@/lib/dates";
 
 type View = "all" | "mine";
 
@@ -25,6 +27,23 @@ export function LeaveRequestsTable({
   const [filtered, setFiltered] = useState<LeaveRequest[]>(requests);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [showMarkForm, setShowMarkForm] = useState(false);
+  // Date range — defaults to this month so the table is short.
+  // Pending requests in any month still show up via the standalone
+  // "Pending late check-ins" cards on /admin/attendance; this table
+  // is meant for browsing history.
+  const [range, setRange] = useState<DateRange>(rangeForPreset("month"));
+
+  // Filter the "fetched" leaves by date range. Multi-day leaves are
+  // included if any part of them overlaps the window.
+  const dateFiltered = useMemo(() => {
+    if (range.preset === "all") return filtered;
+    return filtered.filter((r) => {
+      const s = r.start_date || "";
+      const e = r.end_date || s;
+      if (!s) return false;
+      return e >= range.from && s <= range.to;
+    });
+  }, [filtered, range]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -116,10 +135,14 @@ export function LeaveRequestsTable({
   }
 
   const counts = {
-    pending: filtered.filter((r) => r.status === "pending").length,
-    approved: filtered.filter((r) => r.status === "approved").length,
-    rejected: filtered.filter((r) => r.status === "rejected").length,
+    pending: dateFiltered.filter((r) => r.status === "pending").length,
+    approved: dateFiltered.filter((r) => r.status === "approved").length,
+    rejected: dateFiltered.filter((r) => r.status === "rejected").length,
   };
+
+  const totalApprovedDays = dateFiltered
+    .filter((r) => r.status === "approved")
+    .reduce((s, r) => s + Number(r.days || 0), 0);
 
   return (
     <>
@@ -164,9 +187,18 @@ export function LeaveRequestsTable({
         />
       )}
 
-      {filtered.length === 0 ? (
+      <DateRangeFilter
+        range={range}
+        onChange={setRange}
+        summary={`${totalApprovedDays} approved day(s) · ${dateFiltered.length} record(s)`}
+        className="mb-3"
+      />
+
+      {dateFiltered.length === 0 ? (
         <p className="text-sm text-slate-600">
-          No leave requests {view === "mine" ? "from you" : "in this company"} yet.
+          {filtered.length === 0
+            ? `No leave requests ${view === "mine" ? "from you" : "in this company"} yet.`
+            : 'No leaves in this range. Pick a wider range or click "All".'}
         </p>
       ) : (
         <div className="overflow-x-auto -mx-5 px-5">
@@ -184,7 +216,7 @@ export function LeaveRequestsTable({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => (
+              {dateFiltered.map((r) => (
                 <tr key={r.id} className="border-b border-slate-200/50">
                   {isAdmin && view === "all" && (
                     <td className="py-2">

@@ -10,6 +10,8 @@ import {
   type ReimbursementType,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { DateRangeFilter } from "@/components/date-range-filter";
+import { type DateRange, rangeForPreset } from "@/lib/dates";
 
 type View = "all" | "mine";
 
@@ -1048,16 +1050,43 @@ function ClaimsTable({
   onReject: (id: number, reason: string) => void;
 }) {
   const showAdminCols = isAdmin && view === "all";
+  // Date range — defaults to this month. Switches to All so the
+  // employee can see their full history when they want. Range
+  // matches the rest of the app (attendance, leaves).
+  const [range, setRange] = useState<DateRange>(rangeForPreset("month"));
+
+  const dateFiltered = useMemo(() => {
+    if (range.preset === "all") return items;
+    return items.filter((c) => {
+      const d = c.expense_date || c.inserted_at?.slice(0, 10) || "";
+      return d >= range.from && d <= range.to;
+    });
+  }, [items, range]);
+
+  const totalAmount = dateFiltered.reduce(
+    (s, c) => s + Number(c.amount || 0),
+    0
+  );
 
   return (
     <section id={id} className="rounded-2xl border border-slate-200 bg-white p-5">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-slate-800">Past requests</h2>
-        <span className="text-xs text-slate-500">{items.length} record(s)</span>
+        <span className="text-xs text-slate-500">{items.length} record(s) total</span>
       </div>
-      {items.length === 0 ? (
+
+      <DateRangeFilter
+        range={range}
+        onChange={setRange}
+        summary={`₹${inr(totalAmount)} · ${dateFiltered.length} record(s)`}
+        className="mb-4"
+      />
+
+      {dateFiltered.length === 0 ? (
         <p className="text-sm text-slate-600">
-          No claims {view === "mine" ? "from you yet" : "submitted yet"}.
+          {items.length === 0
+            ? `No claims ${view === "mine" ? "from you yet" : "submitted yet"}.`
+            : 'No claims in this range. Pick a wider range or click "All".'}
         </p>
       ) : (
         <>
@@ -1077,7 +1106,7 @@ function ClaimsTable({
                 </tr>
               </thead>
               <tbody>
-                {items.map((c) => (
+                {dateFiltered.map((c) => (
                   <tr key={c.id} className="border-b border-slate-200/50 align-top">
                     <td className="py-2 text-slate-700">{formatDate(c.expense_date || c.inserted_at)}</td>
                     {showAdminCols && (
@@ -1127,7 +1156,7 @@ function ClaimsTable({
 
           {/* Mobile <md: card list */}
           <ul className="md:hidden space-y-3">
-            {items.map((c) => (
+            {dateFiltered.map((c) => (
               <li
                 key={c.id}
                 className="rounded-xl border border-slate-200 bg-white p-3"
