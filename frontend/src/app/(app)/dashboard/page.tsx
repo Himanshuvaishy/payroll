@@ -43,13 +43,23 @@ type LeaveUsageRow = {
 };
 
 type PendingApproval = {
+  // Discriminator — backend tags each row so the frontend can render
+  // and route the right way. Older payloads (pre-2026-05-18) didn't
+  // include this, so default to "leave" when missing.
+  kind?: "leave" | "late_check_in";
   id: number;
   employee: { id: number; employee_code: string; name: string | null };
-  leave_type: { id: number; name: string } | null;
-  start_date: string;
-  end_date: string;
-  days: string;
-  reason: string | null;
+  // Leave fields
+  leave_type?: { id: number; name: string } | null;
+  start_date?: string;
+  end_date?: string;
+  days?: string;
+  reason?: string | null;
+  // Late check-in fields
+  work_date?: string;
+  check_in_at?: string;
+  late_reason?: string | null;
+  // Common
   submitted_at: string;
   hours_pending: number;
 };
@@ -192,10 +202,22 @@ export default function DashboardPage() {
     return () => window.clearInterval(id);
   }, []);
 
-  async function approveOrReject(id: number, action: "approve" | "reject") {
-    setBusyId(id);
+  async function approveOrReject(item: PendingApproval, action: "approve" | "reject") {
+    setBusyId(item.id);
     try {
-      await api(`/leave/requests/${id}/${action}`, { method: "POST", body: {} });
+      if (item.kind === "late_check_in") {
+        // For late check-ins, "approve" = mark as a normal approved
+        // day, "reject" = mark as absent (the strictest decision the
+        // admin can take from the dashboard; nuanced half-day decisions
+        // live on /admin/attendance).
+        const decision = action === "approve" ? "approved" : "absent";
+        await api(`/admin/attendance/logs/${item.id}/review`, {
+          method: "POST",
+          body: { decision },
+        });
+      } else {
+        await api(`/leave/requests/${item.id}/${action}`, { method: "POST", body: {} });
+      }
       await load();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Action failed");
@@ -254,13 +276,13 @@ export default function DashboardPage() {
           >
             <StatTile
               label="Approvals queue"
-              value={data.approvals_summary?.total ?? data.pending_approvals?.length ?? 0}
+              // Use the strip length so the tile and inline list always
+              // agree. `approvals_summary.total` was being filtered by
+              // notification_dismissed_at and showed 0 even when the
+              // strip had pending items (Shashank's screenshot 2026-05-18).
+              value={data.pending_approvals?.length ?? 0}
               sub={approvalsSubtitle(data.approvals_summary)}
-              tone={
-                (data.approvals_summary?.total ?? data.pending_approvals?.length ?? 0) > 0
-                  ? "rose"
-                  : undefined
-              }
+              tone={(data.pending_approvals?.length ?? 0) > 0 ? "rose" : undefined}
               arrow
             />
           </Link>
@@ -800,7 +822,7 @@ function PendingApprovalsCard({
 }: {
   approvals: PendingApproval[];
   busyId: number | null;
-  onAction: (id: number, action: "approve" | "reject") => void;
+  onAction: (item: PendingApproval, action: "approve" | "reject") => void;
 }) {
   return (
     <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
@@ -821,43 +843,69 @@ function PendingApprovalsCard({
       <ul className="space-y-2">
         {approvals.slice(0, 5).map((a) => {
           const overdue = a.hours_pending >= 24;
+          const isLate = a.kind === "late_check_in";
+
           return (
             <li
-              key={a.id}
+              key={`${a.kind || "leave"}-${a.id}`}
               className="flex flex-col gap-2 rounded-lg border border-amber-200/50 bg-slate-50/40 p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline gap-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                      isLate
+                        ? "bg-rose-100 text-rose-700"
+                        : "bg-indigo-100 text-indigo-700"
+                    }`}
+                  >
+                    {isLate ? "Late check-in" : "Leave"}
+                  </span>
                   <span className="font-medium text-slate-900">
                     {a.employee.name || a.employee.employee_code}
                   </span>
-                  <span className="text-xs text-slate-600">
-                    {a.leave_type?.name} · {a.start_date} → {a.end_date} · {a.days} day(s)
-                  </span>
+                  {isLate ? (
+                    <span className="text-xs text-slate-600">
+                      {a.work_date} ·{" "}
+                      {a.check_in_at
+                        ? new Date(a.check_in_at).toLocaleTimeString("en-IN", {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            hour12: false,
+                          })
+                        : "—"}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-slate-600">
+                      {a.leave_type?.name} · {a.start_date} → {a.end_date} · {a.days} day(s)
+                    </span>
+                  )}
                   {overdue && (
                     <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">
                       {a.hours_pending} hrs pending
                     </span>
                   )}
                 </div>
-                {a.reason && (
-                  <div className="mt-0.5 truncate text-xs text-slate-600">{a.reason}</div>
+                {(isLate ? a.late_reason : a.reason) && (
+                  <div className="mt-0.5 truncate text-xs text-slate-600">
+                    {isLate ? a.late_reason : a.reason}
+                  </div>
                 )}
               </div>
               <div className="flex shrink-0 gap-2">
                 <button
                   disabled={busyId === a.id}
-                  onClick={() => onAction(a.id, "approve")}
+                  onClick={() => onAction(a, "approve")}
                   className="rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
                 >
                   Approve
                 </button>
                 <button
                   disabled={busyId === a.id}
-                  onClick={() => onAction(a.id, "reject")}
+                  onClick={() => onAction(a, "reject")}
                   className="rounded-lg bg-rose-100 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                 >
-                  Reject
+                  {isLate ? "Mark absent" : "Reject"}
                 </button>
               </div>
             </li>

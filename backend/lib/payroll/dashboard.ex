@@ -215,36 +215,79 @@ defmodule Payroll.Dashboard do
   end
 
   @doc """
-  Admin-only: pending leave approvals across the company.
+  Admin-only: pending approvals (leaves + late check-ins) across the
+  company. Each item is tagged with `:kind` so the frontend can render
+  + route the action appropriately. Sorted newest-first.
+
+  Late check-ins use the same Auto-marked filter as everywhere else
+  so cron-generated no-show rows don't pollute the queue.
   """
   def admin_pending_approvals(%Scope{} = scope) do
-    if not Scope.admin?(scope), do: []
+    if not Scope.admin?(scope) do
+      []
+    else
+      company_id = Scope.company_id(scope)
 
-    from(r in LeaveRequest,
-      join: e in Employee,
-      on: r.employee_id == e.id,
-      where: e.company_id == ^Scope.company_id(scope) and r.status == "pending",
-      order_by: [asc: r.inserted_at],
-      preload: [employee: :user, leave_type: []]
-    )
-    |> Repo.all()
-    |> Enum.map(fn r ->
-      %{
-        id: r.id,
-        employee: %{
-          id: r.employee.id,
-          employee_code: r.employee.employee_code,
-          name: r.employee.user && r.employee.user.name
-        },
-        leave_type: r.leave_type && %{id: r.leave_type.id, name: r.leave_type.name},
-        start_date: r.start_date,
-        end_date: r.end_date,
-        days: r.days,
-        reason: r.reason,
-        submitted_at: r.inserted_at,
-        hours_pending: hours_since(r.inserted_at)
-      }
-    end)
+      leaves =
+        from(r in LeaveRequest,
+          join: e in Employee,
+          on: r.employee_id == e.id,
+          where: e.company_id == ^company_id and r.status == "pending",
+          order_by: [asc: r.inserted_at],
+          preload: [employee: :user, leave_type: []]
+        )
+        |> Repo.all()
+        |> Enum.map(fn r ->
+          %{
+            kind: "leave",
+            id: r.id,
+            employee: %{
+              id: r.employee.id,
+              employee_code: r.employee.employee_code,
+              name: r.employee.user && r.employee.user.name
+            },
+            leave_type: r.leave_type && %{id: r.leave_type.id, name: r.leave_type.name},
+            start_date: r.start_date,
+            end_date: r.end_date,
+            days: r.days,
+            reason: r.reason,
+            submitted_at: r.inserted_at,
+            hours_pending: hours_since(r.inserted_at)
+          }
+        end)
+
+      late_checkins =
+        from(l in AttendanceLog,
+          join: e in Employee,
+          on: l.employee_id == e.id,
+          where:
+            e.company_id == ^company_id and l.review_status == "pending" and
+              not is_nil(l.late_reason) and l.late_reason != "" and
+              not like(l.late_reason, "Auto-marked%"),
+          order_by: [asc: l.inserted_at],
+          preload: [employee: :user]
+        )
+        |> Repo.all()
+        |> Enum.map(fn l ->
+          %{
+            kind: "late_check_in",
+            id: l.id,
+            employee: %{
+              id: l.employee.id,
+              employee_code: l.employee.employee_code,
+              name: l.employee.user && l.employee.user.name
+            },
+            work_date: l.work_date,
+            check_in_at: l.check_in_at,
+            late_reason: l.late_reason,
+            submitted_at: l.inserted_at,
+            hours_pending: hours_since(l.inserted_at)
+          }
+        end)
+
+      (leaves ++ late_checkins)
+      |> Enum.sort_by(& &1.submitted_at, {:desc, DateTime})
+    end
   end
 
   @doc """
