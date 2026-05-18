@@ -847,8 +847,21 @@ function NewLeaveForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setErr(null);
+
+    // Surface a clean error before hitting the server. Without this
+    // an empty leave_type_id hit Repo.get(LeaveType, "") on the
+    // backend and bubbled up as a 400 "Bad Request" with no detail.
+    if (leaveTypeId === "" || leaveTypeId === null) {
+      setErr("Please pick a leave type.");
+      return;
+    }
+    if (!startDate || !endDate) {
+      setErr("Please pick both From and To dates.");
+      return;
+    }
+
+    setBusy(true);
     try {
       await api("/leave/requests", {
         method: "POST",
@@ -939,10 +952,18 @@ function NewLeaveForm({
       <div className="md:col-span-4">
         {err && <div className="mb-2 text-xs text-rose-700">{err}</div>}
         <button
-          disabled={busy || wouldExceed}
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+          disabled={busy || wouldExceed || leaveTypeId === "" || !startDate || !endDate}
+          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          {busy ? "Submitting…" : wouldExceed ? "Over monthly quota" : "Submit request"}
+          {busy
+            ? "Submitting…"
+            : wouldExceed
+              ? "Over monthly quota"
+              : leaveTypeId === ""
+                ? "Pick a leave type"
+                : !startDate || !endDate
+                  ? "Pick dates"
+                  : "Submit request"}
         </button>
       </div>
     </form>

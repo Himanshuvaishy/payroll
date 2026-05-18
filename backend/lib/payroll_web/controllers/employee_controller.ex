@@ -238,17 +238,16 @@ defmodule PayrollWeb.EmployeeController do
         end)
 
       # "Leaves taken" tile + "ALL LEAVE RECORDS" detail panel.
-      # Excludes forced absences (the cron "Auto-marked: no check-in,
-      # no leave" + admin's default-reason "Marked by manager") so
-      # they don't double-count as voluntary leave. They already show
-      # up as absences in the days-worked breakdown.
+      # Excludes only cron-generated "Auto-marked" rows (no-show
+      # absences). Admin-marked absences DO count as leaves taken —
+      # user confirmed 2026-05-18 that when admin marks someone
+      # absent it should deduct from leave.
       real_leaves =
         Enum.filter(leaves, fn r ->
           reason = r.reason
           cond do
             is_nil(reason) -> true
             String.starts_with?(reason, "Auto-marked") -> false
-            reason == "Marked by manager" -> false
             true -> true
           end
         end)

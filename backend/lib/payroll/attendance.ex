@@ -71,12 +71,12 @@ defmodule Payroll.Attendance do
 
   def list_leave_requests(%Scope{} = scope, opts \\ []) do
     employee_id = opts[:employee_id]
-    # Default: exclude forced-absence rows (cron "Auto-marked:..." and
-    # admin's default-reason "Marked by manager"). These are stored as
-    # leave_request rows for salary-deduction purposes but they aren't
-    # voluntary leaves and have been confusing admins on the employee
-    # profile + employee dashboard. Pass `include_forced: true` if a
-    # call-site genuinely needs the raw list.
+    # Default: exclude only the cron-generated "Auto-marked: no
+    # check-in, no leave" rows. Admin-marked absences ("Marked by
+    # manager") ARE counted as leaves taken because the admin
+    # explicitly chose to attribute the day as leave (user clarified
+    # 2026-05-18 — they want admin-mark to count). Pass
+    # `include_forced: true` to include cron rows too.
     include_forced? = Keyword.get(opts, :include_forced, false)
 
     query =
@@ -95,9 +95,7 @@ defmodule Payroll.Attendance do
         query
       else
         from(r in query,
-          where:
-            is_nil(r.reason) or
-              (not like(r.reason, "Auto-marked%") and r.reason != "Marked by manager")
+          where: is_nil(r.reason) or not like(r.reason, "Auto-marked%")
         )
       end
 
@@ -222,6 +220,34 @@ defmodule Payroll.Attendance do
         _ -> Decimal.new(1)
       end
 
+    # Guard: an empty / non-integer leave_type_id used to slip through
+    # to Repo.get, where Postgrex raised Ecto.Query.CastError and
+    # Phoenix wrapped it as a generic 400. Bail to :ok here; the
+    # downstream changeset will surface a clean validate_required
+    # error → 422 with `{"errors": {"leave_type_id": ["can't be blank"]}}`.
+    parsed_lt_id =
+      cond do
+        is_integer(lt_id) ->
+          lt_id
+
+        is_binary(lt_id) ->
+          case Integer.parse(lt_id) do
+            {n, ""} -> n
+            _ -> nil
+          end
+
+        true ->
+          nil
+      end
+
+    if is_nil(parsed_lt_id) do
+      :ok
+    else
+      do_check_monthly_quota(parsed_lt_id, emp_id, requested_days, start_date)
+    end
+  end
+
+  defp do_check_monthly_quota(lt_id, emp_id, requested_days, start_date) do
     case Repo.get(LeaveType, lt_id) do
       nil ->
         :ok

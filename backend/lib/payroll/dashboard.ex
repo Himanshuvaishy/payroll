@@ -643,13 +643,11 @@ defmodule Payroll.Dashboard do
         where:
           r.employee_id == ^emp.id and r.status == "approved" and
             r.start_date >= ^joining and
-            # Exclude forced absences — these surface in the "absent"
-            # count from attendance_logs already. Showing them as
-            # "Leaves taken" was double-counting and confused the
-            # employee (4 vs 2 in Kritika's case 2026-05-18).
-            (is_nil(r.reason) or
-               (not like(r.reason, "Auto-marked%") and
-                  r.reason != "Marked by manager")),
+            # Exclude the cron-generated "Auto-marked" rows (no-show
+            # absences). Admin-marked absences ARE counted as leaves
+            # taken — user clarified 2026-05-18 that an admin choosing
+            # to mark someone absent IS a leave deduction.
+            (is_nil(r.reason) or not like(r.reason, "Auto-marked%")),
         # desc order puts the most recent / upcoming leaves at the
         # top of the detail panel — that's what the employee usually
         # wants to verify first.
