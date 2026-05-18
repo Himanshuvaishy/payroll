@@ -24,6 +24,53 @@ defmodule Payroll.HR do
     |> Repo.insert()
   end
 
+  def get_department(%Scope{} = scope, id) do
+    Repo.get_by(Department, id: id, company_id: Scope.company_id(scope))
+  end
+
+  def update_department(%Scope{} = scope, id, attrs) do
+    case get_department(scope, id) do
+      nil ->
+        {:error, :not_found}
+
+      d ->
+        # Strip company_id so admins can't cross-tenant move a team.
+        d
+        |> Department.changeset(Map.delete(stringify(attrs), "company_id"))
+        |> Repo.update()
+    end
+  end
+
+  def delete_department(%Scope{} = scope, id) do
+    case get_department(scope, id) do
+      nil ->
+        {:error, :not_found}
+
+      d ->
+        # Nilify the team on every employee currently in it so the
+        # delete doesn't cascade or fail on FK violations.
+        from(e in Employee, where: e.department_id == ^d.id)
+        |> Repo.update_all(set: [department_id: nil])
+
+        Repo.delete(d)
+    end
+  end
+
+  @doc """
+  Employees in a given department. Used by the Teams admin page to
+  show the team's members. Active employees first, then resigned.
+  """
+  def list_employees_in_department(%Scope{} = scope, department_id) do
+    from(e in Employee,
+      left_join: u in assoc(e, :user),
+      where:
+        e.company_id == ^Scope.company_id(scope) and e.department_id == ^department_id,
+      order_by: [asc: e.status, asc: u.name],
+      preload: [:user, :department, :designation]
+    )
+    |> Repo.all()
+  end
+
   # ----- Designations -----
 
   def list_designations(%Scope{} = scope) do

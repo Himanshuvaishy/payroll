@@ -168,6 +168,32 @@ export type LeaveUsage = {
 };
 export type Holiday = { id: number; name: string; date: string };
 
+// "Team" in the UI, "department" in the backend schema — same thing.
+export type Department = {
+  id: number;
+  name: string;
+  code?: string | null;
+  active_member_count?: number;
+};
+
+export type DepartmentMember = {
+  id: number;
+  employee_code: string;
+  shift: string | null;
+  status: string;
+  name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  designation?: string | null;
+};
+
+export type DepartmentDetail = {
+  id: number;
+  name: string;
+  code?: string | null;
+  members: DepartmentMember[];
+};
+
 export type ReimbursementType = {
   id: number;
   name: string;

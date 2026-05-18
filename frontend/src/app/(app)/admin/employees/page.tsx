@@ -223,6 +223,12 @@ export default function EmployeesAdminPage() {
             📁 Import Excel
           </Link>
           <Link
+            href="/admin/teams"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+          >
+            👥 Teams
+          </Link>
+          <Link
             href="/admin/employees/invite"
             className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
           >

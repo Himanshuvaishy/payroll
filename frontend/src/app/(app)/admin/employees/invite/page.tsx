@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { api } from "@/lib/api";
+import { useRouter, useSearchParams } from "next/navigation";
+import { api, type Department } from "@/lib/api";
 
 function normalizeIndianPhone(raw: string): string {
   const v = (raw || "").trim().replace(/[\s\-()]/g, "");
@@ -20,12 +20,13 @@ type State = {
   name: string;
   role: "employee" | "manager" | "hr" | "admin";
   shift: "morning" | "evening";
+  department_id: number | "";
   employee_code: string;
   date_of_joining: string;
   email: string;
 };
 
-const STEPS = ["Contact", "Name", "Role & shift", "Code", "Joining", "Review"] as const;
+const STEPS = ["Contact", "Name", "Role & team", "Code", "Joining", "Review"] as const;
 
 function isValidEmail(s: string): boolean {
   if (!s) return false;
@@ -34,18 +35,37 @@ function isValidEmail(s: string): boolean {
 
 export default function InviteWizardPage() {
   const router = useRouter();
+  const params = useSearchParams();
+  // Optional ?team=ID query so the Teams page can deep-link to this
+  // wizard with the dropdown pre-selected ("invite into THIS team").
+  const preselectedTeam = (() => {
+    const v = params.get("team");
+    if (!v) return "" as const;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : ("" as const);
+  })();
+
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [teams, setTeams] = useState<Department[]>([]);
   const [s, setS] = useState<State>({
     phone: "",
     name: "",
     role: "employee",
     shift: "morning",
+    department_id: preselectedTeam,
     employee_code: "",
     date_of_joining: new Date().toISOString().slice(0, 10),
     email: "",
   });
+
+  // Pull the team list once so the dropdown on step 2 is populated.
+  useEffect(() => {
+    void api<{ data: Department[] }>("/departments")
+      .then((r) => setTeams(r.data))
+      .catch(() => setTeams([]));
+  }, []);
 
   function next() {
     setErr(null);
@@ -98,6 +118,7 @@ export default function InviteWizardPage() {
           name: s.name.trim(),
           role: s.role,
           shift: s.shift,
+          department_id: s.department_id || null,
           employee_code: s.employee_code.trim() || null,
           date_of_joining: s.date_of_joining || null,
         },
@@ -225,10 +246,10 @@ export default function InviteWizardPage() {
 
         {step === 2 && (
           <StepBlock
-            title="Pick their role and shift"
-            desc="You can change this later from the employee detail page."
+            title="Role, team and shift"
+            desc="You can change all of this later from the employee detail page."
           >
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <SelectField
                 label="Role"
                 value={s.role}
@@ -249,6 +270,43 @@ export default function InviteWizardPage() {
                   ["evening", "Evening (2 PM – 11 PM)"],
                 ]}
               />
+            </div>
+            <div className="mt-3">
+              <label className="block">
+                <span className="text-xs text-slate-600">Team (optional)</span>
+                <select
+                  value={s.department_id === "" ? "" : String(s.department_id)}
+                  onChange={(e) =>
+                    setS({
+                      ...s,
+                      department_id: e.target.value ? Number(e.target.value) : "",
+                    })
+                  }
+                  className={inputCls + " mt-1"}
+                >
+                  <option value="">— No team —</option>
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                      {t.active_member_count != null
+                        ? ` · ${t.active_member_count} member(s)`
+                        : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {teams.length === 0 && (
+                <p className="mt-1 text-[11px] text-slate-500">
+                  No teams set up yet.{" "}
+                  <Link
+                    href="/admin/teams"
+                    className="text-indigo-600 underline hover:text-indigo-700"
+                  >
+                    Create one
+                  </Link>{" "}
+                  if you want to group employees.
+                </p>
+              )}
             </div>
           </StepBlock>
         )}
@@ -296,6 +354,14 @@ export default function InviteWizardPage() {
               <ReviewRow label="Phone" value={s.phone || "—"} />
               <ReviewRow label="Email" value={s.email || "—"} />
               <ReviewRow label="Role" value={`${s.role} · ${s.shift}`} />
+              <ReviewRow
+                label="Team"
+                value={
+                  s.department_id === ""
+                    ? "—"
+                    : teams.find((t) => t.id === s.department_id)?.name || `#${s.department_id}`
+                }
+              />
               <ReviewRow label="Code" value={s.employee_code || "auto"} />
               <ReviewRow label="Joining" value={s.date_of_joining} />
             </div>

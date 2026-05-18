@@ -97,6 +97,15 @@ defmodule PayrollWeb.Router do
     # /admin/attendance. Returns the fresh summary.
     post "/approvals/seen", DashboardController, :mark_approvals_seen
 
+    # Teams (called "departments" at the schema level). Used by the
+    # admin Teams page and by the invite wizard's team dropdown.
+    get "/departments", DepartmentController, :index
+    get "/departments/:id", DepartmentController, :show
+    post "/departments", DepartmentController, :create
+    patch "/departments/:id", DepartmentController, :update
+    delete "/departments/:id", DepartmentController, :delete
+    post "/departments/:id/members", DepartmentController, :add_members
+
     get "/employees", EmployeeController, :index
     post "/employees", EmployeeController, :create
     get "/employees/me", EmployeeController, :me
