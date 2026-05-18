@@ -105,7 +105,10 @@ export default function TeamsAdminPage() {
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Teams</h1>
           <p className="mt-1 text-xs text-slate-600">
-            Group employees into teams (Kitchen, Tech, Ops, etc.). Tap a team to see members or invite into it.
+            Group employees into departments (Kitchen, Tech, HR, etc.). Tap a team to see members or invite into it. <strong>Not the same as Shifts</strong> — those are attendance time windows (Kitchen AM, Kitchen PM, Tech, Ops).{" "}
+            <Link href="/admin/shifts" className="text-indigo-600 underline hover:text-indigo-700">
+              Manage shifts →
+            </Link>
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -114,6 +117,12 @@ export default function TeamsAdminPage() {
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             ← Employees
+          </Link>
+          <Link
+            href="/admin/shifts"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            ⚙ Shifts
           </Link>
           <button
             onClick={() => setShowNew((v) => !v)}

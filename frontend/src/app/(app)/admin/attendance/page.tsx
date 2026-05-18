@@ -826,19 +826,27 @@ export default function DailyAttendancePage() {
         <div className="text-sm text-slate-600">Loading…</div>
       ) : (
         <>
-          {/* Team timings editor — sits at the top. Now driven entirely
-              by the /shifts list, with Add / Edit / Delete actions.
-              New shifts immediately produce new columns below on
-              the next render. */}
-          <TeamTimingsPanel
-            open={timingsOpen}
-            setOpen={setTimingsOpen}
-            shifts={shifts}
-            savingId={savingShiftId}
-            onSaveShift={saveShift}
-            onAddShift={addShift}
-            onDeleteShift={deleteShift}
-          />
+          {/* Shift management moved to its own page (2026-05-18) to
+              avoid the "team" terminology collision with /admin/teams
+              (which are organisational departments, not timings).
+              Keep this page focused on the daily roll-call. */}
+          <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3">
+            <div className="flex items-center gap-2">
+              <span className="text-base">⚙</span>
+              <span className="text-sm font-medium text-slate-800">
+                {shifts.length} shift{shifts.length === 1 ? "" : "s"} configured
+              </span>
+              <span className="text-[11px] text-slate-500">
+                {shifts.map((s) => s.name).join(" · ")}
+              </span>
+            </div>
+            <Link
+              href="/admin/shifts"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Manage shifts →
+            </Link>
+          </section>
 
           {/* Grid columns scale to the number of shifts so 4 fits as 2x2
               on tablets and 4 wide on desktop. With 5+ teams it wraps
