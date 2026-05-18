@@ -201,9 +201,18 @@ defmodule PayrollWeb.EmployeeController do
             end
         end
 
+      # Late check-ins for the Lifetime tile + "ALL LATE CHECK-INS"
+      # list. Excludes auto-marked absent rows: those have a synthetic
+      # check_in_at of 04:00 UTC (09:30 IST) that the late?/2 predicate
+      # would otherwise flag as "late" even though no real check-in
+      # happened. A real late check-in always carries an employee-
+      # supplied late_reason that doesn't start with "Auto-marked".
       all_logs =
         from(a in AttendanceLog,
-          where: a.employee_id == ^emp.id,
+          where:
+            a.employee_id == ^emp.id and
+              not is_nil(a.late_reason) and a.late_reason != "" and
+              not like(a.late_reason, "Auto-marked%"),
           order_by: [desc: a.work_date],
           select: %{
             id: a.id,
@@ -228,8 +237,24 @@ defmodule PayrollWeb.EmployeeController do
           %{date: l.work_date, reason: l.late_reason, check_in_at: l.check_in_at}
         end)
 
+      # "Leaves taken" tile + "ALL LEAVE RECORDS" detail panel.
+      # Excludes forced absences (the cron "Auto-marked: no check-in,
+      # no leave" + admin's default-reason "Marked by manager") so
+      # they don't double-count as voluntary leave. They already show
+      # up as absences in the days-worked breakdown.
+      real_leaves =
+        Enum.filter(leaves, fn r ->
+          reason = r.reason
+          cond do
+            is_nil(reason) -> true
+            String.starts_with?(reason, "Auto-marked") -> false
+            reason == "Marked by manager" -> false
+            true -> true
+          end
+        end)
+
       total_leaves_taken =
-        Enum.reduce(leaves, Decimal.new(0), fn r, acc ->
+        Enum.reduce(real_leaves, Decimal.new(0), fn r, acc ->
           if r.status == "approved",
             do: Decimal.add(acc, r.days || Decimal.new(0)),
             else: acc
@@ -268,7 +293,9 @@ defmodule PayrollWeb.EmployeeController do
             late_reasons: late_reasons
           },
           attendance: Enum.map(logs, &render_log/1),
-          leaves: Enum.map(leaves, &render_leave/1)
+          # Send only real leaves so the ALL LEAVE RECORDS panel stops
+          # listing forced-absence rows alongside voluntary leaves.
+          leaves: Enum.map(real_leaves, &render_leave/1)
         }
       })
     end
