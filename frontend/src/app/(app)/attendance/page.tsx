@@ -920,6 +920,7 @@ function NewLeaveForm({
         label="Type"
         value={leaveTypeId}
         onChange={(v) => setLeaveTypeId(Number(v))}
+        required
       >
         <option value="">Select…</option>
         {types.map((t) => (
@@ -1038,15 +1039,20 @@ function Select({
   value,
   onChange,
   children,
+  required,
 }: {
   label: string;
   value: number | string;
   onChange: (v: string) => void;
   children: React.ReactNode;
+  required?: boolean;
 }) {
   return (
     <label className="block">
-      <span className="text-xs text-slate-600">{label}</span>
+      <span className="text-xs text-slate-600">
+        {label}
+        {required && <span className="text-rose-600"> *</span>}
+      </span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
