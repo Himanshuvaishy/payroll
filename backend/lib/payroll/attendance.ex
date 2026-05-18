@@ -71,6 +71,13 @@ defmodule Payroll.Attendance do
 
   def list_leave_requests(%Scope{} = scope, opts \\ []) do
     employee_id = opts[:employee_id]
+    # Default: exclude forced-absence rows (cron "Auto-marked:..." and
+    # admin's default-reason "Marked by manager"). These are stored as
+    # leave_request rows for salary-deduction purposes but they aren't
+    # voluntary leaves and have been confusing admins on the employee
+    # profile + employee dashboard. Pass `include_forced: true` if a
+    # call-site genuinely needs the raw list.
+    include_forced? = Keyword.get(opts, :include_forced, false)
 
     query =
       from(r in LeaveRequest,
@@ -82,6 +89,18 @@ defmodule Payroll.Attendance do
       )
 
     query = if employee_id, do: from(r in query, where: r.employee_id == ^employee_id), else: query
+
+    query =
+      if include_forced? do
+        query
+      else
+        from(r in query,
+          where:
+            is_nil(r.reason) or
+              (not like(r.reason, "Auto-marked%") and r.reason != "Marked by manager")
+        )
+      end
+
     Repo.all(query)
   end
 
