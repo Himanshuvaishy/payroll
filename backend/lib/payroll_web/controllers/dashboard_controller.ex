@@ -63,6 +63,19 @@ defmodule PayrollWeb.DashboardController do
   end
 
   @doc """
+  Full pending-approvals list for the dedicated /admin/approvals page.
+  Returns a flat list of {kind, id, employee, ...} items covering
+  leaves + late check-ins + reimbursements. Frontend groups by kind.
+  """
+  def approvals(%{assigns: %{scope: scope}} = conn, _params) do
+    if not Payroll.Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      json(conn, %{data: Dashboard.admin_pending_approvals(scope)})
+    end
+  end
+
+  @doc """
   Stamp a sidebar surface as "seen" for the current user. Returns the
   fresh approvals summary so the caller can update its local state
   without waiting for the next poll. Surface must be one of

@@ -264,22 +264,14 @@ export default function DashboardPage() {
               reimbursements live on /attendance. If the only pending
               item is a late review, /attendance is the wrong landing
               page — caller-screenshot bug Divya hit. */}
-          <Link
-            href={
-              (data.approvals_summary?.late_reviews ?? 0) > 0 &&
-              (data.approvals_summary?.leaves ?? 0) === 0 &&
-              (data.approvals_summary?.reimbursements ?? 0) === 0
-                ? "/admin/attendance"
-                : "/attendance"
-            }
-            className="block"
-          >
+          <Link href="/admin/approvals" className="block">
             <StatTile
               label="Approvals queue"
               // Use the strip length so the tile and inline list always
-              // agree. `approvals_summary.total` was being filtered by
-              // notification_dismissed_at and showed 0 even when the
-              // strip had pending items (Shashank's screenshot 2026-05-18).
+              // agree. Always routes to the dedicated /admin/approvals
+              // page so the admin lands somewhere that shows ALL three
+              // kinds (leaves + late check-ins + reimbursements) instead
+              // of guessing based on which counter is non-zero.
               value={data.pending_approvals?.length ?? 0}
               sub={approvalsSubtitle(data.approvals_summary)}
               tone={(data.pending_approvals?.length ?? 0) > 0 ? "rose" : undefined}

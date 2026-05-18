@@ -285,7 +285,35 @@ defmodule Payroll.Dashboard do
           }
         end)
 
-      (leaves ++ late_checkins)
+      reimbursements =
+        from(c in Payroll.Reimbursements.Claim,
+          join: e in Employee,
+          on: c.employee_id == e.id,
+          where: e.company_id == ^company_id and c.status == "pending",
+          order_by: [asc: c.inserted_at],
+          preload: [employee: :user, reimbursement_type: []]
+        )
+        |> Repo.all()
+        |> Enum.map(fn c ->
+          %{
+            kind: "reimbursement",
+            id: c.id,
+            employee: %{
+              id: c.employee.id,
+              employee_code: c.employee.employee_code,
+              name: c.employee.user && c.employee.user.name
+            },
+            category:
+              (c.reimbursement_type && c.reimbursement_type.name) || c.category,
+            amount: c.amount,
+            expense_date: c.expense_date,
+            description: c.description,
+            submitted_at: c.inserted_at,
+            hours_pending: hours_since(c.inserted_at)
+          }
+        end)
+
+      (leaves ++ late_checkins ++ reimbursements)
       |> Enum.sort_by(& &1.submitted_at, {:desc, DateTime})
     end
   end

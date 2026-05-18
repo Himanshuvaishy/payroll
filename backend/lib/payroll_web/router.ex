@@ -92,6 +92,9 @@ defmodule PayrollWeb.Router do
     # Lightweight badge counts for the sidebar — polled by the frontend
     # every 30s. Returns {leaves, late_reviews, reimbursements, total}.
     get "/approvals/summary", DashboardController, :approvals_summary
+    # Full pending-approvals list for the dedicated /admin/approvals
+    # page: leaves + late check-ins + reimbursements in one response.
+    get "/approvals", DashboardController, :approvals
     # Mark a sidebar surface as "seen" so its red badge clears until a
     # new item arrives. Called when admins visit /reimbursements or
     # /admin/attendance. Returns the fresh summary.
