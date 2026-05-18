@@ -23,9 +23,18 @@ defmodule PayrollWeb.AttendanceController do
       {:ok, emp} ->
         active = Attendance.active_log(emp.id)
         recent = Attendance.list_logs(scope, employee_id: emp.id, limit: 10)
+        off_today = Attendance.off_day_status(emp.id)
 
         json(conn, %{
-          data: %{active: active && render_log(active), recent: Enum.map(recent, &render_log/1)}
+          data: %{
+            active: active && render_log(active),
+            recent: Enum.map(recent, &render_log/1),
+            # `off_today` is nil on a normal working day, or a map like
+            # `%{reason: "weekly_off", message: "..."}` on Sundays /
+            # company holidays. Frontend uses this to disable Check-in
+            # / Check-out buttons and show a banner.
+            off_today: off_today
+          }
         })
 
       {:error, cs} ->
@@ -91,6 +100,22 @@ defmodule PayrollWeb.AttendanceController do
               message: "Please add a reason — your admin will review your late check-in."
             })
 
+          {:error, :weekly_off} ->
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{
+              error: "weekly_off",
+              message: "Today is your weekly off (Sunday) — no attendance to mark."
+            })
+
+          {:error, :company_holiday} ->
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{
+              error: "company_holiday",
+              message: "Today is a company holiday — no attendance to mark."
+            })
+
           {:error, %{kind: :validation, message: msg}} ->
             conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
 
@@ -115,6 +140,22 @@ defmodule PayrollWeb.AttendanceController do
         else
           {:error, :not_checked_in} ->
             conn |> put_status(:unprocessable_entity) |> json(%{error: "not_checked_in"})
+
+          {:error, :weekly_off} ->
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{
+              error: "weekly_off",
+              message: "Today is your weekly off (Sunday) — no attendance to mark."
+            })
+
+          {:error, :company_holiday} ->
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{
+              error: "company_holiday",
+              message: "Today is a company holiday — no attendance to mark."
+            })
 
           {:error, %{kind: :validation, message: msg}} ->
             conn |> put_status(:unprocessable_entity) |> json(%{error: msg})

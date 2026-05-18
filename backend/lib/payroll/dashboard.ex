@@ -634,11 +634,19 @@ defmodule Payroll.Dashboard do
       from(r in LeaveRequest,
         left_join: lt in assoc(r, :leave_type),
         where:
-          r.employee_id == ^emp.id and r.status != "rejected" and
-            r.status != "cancelled" and r.start_date >= ^joining,
+          r.employee_id == ^emp.id and r.status == "approved" and
+            r.start_date >= ^joining,
         # desc order puts the most recent / upcoming leaves at the
         # top of the detail panel — that's what the employee usually
         # wants to verify first.
+        #
+        # Only APPROVED leaves contribute to the Absent / Leaves tile
+        # and history. Pending requests still show up in the upcoming-
+        # leave banner above (where they read "WAITING"), but they
+        # don't get counted as actual time off until admin acts.
+        # Fixed 2026-05-18 — previously this filtered out only rejected
+        # and cancelled, so a 12-day pending earned-leave was bumping
+        # everyone's "Days you took off" by 12.
         order_by: [desc: r.start_date],
         select: %{
           id: r.id,

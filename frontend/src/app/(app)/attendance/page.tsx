@@ -17,9 +17,12 @@ type AttendanceLog = {
   note?: string;
 };
 
+type OffDay = { reason: "weekly_off" | "company_holiday"; message: string };
+
 type AttendanceStatus = {
   active: AttendanceLog | null;
   recent: AttendanceLog[];
+  off_today?: OffDay | null;
 };
 
 type MySummary = {
@@ -70,7 +73,7 @@ export default function AttendancePage() {
       api<{ data: LeaveRequest[] }>("/leave/requests"),
       api<{ data: LeaveType[] }>("/leave/types"),
       api<{ data: Holiday[] }>("/leave/holidays"),
-      api<{ data: AttendanceStatus }>("/attendance/status").catch(() => ({ data: { active: null, recent: [] } })),
+      api<{ data: AttendanceStatus }>("/attendance/status").catch(() => ({ data: { active: null, recent: [], off_today: null } })),
       api<{ data: LeaveUsage[] }>("/leave/usage/me").catch(() => ({ data: [] as LeaveUsage[] })),
     ]);
     setRequests(r.data);
@@ -724,12 +727,27 @@ function ClockCard({
 }) {
   const active = attendance?.active;
   const checkedIn = !!active;
+  const off = attendance?.off_today;
+
+  // On Sundays / company holidays, the backend rejects fresh check-in
+  // and check-out attempts. Disable both buttons so the employee can't
+  // try (and we surface a friendly banner instead). We still allow
+  // check-out IF an active session exists from a prior working day —
+  // that's a legitimate carryover case the backend permits.
+  const offDayActive = !!off;
+  const checkInDisabled = busy || checkedIn || offDayActive;
+  const checkOutDisabled = busy || !checkedIn;
 
   return (
     <section className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center">
       <div>
         <h2 className="text-sm font-semibold">Today</h2>
-        {checkedIn ? (
+        {offDayActive ? (
+          <p className="mt-1 text-sm text-amber-700">
+            <span aria-hidden>🌴 </span>
+            {off!.message} No check-in needed.
+          </p>
+        ) : checkedIn ? (
           <p className="mt-1 text-sm text-slate-400">
             Checked in at{" "}
             <span className="font-medium text-emerald-700">
@@ -744,14 +762,15 @@ function ClockCard({
       <div className="flex gap-2">
         <button
           onClick={onCheckIn}
-          disabled={busy || checkedIn}
+          disabled={checkInDisabled}
+          title={offDayActive ? off!.message : undefined}
           className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-30"
         >
           Check in
         </button>
         <button
           onClick={onCheckOut}
-          disabled={busy || !checkedIn}
+          disabled={checkOutDisabled}
           className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-30"
         >
           Check out
@@ -776,6 +795,17 @@ function NewLeaveForm({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  // Block selecting a past date. Backend also enforces this so server-
+  // bypassing tools can't sneak a backdated leave through, but the
+  // `min` attr removes the calendar entries entirely so the user can't
+  // even try.
+  const todayIso = (() => {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${d.getFullYear()}-${m}-${day}`;
+  })();
 
   const selectedUsage =
     leaveTypeId === "" ? null : usage.find((u) => u.id === leaveTypeId) || null;
@@ -829,8 +859,20 @@ function NewLeaveForm({
           </option>
         ))}
       </Select>
-      <Input label="From" type="date" value={startDate} onChange={setStartDate} />
-      <Input label="To" type="date" value={endDate} onChange={setEndDate} />
+      <Input
+        label="From"
+        type="date"
+        value={startDate}
+        onChange={setStartDate}
+        min={todayIso}
+      />
+      <Input
+        label="To"
+        type="date"
+        value={endDate}
+        onChange={setEndDate}
+        min={startDate || todayIso}
+      />
       <Input label="Reason" value={reason} onChange={setReason} />
 
       {selectedUsage && monthlyQuota !== null && (
@@ -883,11 +925,13 @@ function Input({
   value,
   onChange,
   type = "text",
+  min,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
+  min?: string;
 }) {
   return (
     <label className="block">
@@ -896,6 +940,7 @@ function Input({
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        min={min}
         className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
       />
     </label>

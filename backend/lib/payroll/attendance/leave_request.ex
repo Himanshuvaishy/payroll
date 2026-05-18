@@ -35,6 +35,7 @@ defmodule Payroll.Attendance.LeaveRequest do
     |> validate_required([:employee_id, :leave_type_id, :start_date, :end_date])
     |> validate_inclusion(:status, ~w(pending approved rejected cancelled))
     |> validate_dates()
+    |> validate_not_backdated()
     |> validate_positive_days()
   end
 
@@ -47,6 +48,42 @@ defmodule Payroll.Attendance.LeaveRequest do
     else
       changeset
     end
+  end
+
+  # Backdated leave applications were leaking through the form (the
+  # frontend didn't constrain min on the date picker, and the
+  # changeset had no guard). Employees were filing leaves for past
+  # days to retroactively cover absences. Block at the schema level so
+  # both web AND mobile inherit the validation. Admins who need to mark
+  # a past day as leave should use the Daily Attendance "mark leave"
+  # admin tool, not the self-service Apply Leave form.
+  defp validate_not_backdated(changeset) do
+    # Only enforce on fresh inserts. Status updates (approve/reject) by
+    # admins on existing rows must still pass through this changeset.
+    if get_field(changeset, :id) != nil do
+      changeset
+    else
+      start_d = get_field(changeset, :start_date)
+
+      cond do
+        not is_struct(start_d, Date) ->
+          changeset
+
+        Date.compare(start_d, ist_today()) == :lt ->
+          add_error(changeset, :start_date,
+            "cannot be in the past. Ask your admin to mark past dates as leave on your behalf."
+          )
+
+        true ->
+          changeset
+      end
+    end
+  end
+
+  defp ist_today do
+    # Droplet runs UTC; "today" in business terms is IST.
+    utc = DateTime.utc_now()
+    DateTime.add(utc, 5 * 3600 + 30 * 60, :second) |> DateTime.to_date()
   end
 
   defp validate_positive_days(changeset) do

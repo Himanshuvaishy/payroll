@@ -732,21 +732,47 @@ defmodule Payroll.Attendance do
         :ok
 
       %Payroll.HR.Employee{shift: shift, company: company} ->
-        {start_str, late_str} = window_for_shift(company, shift)
+        today = ist_today()
 
-        with {:ok, start_min} <- parse_hhmm(start_str),
-             {:ok, late_min} <- parse_hhmm(late_str) do
-          now_min = ist_now_minutes()
+        cond do
+          # Sundays are the weekly off (matches working-days calculation
+          # elsewhere in the codebase — Date.day_of_week(Sunday) == 7).
+          Date.day_of_week(today) == 7 ->
+            {:error, :weekly_off}
 
-          cond do
-            now_min < start_min -> {:error, {:too_early, start_str}}
-            now_min > late_min -> {:error, {:window_closed, start_str, late_str}}
-            true -> :ok
-          end
-        else
-          _ -> :ok
+          # Company-specific holidays from the holidays table.
+          company_holiday_on?(company.id, today) ->
+            {:error, :company_holiday}
+
+          true ->
+            {start_str, late_str} = window_for_shift(company, shift)
+
+            with {:ok, start_min} <- parse_hhmm(start_str),
+                 {:ok, late_min} <- parse_hhmm(late_str) do
+              now_min = ist_now_minutes()
+
+              cond do
+                now_min < start_min -> {:error, {:too_early, start_str}}
+                now_min > late_min -> {:error, {:window_closed, start_str, late_str}}
+                true -> :ok
+              end
+            else
+              _ -> :ok
+            end
         end
     end
+  end
+
+  defp company_holiday_on?(company_id, %Date{} = date) do
+    Repo.exists?(
+      from h in Holiday,
+        where: h.company_id == ^company_id and h.date == ^date
+    )
+  end
+
+  defp ist_today do
+    utc = DateTime.utc_now()
+    DateTime.add(utc, 5 * 3600 + 30 * 60, :second) |> DateTime.to_date()
   end
 
   # Resolve the {start, late_after} window for a shift code. Primary
@@ -808,7 +834,16 @@ defmodule Payroll.Attendance do
   def check_out(employee_id, attrs \\ %{}) do
     case active_log(employee_id) do
       nil ->
-        {:error, :not_checked_in}
+        # Block FRESH check-outs on weekly offs / holidays. We still
+        # let employees CLOSE an active session that opened on a
+        # working day (the `%AttendanceLog{}` branch below), because
+        # carrying over past midnight into Sunday morning is a real
+        # edge case for late-night shifts — but they can't START a
+        # new attendance day on an off-day.
+        case check_off_day(employee_id) do
+          :ok -> {:error, :not_checked_in}
+          {:error, _} = err -> err
+        end
 
       %AttendanceLog{} = log ->
         now = DateTime.utc_now() |> DateTime.truncate(:second)
@@ -821,6 +856,50 @@ defmodule Payroll.Attendance do
         log
         |> AttendanceLog.check_out_changeset(full_attrs)
         |> Repo.update()
+    end
+  end
+
+  # Lightweight day-only guard (no shift-window) for check_out where we
+  # only care that today isn't a Sunday / company holiday.
+  defp check_off_day(employee_id) do
+    employee = Repo.get(Payroll.HR.Employee, employee_id) |> Repo.preload(:company)
+
+    case employee do
+      %Payroll.HR.Employee{company: %{id: company_id}} ->
+        today = ist_today()
+
+        cond do
+          Date.day_of_week(today) == 7 -> {:error, :weekly_off}
+          company_holiday_on?(company_id, today) -> {:error, :company_holiday}
+          true -> :ok
+        end
+
+      _ ->
+        :ok
+    end
+  end
+
+  @doc """
+  Public helper for `/attendance/status` so the frontend can disable
+  Check-in / Check-out buttons and show a banner on Sundays + company
+  holidays without trying a check-in first.
+
+  Returns `nil` on a normal working day, or a map like
+  `%{"reason" => "weekly_off", "message" => "..."}` on an off day.
+  """
+  def off_day_status(employee_id) do
+    case check_off_day(employee_id) do
+      :ok ->
+        nil
+
+      {:error, :weekly_off} ->
+        %{"reason" => "weekly_off", "message" => "Today is your weekly off (Sunday)."}
+
+      {:error, :company_holiday} ->
+        %{"reason" => "company_holiday", "message" => "Today is a company holiday."}
+
+      _ ->
+        nil
     end
   end
 
