@@ -246,14 +246,12 @@ export default function DashboardPage() {
         </p>
       </div>
 
-      {/* ADMIN: Pending approvals strip */}
-      {isAdmin && data.pending_approvals && data.pending_approvals.length > 0 && (
-        <PendingApprovalsCard
-          approvals={data.pending_approvals}
-          busyId={busyId}
-          onAction={approveOrReject}
-        />
-      )}
+      {/* Pending approvals strip removed 2026-05-18 — the dedicated
+          /admin/approvals page (reached via the Approvals queue tile
+          below) now hosts the full list with all three kinds in
+          consistent sections. Keeping the strip here was duplicating
+          the same actions in two places and made the dashboard noisy
+          when many items were pending. */}
 
       {/* TOP STATS */}
       {isOwner ? (
