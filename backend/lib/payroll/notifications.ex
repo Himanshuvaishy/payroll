@@ -417,6 +417,92 @@ defmodule Payroll.Notifications do
 
   def late_review_decided(_, _, _, _), do: :ok
 
+  @doc """
+  Active follow-up alert sent 5h after a late check-in if admin still
+  hasn't reviewed it. Unlike `late_checkin_submitted/2` (fired at check-in
+  time and deduped daily so the bell doesn't spam), this one fires per
+  unresolved row so the admin sees a concrete "Arbaz · 12 May" line for
+  each pending case. The expected user is Divya/Shashank, who'll click
+  through to `/admin/approvals` and clear the row.
+
+  Triggered by `Payroll.AttendanceCron.alert_stale_late_check_ins/0`.
+  """
+  @doc """
+  Send a scheduled attendance snapshot (morning/evening · check-in/out)
+  to all owner + admin users for the company. Creates an in-app
+  notification AND fires off WhatsApp/SMS via existing Twilio infra
+  (respects NOTIFY_PREFERENCE env var: WhatsApp-first with SMS
+  fallback).
+
+  Triggered by `Payroll.AttendanceSnapshot.morning_check_in/0` and
+  siblings. Multi-tenant scoped via notify_admins's company_id filter,
+  so each company's admins receive only their own snapshot. No dedupe
+  window — these are scheduled timer events, each one a distinct moment
+  worth pinging.
+  """
+  def attendance_snapshot(company_id, %{
+        title: title,
+        body: body,
+        shift: shift,
+        phase: phase,
+        work_date: work_date
+      }) do
+    link = "/admin/attendance"
+
+    data = %{
+      "shift" => shift,
+      "phase" => phase,
+      "work_date" => work_date,
+      "kind" => "attendance_snapshot",
+      "link" => link
+    }
+
+    notify_admins(company_id, "attendance_snapshot", title, body, data, link)
+  end
+
+  def late_check_in_needs_attention(company_id, %{
+        log_id: log_id,
+        employee_id: employee_id,
+        employee_name: employee_name,
+        employee_code: employee_code,
+        work_date: work_date,
+        late_reason: late_reason,
+        check_in_at: check_in_at,
+        hours_pending: hours_pending
+      }) do
+    name = employee_name || employee_code || "An employee"
+
+    title = "Need your attention — #{name} late check-in"
+
+    body =
+      "#{name} ka #{work_date} ka late check-in abhi tak review nahi hua " <>
+        "(#{hours_pending}h pending)." <>
+        if(late_reason && late_reason != "",
+          do: " Reason: \"#{late_reason}\".",
+          else: ""
+        ) <>
+        " Decide karo: Approve / Half-day / Absent."
+
+    link = "/admin/approvals"
+
+    data = %{
+      "log_id" => log_id,
+      "employee_id" => employee_id,
+      "employee_name" => name,
+      "work_date" => to_string(work_date),
+      "late_reason" => late_reason || "",
+      "check_in_at" => to_string(check_in_at),
+      "hours_pending" => hours_pending,
+      "kind" => "late_check_in_needs_attention",
+      "link" => link
+    }
+
+    # Intentionally NOT deduped here — each pending row deserves its own
+    # nudge. The cron's alert_sent_at check prevents the same row from
+    # being re-alerted every 30 min, which is the real spam vector.
+    notify_admins(company_id, "late_check_in_needs_attention", title, body, data, link)
+  end
+
   defp decision_label("approved"), do: "approved"
   defp decision_label("half_day"), do: "→ half day"
   defp decision_label("absent"), do: "→ absent"

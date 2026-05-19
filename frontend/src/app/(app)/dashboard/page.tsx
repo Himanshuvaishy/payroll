@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type Holiday } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatIndianDate } from "@/lib/dates";
 
 /**
  * Build a "27m late" / "1h 12m late" string for a UTC check-in time
@@ -173,6 +174,9 @@ export default function DashboardPage() {
   // busyId state removed with the inline approvals strip (2026-05-18).
   // Which detail panel (if any) is currently expanded on the employee dash.
   const [detail, setDetail] = useState<"late" | "absent" | null>(null);
+  // Disables the Withdraw button on the upcoming-leave card while the
+  // cancel POST is in-flight, to prevent double-clicks.
+  const [withdrawingLeaveId, setWithdrawingLeaveId] = useState<number | null>(null);
 
   async function load() {
     try {
@@ -204,6 +208,22 @@ export default function DashboardPage() {
 
   // approveOrReject + busyId state removed 2026-05-18 along with the
   // inline PendingApprovalsCard. Actions happen on /admin/approvals now.
+
+  // Cancels an upcoming leave from the dashboard card. Same backend
+  // rule as the attendance-page Withdraw action — pending OR
+  // approved-not-yet-started leaves can be soft-cancelled.
+  async function withdrawUpcomingLeave(leaveId: number, daysLabel: string, typeLabel: string) {
+    if (!confirm(`Withdraw this ${daysLabel}-day ${typeLabel} leave request?`)) return;
+    setWithdrawingLeaveId(leaveId);
+    try {
+      await api(`/leave/requests/${leaveId}/cancel`, { method: "POST", body: {} });
+      await load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Withdraw failed");
+    } finally {
+      setWithdrawingLeaveId(null);
+    }
+  }
 
   if (!data) {
     return <div className="text-sm text-slate-600">Loading…</div>;
@@ -423,7 +443,7 @@ export default function DashboardPage() {
               >
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-slate-900">
-                    {l.work_date}
+                    {formatIndianDate(l.work_date)}
                   </div>
                   <div className="text-xs text-slate-600">
                     {isAdmin ? "Checked in at" : "You came at"}{" "}
@@ -479,9 +499,9 @@ export default function DashboardPage() {
               >
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-slate-900">
-                    {a.start_date}
+                    {formatIndianDate(a.start_date)}
                     {a.end_date && a.end_date !== a.start_date && (
-                      <> → {a.end_date}</>
+                      <> → {formatIndianDate(a.end_date)}</>
                     )}
                     <span className="ml-2 text-xs text-slate-500">
                       {a.days} day{Number(a.days) > 1 ? "s" : ""}
@@ -533,10 +553,21 @@ export default function DashboardPage() {
             {data.leave.upcoming.map((l) => {
               const sameDay = l.start_date === l.end_date;
               const dateLabel = sameDay
-                ? l.start_date
-                : `${l.start_date} → ${l.end_date}`;
+                ? formatIndianDate(l.start_date)
+                : `${formatIndianDate(l.start_date)} → ${formatIndianDate(l.end_date)}`;
               const days = Number(l.days);
               const approved = l.status === "approved";
+              // Same rule as the attendance-page table: any pending or
+              // approved leave whose start is still in the future can be
+              // withdrawn. Once the leave has started, only an admin can
+              // remove it.
+              const todayIso = (() => {
+                const d = new Date();
+                const m = String(d.getMonth() + 1).padStart(2, "0");
+                const day = String(d.getDate()).padStart(2, "0");
+                return `${d.getFullYear()}-${m}-${day}`;
+              })();
+              const canWithdraw = l.start_date > todayIso;
               return (
                 <li
                   key={l.id}
@@ -551,15 +582,33 @@ export default function DashboardPage() {
                       {l.reason && <span className="ml-2 text-slate-500">· {l.reason}</span>}
                     </div>
                   </div>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
-                      approved
-                        ? "bg-emerald-100 text-emerald-700"
-                        : "bg-amber-100 text-amber-700"
-                    }`}
-                  >
-                    {approved ? "Approved" : "Waiting"}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                        approved
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-amber-100 text-amber-700"
+                      }`}
+                    >
+                      {approved ? "Approved" : "Waiting"}
+                    </span>
+                    {canWithdraw && (
+                      <button
+                        type="button"
+                        disabled={withdrawingLeaveId === l.id}
+                        onClick={() =>
+                          withdrawUpcomingLeave(
+                            l.id,
+                            String(days),
+                            l.leave_type || "leave",
+                          )
+                        }
+                        className="rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        {withdrawingLeaveId === l.id ? "Withdrawing…" : "Withdraw"}
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -621,7 +670,7 @@ export default function DashboardPage() {
           {latest ? (
             <div className="space-y-3">
               <div className="text-xs text-slate-600">
-                {latest.period_start} → {latest.period_end}
+                {formatIndianDate(latest.period_start)} → {formatIndianDate(latest.period_end)}
               </div>
               <div className="flex items-baseline gap-2 flex-wrap">
                 <span className="text-2xl sm:text-3xl font-semibold break-all">
@@ -772,7 +821,7 @@ export default function DashboardPage() {
                   className="flex items-center justify-between border-b border-slate-200 pb-2 last:border-0 last:pb-0"
                 >
                   <span>{h.name}</span>
-                  <span className="text-slate-600">{h.date}</span>
+                  <span className="text-slate-600">{formatIndianDate(h.date)}</span>
                 </li>
               ))}
             </ul>

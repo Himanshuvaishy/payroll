@@ -174,8 +174,11 @@ defmodule Payroll.Attendance do
     end
   end
 
-  def create_leave_request(%Scope{} = _scope, attrs) do
-    attrs = stringify(attrs)
+  def create_leave_request(%Scope{} = scope, attrs) do
+    attrs =
+      attrs
+      |> stringify()
+      |> recompute_days_from_range(scope)
 
     case check_monthly_quota(attrs) do
       :ok ->
@@ -704,6 +707,12 @@ defmodule Payroll.Attendance do
         days: r && r.days,
         lop_days: r && r.lop_days,
         check_in_selfie_url: l && l.check_in_selfie_path,
+        # Real wall-clock moment the row was inserted. For admin-marked
+        # rows (no selfie) this is the only honest time we have — the
+        # `check_in_at` stored on those rows is a synthetic 04:00 UTC
+        # placeholder. UI renders "admin-marked · 11:14 AM" using this
+        # field so Divya knows when she clicked "Mark Present".
+        log_inserted_at: l && l.inserted_at,
         # GPS coordinates from the selfie check-in, so admin can see where
         # the employee actually was when they clocked in.
         check_in_latitude: l && l.check_in_latitude,
@@ -862,8 +871,17 @@ defmodule Payroll.Attendance do
       %Payroll.HR.Employee{company: nil} ->
         :ok
 
-      %Payroll.HR.Employee{shift: shift, company: company} ->
+      %Payroll.HR.Employee{company: company} = employee ->
         today = ist_today()
+
+        # CRITICAL: use the EFFECTIVE shift for today, not the default
+        # `employee.shift`. Per-day shift_overrides table can flip
+        # someone from morning → evening (or any shift) for a single
+        # date, and the window math MUST honour that. Without this, an
+        # employee moved to evening shows up as "late" the moment they
+        # try to check in past their default shift's window — which is
+        # what bit Chirag on 2026-05-19.
+        shift = Payroll.HR.shift_for_date(employee, today)
 
         cond do
           # Sundays are the weekly off (matches working-days calculation
@@ -1156,6 +1174,33 @@ defmodule Payroll.Attendance do
       {k, v} -> {k, v}
     end)
   end
+
+  # Recompute `days` server-side for multi-day leaves so Sundays and
+  # company holidays inside the span never burn quota. Mobile/web both
+  # ship a client-side estimate for the UI hint, but the source of
+  # truth for quota + payroll is here. A 25 May → 5 Jun request (12
+  # calendar days, 1 Sunday on 31 May) burns 11 days of quota, not 12
+  # — which is what staff like Arbaz expect.
+  #
+  # Single-day leaves (start_date == end_date) are intentionally
+  # passed through: admin uses `days = 0.5` to record half-days
+  # ("Left at noon, not well"). Overwriting that to 1 would break
+  # half-day tracking, so we trust the client there.
+  defp recompute_days_from_range(attrs, %Scope{company: %{id: company_id}})
+       when not is_nil(company_id) do
+    with {:ok, s} <- to_date(attrs["start_date"]),
+         {:ok, e} <- to_date(attrs["end_date"]) do
+      if Date.compare(s, e) == :eq do
+        attrs
+      else
+        Map.put(attrs, "days", working_days_between(company_id, s, e))
+      end
+    else
+      _ -> attrs
+    end
+  end
+
+  defp recompute_days_from_range(attrs, _scope), do: attrs
 
   @doc """
   Flat list of attendance rows for every employee × every date in

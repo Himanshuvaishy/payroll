@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { formatIndianDate } from "@/lib/dates";
 
 type Source = { label: string; url: string };
 type Section = {
@@ -48,7 +49,7 @@ export default function CompliancePage() {
           </p>
         </div>
         <span className="rounded-full border border-slate-300 px-3 py-1 text-[11px] uppercase tracking-wider text-slate-600">
-          Last reviewed: {data.last_reviewed}
+          Last reviewed: {formatIndianDate(data.last_reviewed)}
         </span>
       </div>
 
@@ -121,7 +122,7 @@ export default function CompliancePage() {
       <p className="text-xs text-slate-500">
         Disclaimer: this page is a quick reference and not a substitute for legal advice.
         Always verify the latest text on the linked government source. Last sweep:{" "}
-        {data.last_reviewed}.
+        {formatIndianDate(data.last_reviewed)}.
       </p>
     </div>
   );

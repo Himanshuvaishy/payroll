@@ -12,6 +12,10 @@ class LeaveApplyScreen extends StatefulWidget {
 
 class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
   List<dynamic> _types = const [];
+  // Company holidays (set of YYYY-MM-DD strings) — used to exclude
+  // declared holidays from the working-day count and to mirror the
+  // web behaviour where Sundays + holidays don't burn quota.
+  Set<String> _holidays = const {};
   int? _typeId;
   DateTime? _start;
   DateTime? _end;
@@ -19,10 +23,20 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
   bool _busy = false;
   String? _err;
 
+  // Today (date-only) used as min for date pickers — backdated leaves
+  // are rejected by the backend, so prevent them here too.
+  DateTime get _today {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day);
+  }
+
+  String _fmtIso(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
   @override
   void initState() {
     super.initState();
     _loadTypes();
+    _loadHolidays();
   }
 
   Future<void> _loadTypes() async {
@@ -30,18 +44,39 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
       final r = await Api.instance.get('/leave/types');
       setState(() {
         _types = (r as Map<String, dynamic>)['data'] as List;
-        if (_types.isNotEmpty) _typeId = (_types.first as Map)['id'] as int;
+        // Leave type is required — don't auto-pick the first one. Force
+        // the user to choose (matches web behaviour that surfaces an
+        // explicit error when the type dropdown is left at "Select…").
+        _typeId = null;
       });
     } catch (_) {}
   }
 
+  Future<void> _loadHolidays() async {
+    try {
+      final r = await Api.instance.get('/leave/holidays');
+      final list = ((r as Map<String, dynamic>)['data'] as List)
+          .cast<Map<String, dynamic>>();
+      setState(() {
+        _holidays = list.map((h) => h['date'] as String).toSet();
+      });
+    } catch (_) {
+      // Non-critical: day count just falls back to "Sundays only".
+    }
+  }
+
   Future<void> _pick(bool start) async {
-    final now = DateTime.now();
+    final today = _today;
+    final minStart = today;
+    final minEnd = _start ?? today;
+    final initial = start ? (_start ?? today) : (_end ?? _start ?? today);
     final picked = await showDatePicker(
       context: context,
-      initialDate: start ? (_start ?? now) : (_end ?? _start ?? now),
-      firstDate: DateTime(now.year - 1),
-      lastDate: DateTime(now.year + 2),
+      initialDate: initial.isBefore(start ? minStart : minEnd)
+          ? (start ? minStart : minEnd)
+          : initial,
+      firstDate: start ? minStart : minEnd,
+      lastDate: DateTime(today.year + 2),
     );
     if (picked != null) {
       setState(() {
@@ -55,9 +90,36 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
     }
   }
 
+  // Count working days between _start and _end inclusive, excluding
+  // Sundays and company holidays. Mirrors backend
+  // Attendance.working_days_between/3.
+  int get _workingDays {
+    if (_start == null || _end == null) return 0;
+    if (_end!.isBefore(_start!)) return 0;
+    var count = 0;
+    var d = _start!;
+    while (!d.isAfter(_end!)) {
+      final iso = _fmtIso(d);
+      if (d.weekday != DateTime.sunday && !_holidays.contains(iso)) {
+        count++;
+      }
+      d = d.add(const Duration(days: 1));
+    }
+    return count;
+  }
+
   Future<void> _submit() async {
-    if (_typeId == null || _start == null || _end == null) {
-      setState(() => _err = 'Please pick a type and dates.');
+    if (_typeId == null) {
+      setState(() => _err = 'Please pick a leave type.');
+      return;
+    }
+    if (_start == null || _end == null) {
+      setState(() => _err = 'Please pick From and To dates.');
+      return;
+    }
+    if (_start!.isBefore(_today)) {
+      setState(() => _err =
+          'Leaves cannot start in the past. Ask your admin to mark past days for you.');
       return;
     }
     setState(() {
@@ -65,11 +127,10 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
       _err = null;
     });
     try {
-      final fmt = DateFormat('yyyy-MM-dd');
       await Api.instance.post('/leave/requests', body: {
         'leave_type_id': _typeId,
-        'start_date': fmt.format(_start!),
-        'end_date': fmt.format(_end!),
+        'start_date': _fmtIso(_start!),
+        'end_date': _fmtIso(_end!),
         'reason': _reason.text.trim(),
       });
       if (mounted) Navigator.pop(context, true);
@@ -85,8 +146,18 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Apply for leave')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Type of leave',
-            style: TextStyle(color: kSubText, fontSize: 12)),
+        const Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                  text: 'Type of leave ',
+                  style: TextStyle(color: kSubText, fontSize: 12)),
+              TextSpan(
+                  text: '*',
+                  style: TextStyle(color: kRose, fontSize: 12)),
+            ],
+          ),
+        ),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -116,6 +187,21 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
           const SizedBox(width: 10),
           Expanded(child: _dateField('To', _end, () => _pick(false))),
         ]),
+        if (_workingDays > 0) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: kBg,
+              border: Border.all(color: kBorder),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '$_workingDays working day(s) — Sundays and company holidays in this range are excluded from the count.',
+              style: const TextStyle(color: kSubText, fontSize: 11),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         const Text('Why',
             style: TextStyle(color: kSubText, fontSize: 12)),

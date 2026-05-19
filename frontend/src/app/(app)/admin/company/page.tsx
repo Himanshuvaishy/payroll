@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatIndianDate } from "@/lib/dates";
 
 type CompanyProfile = {
   id: number;
@@ -363,7 +364,7 @@ export default function CompanyProfilePage() {
       </form>
 
       <div className="text-[11px] text-slate-500">
-        Created on {new Date(data.inserted_at).toLocaleDateString("en-IN")}.{" "}
+        Created on {formatIndianDate(data.inserted_at)}.{" "}
         <Link href="/dashboard" className="text-indigo-600 hover:underline">
           ← Back to dashboard
         </Link>

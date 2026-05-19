@@ -285,7 +285,19 @@ defmodule PayrollWeb.AuthController do
         {:error, :no_channel}
 
       true ->
-        case Payroll.SMS.send(phone, sms_msg) do
+        # OTPs must NEVER route through WhatsApp Sandbox — Twilio's API
+        # returns success synchronously (a Message SID), but actual
+        # delivery silently fails for any recipient who hasn't sent
+        # `join <code>` to the sandbox number first. That broke sign-in
+        # for Barjan + most employees after we flipped
+        # NOTIFY_PREFERENCE=whatsapp on 2026-05-19 (to enable Divya's
+        # WhatsApp daily snapshots).
+        #
+        # Force SMS for OTP regardless of the global delivery
+        # preference. Direct call to the Twilio SMS module bypasses
+        # Payroll.SMS.send/2's NOTIFY_PREFERENCE check. Auth-critical
+        # messages must not depend on per-user opt-in.
+        case Payroll.SMS.Twilio.send(phone, sms_msg) do
           {:ok, _} -> {:ok, ["sms"]}
           {:error, _} = err -> err
         end
@@ -445,7 +457,10 @@ defmodule PayrollWeb.AuthController do
           "Link expires in 1 hour. If you didn't ask, ignore this."
 
       try do
-        Payroll.SMS.send(user.phone, body)
+        # Same reasoning as deliver_otp/4 — auth-critical messages
+        # must bypass WhatsApp Sandbox (silently fails for non-joined
+        # recipients). Direct SMS via Twilio.
+        Payroll.SMS.Twilio.send(user.phone, body)
       rescue
         e -> Logger.error("[Password reset SMS] failed: #{Exception.message(e)}")
       end

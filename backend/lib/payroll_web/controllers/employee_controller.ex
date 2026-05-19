@@ -459,7 +459,15 @@ defmodule PayrollWeb.EmployeeController do
           # Admin can change an employee's shift inline from the Daily
           # Attendance page — used when someone occasionally swaps from
           # the morning kitchen team to the evening one.
-          "shift"
+          "shift",
+          # Emergency contact + probation fields added 2026-05-19. Admin
+          # can edit these inline from /admin/employees/:id. Employees
+          # can self-update emergency contact only (probation is admin-only)
+          # via the /employees/me/update endpoint if/when exposed.
+          "emergency_contact_name",
+          "emergency_contact_phone",
+          "emergency_contact_relation",
+          "probation_end_date"
         ])
         |> maybe_resolve_department(params["department_name"], scope)
         |> maybe_resolve_designation(params["designation_title"], scope)
@@ -586,6 +594,15 @@ defmodule PayrollWeb.EmployeeController do
       status: e.status,
       shift: e.shift,
       pan: e.pan,
+      # HR fields added 2026-05-19 — emergency contact + probation
+      # tracking. All four nullable; UI shows "Not set" when null and
+      # exposes an edit affordance to admin (and self for emergency
+      # contact). Probation_end_date drives the "X days remaining"
+      # badge on the admin employee profile header.
+      emergency_contact_name: e.emergency_contact_name,
+      emergency_contact_phone: e.emergency_contact_phone,
+      emergency_contact_relation: e.emergency_contact_relation,
+      probation_end_date: e.probation_end_date,
       user:
         if(Ecto.assoc_loaded?(e.user) and e.user,
           do: %{

@@ -114,6 +114,50 @@ class Api {
     return _parse(r);
   }
 
+  /// Multipart POST that supports multiple files under a single field
+  /// (e.g. `attachments[]`) with auto-detected MIME types based on the
+  /// file extension. Used by the reimbursements flow where an employee
+  /// attaches one or more receipts to a claim.
+  Future<dynamic> uploadMany(
+    String path, {
+    required List<File> files,
+    required String fileField,
+    Map<String, String> fields = const {},
+  }) async {
+    final req = http.MultipartRequest('POST', Uri.parse('$apiBase$path'));
+    req.headers.addAll(await _headers(auth: true, json: false));
+    req.fields.addAll(fields);
+    for (final f in files) {
+      req.files.add(
+        await http.MultipartFile.fromPath(
+          fileField,
+          f.path,
+          contentType: _mimeFor(f.path),
+        ),
+      );
+    }
+    final streamed = await req.send();
+    final r = await http.Response.fromStream(streamed);
+    return _parse(r);
+  }
+
+  MediaType _mimeFor(String path) {
+    final ext = path.split('.').last.toLowerCase();
+    switch (ext) {
+      case 'jpg':
+      case 'jpeg':
+        return MediaType('image', 'jpeg');
+      case 'png':
+        return MediaType('image', 'png');
+      case 'webp':
+        return MediaType('image', 'webp');
+      case 'pdf':
+        return MediaType('application', 'pdf');
+      default:
+        return MediaType('application', 'octet-stream');
+    }
+  }
+
   dynamic _parse(http.Response r) {
     if (r.statusCode == 204) return null;
     dynamic body;

@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { CheckCaptureModal } from "./check-capture";
 import { LeaveRequestsTable } from "./admin-leaves";
 import { DateRangeFilter } from "@/components/date-range-filter";
-import { type DateRange, rangeForPreset } from "@/lib/dates";
+import { type DateRange, formatIndianDate, rangeForPreset } from "@/lib/dates";
 
 type CheckMode = "in" | "out" | null;
 
@@ -25,6 +25,14 @@ type AttendanceStatus = {
   active: AttendanceLog | null;
   recent: AttendanceLog[];
   off_today?: OffDay | null;
+  // Effective shift info for today. Renders a "Moved to evening
+  // today" indigo banner when overridden_today is true so the
+  // employee knows their cutoff changed.
+  today_shift?: {
+    shift: string;
+    default_shift: string;
+    overridden_today: boolean;
+  } | null;
 };
 
 type MySummary = {
@@ -226,7 +234,7 @@ export default function AttendancePage() {
                     {isAdmin ? "My attendance" : "Your attendance"}
                   </h2>
                   <p className="text-xs text-slate-500">
-                    {isAdmin ? "Joined" : "You joined on"} {summary.date_of_joining}
+                    {isAdmin ? "Joined" : "You joined on"} {formatIndianDate(summary.date_of_joining)}
                   </p>
                 </div>
               </div>
@@ -428,7 +436,7 @@ export default function AttendancePage() {
                 className="flex justify-between border-b border-slate-200 pb-2 last:border-0"
               >
                 <span>{h.name}</span>
-                <span className="text-slate-600">{h.date}</span>
+                <span className="text-slate-600">{formatIndianDate(h.date)}</span>
               </li>
             ))}
           </ul>
@@ -464,6 +472,7 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
       <DateRangeFilter
         range={range}
         onChange={setRange}
+        presets={["today", "yesterday", "month", "lastMonth", "fy", "all"]}
         summary={`${totalHours.toFixed(1)} hrs · ${filtered.length} day(s)`}
         className="mb-4"
       />
@@ -486,7 +495,7 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
             <tbody>
               {filtered.map((l) => (
                 <tr key={l.id} className="border-b border-slate-200/50">
-                  <td className="py-2">{l.work_date}</td>
+                  <td className="py-2">{formatIndianDate(l.work_date)}</td>
                   <td className="py-2 text-slate-500">
                     {new Date(l.check_in_at).toLocaleTimeString()}
                   </td>
@@ -765,6 +774,7 @@ function ClockCard({
   const active = attendance?.active;
   const checkedIn = !!active;
   const off = attendance?.off_today;
+  const todayShift = attendance?.today_shift;
 
   // On Sundays / company holidays, the backend rejects fresh check-in
   // and check-out attempts. Disable both buttons so the employee can't
@@ -779,6 +789,16 @@ function ClockCard({
     <section className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center">
       <div>
         <h2 className="text-sm font-semibold">Today</h2>
+        {/* Per-day shift override notice. Renders only when admin
+            flipped the employee's shift for today — staff sees a
+            small indigo line above the regular status so they
+            understand why their cutoff changed. */}
+        {todayShift?.overridden_today && !offDayActive && (
+          <p className="mt-1 text-xs text-indigo-700 inline-flex items-center gap-1 rounded-md bg-indigo-50 border border-indigo-200 px-2 py-1">
+            <span aria-hidden>🔁</span>
+            Today only: moved to <b>{todayShift.shift}</b> shift (default {todayShift.default_shift})
+          </p>
+        )}
         {offDayActive ? (
           <p className="mt-1 text-sm text-amber-700">
             <span aria-hidden>🌴 </span>

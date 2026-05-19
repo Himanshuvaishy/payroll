@@ -8,7 +8,7 @@ import {
   type LeaveType,
 } from "@/lib/api";
 import { DateRangeFilter } from "@/components/date-range-filter";
-import { type DateRange, rangeForPreset } from "@/lib/dates";
+import { type DateRange, formatIndianDate, rangeForPreset } from "@/lib/dates";
 
 type View = "all" | "mine";
 
@@ -227,8 +227,8 @@ export function LeaveRequestsTable({
                     </td>
                   )}
                   <td className="py-2">{r.leave_type?.name}</td>
-                  <td className="py-2">{r.start_date}</td>
-                  <td className="py-2">{r.end_date}</td>
+                  <td className="py-2">{formatIndianDate(r.start_date)}</td>
+                  <td className="py-2">{formatIndianDate(r.end_date)}</td>
                   <td className="py-2">
                     {r.days}
                     {r.lop_days && Number(r.lop_days) > 0 ? (

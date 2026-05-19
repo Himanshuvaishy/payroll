@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, type Department } from "@/lib/api";
+import { formatIndianDate } from "@/lib/dates";
 
 function normalizeIndianPhone(raw: string): string {
   const v = (raw || "").trim().replace(/[\s\-()]/g, "");
@@ -214,7 +215,7 @@ export default function InviteWizardPage() {
           {step > 1 && <Chip label={`👤 ${s.name}`} />}
           {step > 2 && <Chip label={`${s.role} · ${s.shift}`} />}
           {step > 3 && <Chip label={`#${s.employee_code || "auto"}`} />}
-          {step > 4 && <Chip label={`📅 ${s.date_of_joining}`} />}
+          {step > 4 && <Chip label={`📅 ${formatIndianDate(s.date_of_joining)}`} />}
         </div>
       )}
 
@@ -457,7 +458,7 @@ export default function InviteWizardPage() {
                 }
               />
               <ReviewRow label="Code" value={s.employee_code || "auto"} />
-              <ReviewRow label="Joining" value={s.date_of_joining} />
+              <ReviewRow label="Joining" value={formatIndianDate(s.date_of_joining)} />
             </div>
 
             <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] text-indigo-700">

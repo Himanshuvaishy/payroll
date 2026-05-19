@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { formatIndianDate } from "@/lib/dates";
 
 type Status = "present" | "absent" | "half_day" | "pending_review" | "no_record";
 type EditStatus = "present" | "absent" | "half_day";
@@ -29,6 +30,11 @@ type RollCallEntry = {
   check_in_selfie_url: string | null;
   check_in_latitude: number | null;
   check_in_longitude: number | null;
+  // ISO timestamp of when this attendance_log row was inserted. For
+  // admin-marked rows (no selfie) we display "admin-marked · marked
+  // at 11:14 AM" using this — it's the real moment admin clicked the
+  // Present button, unlike the synthetic 9:30 IST stored in check_in_at.
+  log_inserted_at: string | null;
 };
 
 type Edit = { status: Status; reason: string };
@@ -472,7 +478,7 @@ export default function DailyAttendancePage() {
         method: "POST",
         body: { date, shift: newShift },
       });
-      setInfo(`Shift changed for ${date} only — reverts to default tomorrow.`);
+      setInfo(`Shift changed for ${formatIndianDate(date)} only — reverts to default tomorrow.`);
       await load(date);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not change shift");
@@ -671,7 +677,7 @@ export default function DailyAttendancePage() {
                         })}
                       </span>{" "}
                       <span className="text-slate-500">
-                        · {new Date(p.work_date).toLocaleDateString("en-IN")}
+                        · {formatIndianDate(p.work_date)}
                       </span>
                     </div>
                     <div className="mt-1 text-sm text-slate-700">
@@ -1000,25 +1006,47 @@ function RowList({
                         absent" pill instead so the metadata isn't
                         lost. */}
                     {e.source === "log" && e.check_in_at && e.status !== "absent" && (
-                      <span className="text-[11px] text-emerald-700 whitespace-nowrap inline-flex items-center gap-1">
-                        ✓{" "}
-                        {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
-                          hour: "numeric",
-                          minute: "2-digit",
-                        })}
-                        {e.check_in_latitude != null && e.check_in_longitude != null && (
-                          <a
-                            href={`https://www.google.com/maps?q=${e.check_in_latitude},${e.check_in_longitude}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="See check-in location on Google Maps"
-                            className="text-indigo-600 hover:text-indigo-800"
-                            onClick={(ev) => ev.stopPropagation()}
-                          >
-                            📍
-                          </a>
-                        )}
-                      </span>
+                      e.check_in_selfie_url ? (
+                        <span className="text-[11px] text-emerald-700 whitespace-nowrap inline-flex items-center gap-1">
+                          ✓{" "}
+                          {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
+                          {e.check_in_latitude != null && e.check_in_longitude != null && (
+                            <a
+                              href={`https://www.google.com/maps?q=${e.check_in_latitude},${e.check_in_longitude}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="See check-in location on Google Maps"
+                              className="text-indigo-600 hover:text-indigo-800"
+                              onClick={(ev) => ev.stopPropagation()}
+                            >
+                              📍
+                            </a>
+                          )}
+                        </span>
+                      ) : (
+                        // Admin-marked row (no selfie). The 9:30 IST in
+                        // check_in_at is a synthetic placeholder used by
+                        // sync_attendance_log! — not a real time. Instead
+                        // show when admin actually clicked Present, using
+                        // log_inserted_at.
+                        <span className="text-[11px] whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                          <span className="uppercase tracking-wider font-semibold">
+                            admin-marked
+                          </span>
+                          {e.log_inserted_at && (
+                            <span className="font-normal">
+                              · marked at{" "}
+                              {new Date(e.log_inserted_at).toLocaleTimeString("en-IN", {
+                                hour: "numeric",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          )}
+                        </span>
+                      )
                     )}
                     {e.source === "log" && e.status === "absent" && (
                       <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">
@@ -1058,7 +1086,7 @@ function RowList({
                           onChangeShift(e.employee_id, next);
                         }}
                         className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 focus:border-indigo-500 focus:outline-none"
-                        title={`Swap shift for ${date} only — default reverts tomorrow`}
+                        title={`Swap shift for ${formatIndianDate(date)} only — default reverts tomorrow`}
                       >
                         <option value="morning">AM</option>
                         <option value="evening">PM</option>
@@ -1070,7 +1098,7 @@ function RowList({
                     {e.shift_overridden && e.default_shift && (
                       <span
                         className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700"
-                        title={`Default shift is ${shiftLabel(e.default_shift)} — override applies only to ${date}`}
+                        title={`Default shift is ${shiftLabel(e.default_shift)} — override applies only to ${formatIndianDate(date)}`}
                       >
                         today only · default {e.default_shift === "morning" ? "AM" : "PM"}
                       </span>
@@ -1081,7 +1109,7 @@ function RowList({
                         onClick={() => onClearShiftOverride?.(e.employee_id)}
                         disabled={savingId === e.employee_id}
                         className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[9px] text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                        title={`Remove the override — ${firstName(e.name) || e.employee_code} goes back to ${shiftLabel(e.default_shift || e.shift)} on ${date}`}
+                        title={`Remove the override — ${firstName(e.name) || e.employee_code} goes back to ${shiftLabel(e.default_shift || e.shift)} on ${formatIndianDate(date)}`}
                       >
                         ✕ revert
                       </button>
@@ -1203,15 +1231,35 @@ function ShiftSection({
                       </Link>
                       {/* Suppress the green check + time when admin
                           marked the row Absent — see the parallel
-                          comment in the wide-layout row above. */}
+                          comment in the wide-layout row above. Also
+                          surface "admin-marked" pill when there's no
+                          selfie (synthetic 9:30 IST placeholder, not
+                          a real check-in). */}
                       {e.source === "log" && e.check_in_at && e.status !== "absent" && (
-                        <span className="text-[11px] text-emerald-700 whitespace-nowrap">
-                          ✓{" "}
-                          {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
-                            hour: "numeric",
-                            minute: "2-digit",
-                          })}
-                        </span>
+                        e.check_in_selfie_url ? (
+                          <span className="text-[11px] text-emerald-700 whitespace-nowrap">
+                            ✓{" "}
+                            {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] whitespace-nowrap rounded-full bg-slate-100 px-1.5 py-0.5 text-slate-600">
+                            <span className="uppercase tracking-wider font-semibold">
+                              admin-marked
+                            </span>
+                            {e.log_inserted_at && (
+                              <span className="ml-1 font-normal">
+                                ·{" "}
+                                {new Date(e.log_inserted_at).toLocaleTimeString("en-IN", {
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            )}
+                          </span>
+                        )
                       )}
                       {e.source === "log" && e.status === "absent" && (
                         <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">

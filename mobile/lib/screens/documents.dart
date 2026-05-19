@@ -13,11 +13,18 @@ class DocumentsScreen extends StatefulWidget {
   State<DocumentsScreen> createState() => _DocumentsScreenState();
 }
 
-// Document types employees can upload — restricted to PAN + Aadhaar per
-// Divya. Keep keys + labels in sync with the web's KIND_LABELS map.
+// Document types employees can upload. Expanded 2026-05-19 to cover
+// the Core Features brief — bank proof, offer letter, salary slip,
+// and other ID proofs. Keep keys + labels in sync with the web's
+// KIND_LABELS map at frontend/src/app/(app)/documents/page.tsx.
 const _docTypes = <String, String>{
   'pan': 'PAN card',
   'aadhaar': 'Aadhaar',
+  'bank': 'Bank passbook / Cancelled cheque',
+  'offer': 'Offer letter',
+  'salary': 'Previous salary slip',
+  'id_proof': 'Other ID proof',
+  'other': 'Other',
 };
 
 class _DocumentsScreenState extends State<DocumentsScreen> {

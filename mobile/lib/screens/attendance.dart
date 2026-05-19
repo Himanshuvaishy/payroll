@@ -345,7 +345,145 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         if (_employeeId != null) _calendar(),
         const SizedBox(height: 16),
         _leaveBtn(),
+        if (!isOwner && _profile != null) const SizedBox(height: 16),
+        if (!isOwner && _profile != null) _myLeavesSection(),
       ]),
+    );
+  }
+
+  /// Employee's own leave history — fetched as part of /employees/:id/profile.
+  /// Pending or approved-not-yet-started rows expose a Withdraw button.
+  Widget _myLeavesSection() {
+    final leaves = (_profile?['data']?['leaves'] as List?) ?? const [];
+    if (leaves.isEmpty) return const SizedBox.shrink();
+
+    final today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kBg,
+        border: Border.all(color: kBorder),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('YOUR LEAVES',
+            style: TextStyle(color: kMuted, fontSize: 10, letterSpacing: 1.2)),
+        const SizedBox(height: 10),
+        ...leaves.map((raw) {
+          final l = raw as Map<String, dynamic>;
+          final id = l['id'] as int;
+          final status = (l['status'] as String?) ?? 'pending';
+          final sd = l['start_date'] as String?;
+          final ed = l['end_date'] as String?;
+          final days = l['days']?.toString() ?? '0';
+          final reason = l['reason'] as String?;
+          final typeName = (l['leave_type'] as Map?)?['name'] as String?;
+
+          // Can withdraw: pending OR approved AND start_date is in the
+          // future. Backend enforces the actual rule; this is just UX.
+          final canWithdraw = (status == 'pending' || status == 'approved') &&
+              sd != null &&
+              DateTime.tryParse(sd)?.isAfter(today) == true;
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: kCard,
+                border: Border.all(color: kBorderSoft),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(
+                    child: Text(
+                      '${sd ?? '?'} → ${ed ?? '?'} · $days day(s)',
+                      style: const TextStyle(color: kText, fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                  ),
+                  _statusPill(status),
+                ]),
+                if (typeName != null) ...[
+                  const SizedBox(height: 4),
+                  Text(typeName, style: const TextStyle(color: kSubText, fontSize: 12)),
+                ],
+                if (reason != null && reason.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(reason, style: const TextStyle(color: kSubText, fontSize: 11)),
+                ],
+                if (canWithdraw) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton(
+                      onPressed: _busy ? null : () => _withdrawLeave(id, days, typeName ?? ''),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kRoseDark,
+                        side: const BorderSide(color: kRose),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      ),
+                      child: const Text('Withdraw'),
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+          );
+        }),
+      ]),
+    );
+  }
+
+  Future<void> _withdrawLeave(int id, String days, String typeName) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Withdraw leave?'),
+        content: Text('Cancel this $days-day $typeName request?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: kRose),
+            child: const Text('Withdraw'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      await Api.instance.post('/leave/requests/$id/cancel', body: const {});
+      if (mounted) await _load();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: kRose),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _statusPill(String status) {
+    final color = switch (status) {
+      'approved' => kEmerald,
+      'rejected' => kRose,
+      'cancelled' => kMuted,
+      _ => kAmber,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        status.toUpperCase(),
+        style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.w600, letterSpacing: 0.8),
+      ),
     );
   }
 
@@ -782,11 +920,27 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   Widget _clockCard(dynamic active) {
+    // off_today is set by the backend on Sundays + company holidays.
+    // When present, check-in/check-out are disabled and a banner
+    // replaces the normal "you haven't checked in" message.
+    final off = _status?['data']?['off_today'] as Map<String, dynamic>?;
+    final isOff = off != null;
+
+    // today_shift carries the EFFECTIVE shift for today plus a flag
+    // for whether admin overrode it. When overridden, we render a
+    // small "Moved to evening today" banner so the staff knows the
+    // change happened and shows up at the right hour.
+    final todayShift =
+        _status?['data']?['today_shift'] as Map<String, dynamic>?;
+    final shiftOverridden = (todayShift?['overridden_today'] as bool?) ?? false;
+    final shiftLabel = (todayShift?['shift'] as String?) ?? '';
+    final defaultShift = (todayShift?['default_shift'] as String?) ?? '';
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: kBg,
-        border: Border.all(color: kBorder),
+        color: isOff ? kAmber.withValues(alpha: 0.10) : kBg,
+        border: Border.all(color: isOff ? kAmber : kBorder),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -794,14 +948,52 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             style:
                 TextStyle(color: kMuted, fontSize: 10, letterSpacing: 1.2)),
         const SizedBox(height: 8),
-        Text(
-          active == null
-              ? "You haven't checked in yet."
-              : active['check_out_at'] == null
-                  ? 'Checked in. Remember to check out at end of day.'
-                  : 'You are done for today.',
-          style: const TextStyle(color: kText, fontSize: 14),
-        ),
+        if (shiftOverridden && !isOff) ...[
+          Container(
+            padding: const EdgeInsets.all(10),
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: kIndigo.withValues(alpha: 0.08),
+              border: Border.all(color: kIndigo.withValues(alpha: 0.3)),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(children: [
+              const Text('🔁 ', style: TextStyle(fontSize: 16)),
+              Expanded(
+                child: Text(
+                  'Today only: moved to $shiftLabel shift'
+                  '${defaultShift.isNotEmpty ? " (default $defaultShift)" : ""}.',
+                  style: const TextStyle(
+                      color: kIndigo, fontSize: 12, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ]),
+          ),
+        ],
+        if (isOff) ...[
+          Row(children: [
+            const Text('🌴 ', style: TextStyle(fontSize: 18)),
+            Expanded(
+              child: Text(
+                (off['message'] as String?) ?? 'Today is a non-working day.',
+                style: const TextStyle(color: kAmberDark, fontSize: 14, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          const Text(
+            'No check-in needed today.',
+            style: TextStyle(color: kSubText, fontSize: 12),
+          ),
+        ] else
+          Text(
+            active == null
+                ? "You haven't checked in yet."
+                : active['check_out_at'] == null
+                    ? 'Checked in. Remember to check out at end of day.'
+                    : 'You are done for today.',
+            style: const TextStyle(color: kText, fontSize: 14),
+          ),
         const SizedBox(height: 14),
         Row(children: [
           Expanded(
@@ -809,6 +1001,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               icon: const Icon(Icons.login),
               label: Text(_busy ? 'Please wait…' : 'Check in'),
               onPressed: _busy ||
+                      isOff ||
                       (active != null && active['check_out_at'] == null)
                   ? null
                   : () => _check('in'),
@@ -821,6 +1014,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               icon: const Icon(Icons.logout),
               label: const Text('Check out'),
               onPressed: _busy ||
+                      isOff ||
                       active == null ||
                       active['check_out_at'] != null
                   ? null

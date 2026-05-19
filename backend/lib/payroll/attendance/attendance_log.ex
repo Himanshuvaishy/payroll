@@ -33,6 +33,14 @@ defmodule Payroll.Attendance.AttendanceLog do
     # spam the employee every 30 minutes once they've been pinged.
     field :forgot_checkout_reminded_at, :utc_datetime
 
+    # When we sent the "X is still pending your review" alert to admins
+    # for this late check-in. Set by
+    # Payroll.AttendanceCron.alert_stale_late_check_ins/0 once it pings
+    # WhatsApp + in-app. Prevents the cron from re-alerting every 30
+    # min while the row is still pending; admin gets exactly one nudge
+    # 5h after the late check-in.
+    field :alert_sent_at, :utc_datetime
+
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :reviewed_by, Payroll.Accounts.User, foreign_key: :reviewed_by_user_id
 

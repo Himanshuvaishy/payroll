@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatIndianDate } from "@/lib/dates";
 
 type Common = {
   id: number;
@@ -210,10 +211,10 @@ export default function ApprovalsPage() {
                     primary={
                       <>
                         <Badge tone="indigo">Leave</Badge>
-                        <span className="font-medium text-slate-900">
+                        <span className="font-semibold text-base text-slate-900">
                           {l.employee.name || l.employee.employee_code}
                         </span>
-                        <span className="text-xs text-slate-600 font-mono">
+                        <span className="text-sm text-slate-600 font-mono">
                           {l.employee.employee_code}
                         </span>
                       </>
@@ -223,7 +224,7 @@ export default function ApprovalsPage() {
                         <span>{l.leave_type?.name}</span>
                         <span>·</span>
                         <span>
-                          {l.start_date} → {l.end_date}
+                          {formatIndianDate(l.start_date)} → {formatIndianDate(l.end_date)}
                         </span>
                         <span>·</span>
                         <span>{l.days} day(s)</span>
@@ -269,17 +270,17 @@ export default function ApprovalsPage() {
                     primary={
                       <>
                         <Badge tone="amber">Late check-in</Badge>
-                        <span className="font-medium text-slate-900">
+                        <span className="font-semibold text-base text-slate-900">
                           {l.employee.name || l.employee.employee_code}
                         </span>
-                        <span className="text-xs text-slate-600 font-mono">
+                        <span className="text-sm text-slate-600 font-mono">
                           {l.employee.employee_code}
                         </span>
                       </>
                     }
                     detail={
                       <>
-                        <span>{l.work_date}</span>
+                        <span>{formatIndianDate(l.work_date)}</span>
                         <span>·</span>
                         <span>checked in {formatTime(l.check_in_at)}</span>
                       </>
@@ -331,10 +332,10 @@ export default function ApprovalsPage() {
                     primary={
                       <>
                         <Badge tone="emerald">Reimbursement</Badge>
-                        <span className="font-medium text-slate-900">
+                        <span className="font-semibold text-base text-slate-900">
                           {c.employee.name || c.employee.employee_code}
                         </span>
-                        <span className="text-xs text-slate-600 font-mono">
+                        <span className="text-sm text-slate-600 font-mono">
                           {c.employee.employee_code}
                         </span>
                       </>
@@ -343,7 +344,7 @@ export default function ApprovalsPage() {
                       <>
                         <span>{c.category}</span>
                         <span>·</span>
-                        <span>{c.expense_date || "—"}</span>
+                        <span>{formatIndianDate(c.expense_date)}</span>
                         <span>·</span>
                         <span className="font-semibold text-slate-900">
                           ₹{inr(c.amount)}
@@ -475,23 +476,23 @@ function ApprovalRow({
   actions: React.ReactNode;
 }) {
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/40 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+    <li className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/40 p-4 text-base sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           {primary}
           {overdue && (
-            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">
+            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] uppercase tracking-wider text-rose-700">
               {hoursPending} hrs pending
             </span>
           )}
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-slate-600">
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm text-slate-700">
           {detail}
         </div>
         {secondary && (
-          <div className="mt-1 truncate text-xs text-slate-700">{secondary}</div>
+          <div className="mt-1.5 truncate text-sm text-slate-700">{secondary}</div>
         )}
-        {extraLink && <div className="mt-1">{extraLink}</div>}
+        {extraLink && <div className="mt-1.5">{extraLink}</div>}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>
     </li>

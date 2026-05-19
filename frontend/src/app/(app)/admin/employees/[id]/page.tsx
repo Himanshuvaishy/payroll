@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, use } from "react";
+import { useEffect, useMemo, useRef, useState, use } from "react";
 import Link from "next/link";
 import {
   api,
@@ -12,6 +12,8 @@ import {
   type LeaveUsage,
 } from "@/lib/api";
 import { LeavesSection } from "./leaves-section";
+import { DateRangeFilter } from "@/components/date-range-filter";
+import { type DateRange, rangeForPreset, formatIndianDate } from "@/lib/dates";
 
 type AttendanceLog = {
   id: number;
@@ -24,6 +26,11 @@ type AttendanceLog = {
   check_in_longitude?: number | null;
   late_reason?: string | null;
   review_status?: string | null;
+  // Wall-clock time admin clicked "Mark Present". For real selfie
+  // check-ins this is ~equal to check_in_at; for admin-marked rows
+  // (no selfie) this is the only honest time — check_in_at is a
+  // 9:30 IST synthetic placeholder there.
+  inserted_at?: string | null;
 };
 
 type LifetimeStats = {
@@ -46,12 +53,26 @@ type LifetimeStats = {
 
 type EmployeeDoc = {
   id: number;
-  kind: string;       // "pan" | "aadhaar" | …
+  kind: string;       // "pan" | "aadhaar" | "bank" | "offer" | "salary" | "id_proof" | "other"
   title: string;      // original filename
   url: string;        // absolute /uploads/... URL
   mime: string;
   size_bytes: number;
   inserted_at: string;
+};
+
+// Friendly labels for every document.kind value the backend accepts.
+// Keep in sync with /documents/page.tsx KIND_LABELS so admin and
+// employee see the same words. Falls back to raw `kind` if a new
+// value appears that we haven't labelled yet.
+const DOC_KIND_LABEL: Record<string, string> = {
+  pan: "PAN",
+  aadhaar: "Aadhaar",
+  bank: "Bank proof",
+  offer: "Offer letter",
+  salary: "Salary slip",
+  id_proof: "ID proof",
+  other: "Other",
 };
 
 export default function EmployeeDetailPage({
@@ -63,6 +84,11 @@ export default function EmployeeDetailPage({
   const [emp, setEmp] = useState<Employee | null>(null);
   const [payslips, setPayslips] = useState<Payslip[]>([]);
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
+  // Recent attendance filter — defaults to "This month" so the admin
+  // sees the current pay cycle. Today / Yesterday / Last month / FY /
+  // All pills available + custom date inputs. Mirrors the same filter
+  // pattern used on the employee-side /attendance page.
+  const [attendanceRange, setAttendanceRange] = useState<DateRange>(rangeForPreset("month"));
   const [salary, setSalary] = useState<SalaryStructure | null>(null);
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [leaveUsage, setLeaveUsage] = useState<LeaveUsage[]>([]);
@@ -86,6 +112,10 @@ export default function EmployeeDetailPage({
     status: string;
     department_name: string;
     designation_title: string;
+    emergency_contact_name: string;
+    emergency_contact_phone: string;
+    emergency_contact_relation: string;
+    probation_end_date: string;
   }>({
     name: "",
     email: "",
@@ -96,6 +126,10 @@ export default function EmployeeDetailPage({
     status: "active",
     department_name: "",
     designation_title: "",
+    emergency_contact_name: "",
+    emergency_contact_phone: "",
+    emergency_contact_relation: "",
+    probation_end_date: "",
   });
   const [err, setErr] = useState<string | null>(null);
 
@@ -121,6 +155,10 @@ export default function EmployeeDetailPage({
       status: emp.status || "active",
       department_name: emp.department?.name || "",
       designation_title: emp.designation?.title || "",
+      emergency_contact_name: emp.emergency_contact_name || "",
+      emergency_contact_phone: emp.emergency_contact_phone || "",
+      emergency_contact_relation: emp.emergency_contact_relation || "",
+      probation_end_date: emp.probation_end_date || "",
     });
     setPersonalErr(null);
     setEditingPersonal(true);
@@ -140,6 +178,12 @@ export default function EmployeeDetailPage({
         status: form.status,
         department_name: form.department_name.trim(),
         designation_title: form.designation_title.trim(),
+        emergency_contact_name: form.emergency_contact_name.trim() || null,
+        emergency_contact_phone: form.emergency_contact_phone.trim()
+          ? normalizeIndianPhone(form.emergency_contact_phone)
+          : null,
+        emergency_contact_relation: form.emergency_contact_relation.trim() || null,
+        probation_end_date: form.probation_end_date || null,
       };
       const r = await api<{ data: Employee }>(`/employees/${id}`, {
         method: "PATCH",
@@ -221,9 +265,23 @@ export default function EmployeeDetailPage({
     ["Employee code", emp.employee_code],
     ["Department", emp.department?.name],
     ["Designation", emp.designation?.title],
-    ["Date of joining", emp.date_of_joining],
+    ["Date of joining", emp.date_of_joining ? formatIndianDate(emp.date_of_joining) : undefined],
     ["PAN", emp.pan],
     ["Status", emp.status],
+    [
+      "Probation ends",
+      emp.probation_end_date ? formatIndianDate(emp.probation_end_date) : undefined,
+    ],
+  ];
+
+  // Emergency contact rendered as a separate sub-section below the
+  // main grid so the three related fields (name, phone, relation)
+  // visually cluster together rather than getting lost among the
+  // other personal/employment fields.
+  const emergencyFields: [string, string | undefined | null][] = [
+    ["Contact name", emp.emergency_contact_name],
+    ["Contact phone", emp.emergency_contact_phone],
+    ["Relation", emp.emergency_contact_relation],
   ];
 
   return (
@@ -242,9 +300,10 @@ export default function EmployeeDetailPage({
             </h1>
             {emp.date_of_joining && (
               <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
-                Joined {emp.date_of_joining}
+                Joined {formatIndianDate(emp.date_of_joining)}
               </span>
             )}
+            <ProbationBadge endDate={emp.probation_end_date} />
           </div>
           <p className="mt-1 text-sm text-slate-600">
             {[
@@ -271,7 +330,7 @@ export default function EmployeeDetailPage({
               Lifetime summary
             </h2>
             <span className="text-[11px] text-slate-500">
-              Joined {lifetime.date_of_joining}
+              Joined {formatIndianDate(lifetime.date_of_joining)}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -361,9 +420,9 @@ export default function EmployeeDetailPage({
                       .sort((a, b) => (a.start_date < b.start_date ? 1 : -1))
                       .map((l) => (
                         <tr key={l.id} className="border-b border-slate-200/60 align-top">
-                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
-                            {l.start_date}
-                            {l.start_date !== l.end_date ? ` → ${l.end_date}` : ""}
+                          <td className="py-2 pr-3 font-mono text-sm text-slate-700 whitespace-nowrap">
+                            {formatIndianDate(l.start_date)}
+                            {l.start_date !== l.end_date ? ` → ${formatIndianDate(l.end_date)}` : ""}
                           </td>
                           <td className="py-2 pr-3">{l.leave_type?.name || "—"}</td>
                           <td className="py-2 pr-3 text-right tabular-nums">
@@ -416,8 +475,8 @@ export default function EmployeeDetailPage({
                   <tbody>
                     {lifetime.late_reasons.map((lr, i) => (
                       <tr key={i} className="border-b border-slate-200/60 align-top">
-                        <td className="py-2 pr-3 font-mono text-[11px] text-slate-700 whitespace-nowrap">
-                          {lr.date}
+                        <td className="py-2 pr-3 font-mono text-sm text-slate-700 whitespace-nowrap">
+                          {formatIndianDate(lr.date)}
                         </td>
                         <td className="py-2 text-slate-700">{lr.reason}</td>
                       </tr>
@@ -448,7 +507,7 @@ export default function EmployeeDetailPage({
               <ul className="space-y-1 text-xs text-slate-700">
                 {lifetime.late_reasons.slice(0, 3).map((lr, i) => (
                   <li key={i} className="flex items-center justify-between border-b border-slate-200/60 pb-1 last:border-0">
-                    <span className="font-mono text-slate-500">{lr.date}</span>
+                    <span className="font-mono text-slate-500">{formatIndianDate(lr.date)}</span>
                     <span className="ml-3 flex-1 truncate text-right">{lr.reason}</span>
                   </li>
                 ))}
@@ -548,6 +607,61 @@ export default function EmployeeDetailPage({
                   <option value="terminated">Terminated</option>
                 </select>
               </div>
+              <EditField
+                label="Probation ends"
+                type="date"
+                value={form.probation_end_date}
+                onChange={(v) => setForm({ ...form, probation_end_date: v })}
+                hint="Leave blank if not on probation. Triggers a reminder badge in the header."
+              />
+            </div>
+
+            {/* Emergency contact sub-form — visually separated by a
+                header + thin divider so admin sees it as a distinct
+                "next-of-kin" block instead of more identity fields. */}
+            <div className="mt-6 border-t border-slate-200 pt-5">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Emergency contact
+              </h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <EditField
+                  label="Contact name"
+                  value={form.emergency_contact_name}
+                  onChange={(v) => setForm({ ...form, emergency_contact_name: v })}
+                  placeholder="e.g. Rekha Kumar"
+                />
+                <EditField
+                  label="Contact phone"
+                  type="tel"
+                  value={form.emergency_contact_phone}
+                  onChange={(v) => setForm({ ...form, emergency_contact_phone: v })}
+                  placeholder="98XXXXXXXX"
+                  hint="Indian 10-digit numbers auto-prefix with +91"
+                />
+                <div>
+                  <label className="text-xs uppercase tracking-wider text-slate-500">
+                    Relation
+                  </label>
+                  <select
+                    value={form.emergency_contact_relation}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        emergency_contact_relation: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="">— Select —</option>
+                    <option value="spouse">Spouse</option>
+                    <option value="parent">Parent</option>
+                    <option value="sibling">Sibling</option>
+                    <option value="child">Child</option>
+                    <option value="friend">Friend</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+              </div>
             </div>
 
             {personalErr && (
@@ -579,16 +693,39 @@ export default function EmployeeDetailPage({
             </div>
           </>
         ) : (
-          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {fields.map(([k, v]) => (
-              <div key={k}>
-                <dt className="text-xs uppercase tracking-wider text-slate-500">
-                  {k}
-                </dt>
-                <dd className="mt-1 text-sm text-slate-900">{v || "—"}</dd>
-              </div>
-            ))}
-          </dl>
+          <>
+            <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {fields.map(([k, v]) => (
+                <div key={k}>
+                  <dt className="text-xs uppercase tracking-wider text-slate-500">
+                    {k}
+                  </dt>
+                  <dd className="mt-1 text-sm text-slate-900">{v || "—"}</dd>
+                </div>
+              ))}
+            </dl>
+
+            {/* Emergency contact — read view. Shown even when empty so
+                admin notices the gap and uses the Edit button to fill
+                it in. Same divider styling as the edit form. */}
+            <div className="mt-6 border-t border-slate-200 pt-5">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Emergency contact
+              </h3>
+              <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                {emergencyFields.map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="text-xs uppercase tracking-wider text-slate-500">
+                      {k}
+                    </dt>
+                    <dd className="mt-1 text-sm text-slate-900">
+                      {v || <span className="text-slate-400">Not set</span>}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </>
         )}
       </section>
 
@@ -625,8 +762,8 @@ export default function EmployeeDetailPage({
             <tbody>
               {payslips.map((p) => (
                 <tr key={p.id} className="border-b border-slate-200/50">
-                  <td className="py-2">
-                    {p.snapshot?.period_start} → {p.snapshot?.period_end}
+                  <td className="py-2 font-semibold text-base">
+                    {formatIndianDate(p.snapshot?.period_start)} → {formatIndianDate(p.snapshot?.period_end)}
                   </td>
                   <td className="py-2 text-right">
                     ₹{Number(p.gross).toLocaleString("en-IN")}
@@ -646,97 +783,15 @@ export default function EmployeeDetailPage({
 
       {/* Recent attendance — hidden entirely when there's nothing to
           show. Previously rendered a card with "No attendance logs
-          yet." which Divya found redundant for newer employees. */}
+          yet." which Divya found redundant for newer employees.
+          Filter pills (Today / Yesterday / This month / Last month
+          / FY / All) let admin narrow the table without paginating. */}
       {logs.length > 0 && (
-      <section className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h2 className="mb-4 text-sm font-semibold tracking-tight">Recent attendance</h2>
-          <div className="overflow-x-auto -mx-6 px-6"><table className="w-full text-sm min-w-[760px]">
-            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="pb-2">Selfie</th>
-                <th className="pb-2">Date</th>
-                <th className="pb-2">In</th>
-                <th className="pb-2">Out</th>
-                <th className="pb-2 text-right">Hours</th>
-                <th className="pb-2">Location</th>
-                <th className="pb-2">Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((l) => (
-                <tr key={l.id} className="border-b border-slate-200/50 align-top">
-                  <td className="py-2 pr-2">
-                    {l.check_in_selfie_url ? (
-                      <a
-                        href={l.check_in_selfie_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Open full size"
-                      >
-                        <img
-                          src={l.check_in_selfie_url}
-                          alt={`Selfie ${l.work_date}`}
-                          className="h-10 w-10 rounded-md object-cover ring-1 ring-slate-200"
-                        />
-                      </a>
-                    ) : (
-                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-[10px] text-slate-400">
-                        —
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-2 pr-2 whitespace-nowrap">{l.work_date}</td>
-                  <td className="py-2 pr-2 text-slate-700 whitespace-nowrap">
-                    {new Date(l.check_in_at).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </td>
-                  <td className="py-2 pr-2 text-slate-700 whitespace-nowrap">
-                    {l.check_out_at
-                      ? new Date(l.check_out_at).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })
-                      : "—"}
-                  </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{l.hours ?? "—"}</td>
-                  <td className="py-2 pr-2">
-                    {l.check_in_latitude != null && l.check_in_longitude != null ? (
-                      <a
-                        href={`https://www.google.com/maps?q=${l.check_in_latitude},${l.check_in_longitude}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline whitespace-nowrap"
-                        title={`${l.check_in_latitude.toFixed(5)}, ${l.check_in_longitude.toFixed(5)}`}
-                      >
-                        📍 map
-                      </a>
-                    ) : (
-                      <span className="text-xs text-slate-400">—</span>
-                    )}
-                  </td>
-                  <td className="py-2 text-xs text-slate-600">
-                    {l.late_reason ? (
-                      <span title={l.late_reason}>
-                        {l.review_status === "pending" && (
-                          <span className="mr-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700">
-                            review
-                          </span>
-                        )}
-                        {l.late_reason.length > 30
-                          ? l.late_reason.slice(0, 30) + "…"
-                          : l.late_reason}
-                      </span>
-                    ) : (
-                      <span className="text-slate-400">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table></div>
-      </section>
+        <RecentAttendanceCard
+          logs={logs}
+          range={attendanceRange}
+          onRangeChange={setAttendanceRange}
+        />
       )}
 
       {/* KYC documents uploaded by this employee — read-only admin view.
@@ -770,7 +825,7 @@ export default function EmployeeDetailPage({
                   <tr key={d.id} className="border-b border-slate-200/50">
                     <td className="py-2">
                       <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700">
-                        {d.kind}
+                        {DOC_KIND_LABEL[d.kind as keyof typeof DOC_KIND_LABEL] || d.kind}
                       </span>
                     </td>
                     <td className="py-2 max-w-[260px] truncate" title={d.title}>
@@ -784,8 +839,8 @@ export default function EmployeeDetailPage({
                         return `${(n / 1024 / 1024).toFixed(1)} MB`;
                       })()}
                     </td>
-                    <td className="py-2 text-slate-600">
-                      {new Date(d.inserted_at).toLocaleDateString()}
+                    <td className="py-2 text-sm text-slate-600">
+                      {formatIndianDate(d.inserted_at)}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">
                       <a
@@ -929,7 +984,7 @@ function SalarySection({
           </div>
 
           <div className="text-xs text-slate-500">
-            Effective from {salary.effective_from}
+            Effective from {formatIndianDate(salary.effective_from)}
           </div>
         </div>
       )}
@@ -1415,5 +1470,205 @@ function SalaryEditor({
         </div>
       </div>
     </div>
+  );
+}
+
+// Probation pill — renders next to the "Joined" badge on the admin
+// employee profile header. Three states based on probation_end_date
+// relative to today:
+//   • null / past start → no pill at all (employee is confirmed)
+//   • > 7 days remaining → emerald "Probation: 67 days left"
+//   • 1–7 days remaining → amber "Probation: 4 days left · review soon"
+//   • already passed but admin hasn't cleared → rose "Probation overdue
+//     by 12 days · confirm or extend"
+// Reminds Shashank/Divya to do the confirmation review before/after
+// the date — they asked for this on 2026-05-19.
+function ProbationBadge({ endDate }: { endDate?: string | null }) {
+  if (!endDate) return null;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const end = new Date(endDate);
+  if (Number.isNaN(end.getTime())) return null;
+  end.setHours(0, 0, 0, 0);
+  const days = Math.round((end.getTime() - today.getTime()) / 86_400_000);
+
+  let cls = "bg-emerald-50 border-emerald-200 text-emerald-700";
+  let label = `Probation · ${days} day${days === 1 ? "" : "s"} left`;
+  if (days < 0) {
+    cls = "bg-rose-50 border-rose-200 text-rose-700";
+    label = `Probation overdue by ${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"}`;
+  } else if (days <= 7) {
+    cls = "bg-amber-50 border-amber-200 text-amber-700";
+    label = `Probation · ${days} day${days === 1 ? "" : "s"} left · review soon`;
+  }
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cls}`}
+      title={`Probation ends on ${formatIndianDate(endDate)}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+// Recent attendance card — filtered table with date-range pills.
+// Used on the admin employee profile page so Shashank/Divya can quickly
+// flip between Today / Yesterday / This month / Last month / FY / All
+// without paginating or scrolling through months of rows.
+function RecentAttendanceCard({
+  logs,
+  range,
+  onRangeChange,
+}: {
+  logs: AttendanceLog[];
+  range: DateRange;
+  onRangeChange: (r: DateRange) => void;
+}) {
+  const filtered = useMemo(() => {
+    if (range.preset === "all") return logs;
+    return logs.filter((l) => {
+      const d = l.work_date;
+      if (!d) return false;
+      return d >= range.from && d <= range.to;
+    });
+  }, [logs, range]);
+
+  const totalHours = filtered.reduce((sum, l) => sum + (Number(l.hours) || 0), 0);
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 className="mb-3 text-sm font-semibold tracking-tight">Recent attendance</h2>
+
+      <DateRangeFilter
+        range={range}
+        onChange={onRangeChange}
+        presets={["today", "yesterday", "month", "lastMonth", "fy", "all"]}
+        summary={`${totalHours.toFixed(2)} hrs · ${filtered.length} day(s)`}
+        className="mb-3"
+      />
+
+      {filtered.length === 0 ? (
+        <p className="text-sm text-slate-600">
+          {logs.length === 0
+            ? "No attendance logs yet."
+            : 'No attendance in this range. Pick a wider range or click "All".'}
+        </p>
+      ) : (
+        <div className="overflow-x-auto -mx-6 px-6">
+          <table className="w-full text-sm min-w-[760px]">
+            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="pb-2">Selfie</th>
+                <th className="pb-2">Date</th>
+                <th className="pb-2">In</th>
+                <th className="pb-2">Out</th>
+                <th className="pb-2 text-right">Hours</th>
+                <th className="pb-2">Location</th>
+                <th className="pb-2">Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((l) => (
+                <tr key={l.id} className="border-b border-slate-200/50 align-top">
+                  <td className="py-2 pr-2">
+                    {l.check_in_selfie_url ? (
+                      <a
+                        href={l.check_in_selfie_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open full size"
+                      >
+                        <img
+                          src={l.check_in_selfie_url}
+                          alt={`Selfie ${l.work_date}`}
+                          className="h-10 w-10 rounded-md object-cover ring-1 ring-slate-200"
+                        />
+                      </a>
+                    ) : (
+                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-[10px] text-slate-400">
+                        —
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base">{formatIndianDate(l.work_date)}</td>
+                  <td className="py-2 pr-2 text-slate-700 whitespace-nowrap">
+                    {/* Admin-marked rows (no selfie) use a synthetic
+                        04:00 UTC = 09:30 IST check-in time as a
+                        placeholder. Showing it as a real time misled
+                        Divya into thinking Barjan checked in at 9:30
+                        — so we surface "Admin-marked · 11:14 AM" using
+                        the row's inserted_at (the real moment admin
+                        clicked Present). Real check-ins always have a
+                        selfie. */}
+                    {l.check_in_selfie_url ? (
+                      new Date(l.check_in_at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                        <span className="uppercase tracking-wider font-semibold">
+                          Admin-marked
+                        </span>
+                        {l.inserted_at && (
+                          <span className="font-normal normal-case">
+                            ·{" "}
+                            {new Date(l.inserted_at).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2 pr-2 text-slate-700 whitespace-nowrap">
+                    {l.check_out_at
+                      ? new Date(l.check_out_at).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : "—"}
+                  </td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{l.hours ?? "—"}</td>
+                  <td className="py-2 pr-2">
+                    {l.check_in_latitude != null && l.check_in_longitude != null ? (
+                      <a
+                        href={`https://www.google.com/maps?q=${l.check_in_latitude},${l.check_in_longitude}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline whitespace-nowrap"
+                        title={`${l.check_in_latitude.toFixed(5)}, ${l.check_in_longitude.toFixed(5)}`}
+                      >
+                        📍 map
+                      </a>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
+                  </td>
+                  <td className="py-2 text-xs text-slate-600">
+                    {l.late_reason ? (
+                      <span title={l.late_reason}>
+                        {l.review_status === "pending" && (
+                          <span className="mr-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700">
+                            review
+                          </span>
+                        )}
+                        {l.late_reason.length > 30
+                          ? l.late_reason.slice(0, 30) + "…"
+                          : l.late_reason}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }

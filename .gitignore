@@ -44,3 +44,16 @@ erl_crash.dump
 
 # Local helper scripts that contain credentials or one-off runs
 # (keep the structure but ignore content if it has secrets)
+
+# Claude Code local config / worktrees
+.claude/
+
+# Root-level ad-hoc diagnostic scripts (kept locally for debugging,
+# not part of the codebase). Use backend/priv/scripts/ for anything
+# that should be checked in.
+/sanity.exs
+/verify.exs
+
+# Generated audit artifacts (the audit toolchain itself lives in
+# backend/priv/scripts/; only the rendered HTML is ignored).
+backend/priv/scripts/audit-final.html

@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatIndianDate } from "@/lib/dates";
 
 type Doc = {
   id: number;
@@ -15,15 +16,28 @@ type Doc = {
   inserted_at: string;
 };
 
-// Restricted set per Divya's request — only PAN and Aadhaar accepted
-// from employees. Bank proof / offer letter etc. can be added back when
-// the team is ready to handle the verification workload that comes with
-// each type.
-type DocKind = "pan" | "aadhaar";
+// Document kinds employees can upload. Expanded 2026-05-19 to cover
+// the Core Features brief — bank proof, offer letter, salary slip
+// (from previous employer), and other ID proofs. Backend's existing
+// validate_inclusion on documents.kind already permits these values,
+// so this is a pure UI change.
+type DocKind =
+  | "pan"
+  | "aadhaar"
+  | "bank"
+  | "offer"
+  | "salary"
+  | "id_proof"
+  | "other";
 
 const KIND_LABELS: Record<DocKind, string> = {
   pan: "PAN card",
   aadhaar: "Aadhaar",
+  bank: "Bank passbook / Cancelled cheque",
+  offer: "Offer letter",
+  salary: "Previous salary slip",
+  id_proof: "Other ID proof (Voter / DL / Passport)",
+  other: "Other",
 };
 
 export default function DocumentsPage() {
@@ -189,12 +203,12 @@ export default function DocumentsPage() {
                         {KIND_LABELS[d.kind] ?? d.kind}
                       </span>
                     </td>
-                    <td className="py-2 max-w-[260px] truncate" title={d.title}>
+                    <td className="py-2 font-semibold text-base max-w-[260px] truncate" title={d.title}>
                       {d.title}
                     </td>
-                    <td className="py-2 text-right text-slate-600">{prettyBytes(d.size_bytes)}</td>
-                    <td className="py-2 text-slate-600">
-                      {new Date(d.inserted_at).toLocaleDateString()}
+                    <td className="py-2 text-right text-sm text-slate-600">{prettyBytes(d.size_bytes)}</td>
+                    <td className="py-2 text-sm text-slate-600">
+                      {formatIndianDate(d.inserted_at)}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">
                       <a

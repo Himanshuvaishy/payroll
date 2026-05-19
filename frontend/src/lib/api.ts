@@ -32,6 +32,21 @@ type ApiOpts = {
   auth?: boolean;
 };
 
+export class ApiError extends Error {
+  status: number;
+  body: Record<string, unknown> | string;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body =
+      body && typeof body === "object"
+        ? (body as Record<string, unknown>)
+        : String(body ?? "");
+  }
+}
+
 export async function api<T = unknown>(
   path: string,
   { method = "GET", body, auth = true }: ApiOpts = {}
@@ -70,16 +85,24 @@ export async function api<T = unknown>(
     } catch {}
 
     // Prefer human-friendly fields when present.
+    let friendly: string | null = null;
     if (parsed && typeof parsed === "object") {
       const obj = parsed as Record<string, unknown>;
-      const friendly =
+      friendly =
         (typeof obj.message === "string" && obj.message) ||
         (typeof obj.error === "string" && obj.error) ||
         null;
-      if (friendly) throw new Error(friendly);
     }
 
-    throw new Error(typeof parsed === "string" ? parsed : JSON.stringify(parsed));
+    const msg =
+      friendly ||
+      (typeof parsed === "string" ? parsed : JSON.stringify(parsed));
+
+    // ApiError keeps the parsed JSON body around so callers that care
+    // about structured errors (e.g. {"kind":"pending_late_reviews", ...})
+    // can branch on `body.kind` without re-parsing the message string.
+    // Plain `e instanceof Error` checks still work.
+    throw new ApiError(msg, res.status, parsed);
   }
 
   if (res.status === 204) return undefined as T;
@@ -115,6 +138,12 @@ export type Employee = {
   user?: User;
   department?: { id: number; name: string };
   designation?: { id: number; title: string };
+  // HR fields added 2026-05-19. All nullable; UI renders "Not set" /
+  // "Not on probation" when missing.
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+  emergency_contact_relation?: string | null;
+  probation_end_date?: string | null;
 };
 
 export type Payslip = {

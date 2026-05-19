@@ -43,7 +43,14 @@ defmodule Payroll.Dashboard do
           Date.compare(l.work_date, week_end) != :gt
       end)
 
-    late_after = late_after_for_employee(scope, employee)
+    # Effective shift for today — honours any per-day shift_overrides
+    # row so an employee moved from morning → evening sees the right
+    # cutoff + shift label. Without this, Chirag (default morning) on a
+    # day flipped to evening would still see "9:15 AM late cutoff" and
+    # the dashboard would mark a 3 PM check-in as "late". Same fix
+    # already applied in Attendance.check_attendance_window/1.
+    effective_shift = Payroll.HR.shift_for_date(employee, today)
+    late_after = late_after_for_shift(scope, effective_shift)
     work_start = company_work_start(scope)
 
     late_logs_month =
@@ -104,7 +111,13 @@ defmodule Payroll.Dashboard do
             %AttendanceLog{check_in_at: t} -> late?(t, late_after)
             _ -> false
           end,
-        shift: employee.shift,
+        # `shift` is the EFFECTIVE shift for today (override-aware);
+        # `default_shift` is the employee's permanent shift on file.
+        # Frontend renders a "Moved from morning today" banner when
+        # the two differ so staff understand why their cutoff changed.
+        shift: effective_shift,
+        default_shift: employee.shift,
+        shift_overridden_today: effective_shift != employee.shift,
         late_after: late_after
       },
       attendance: %{
@@ -186,7 +199,14 @@ defmodule Payroll.Dashboard do
     }
   end
 
-  defp late_after_for_employee(%Scope{company: company}, %Employee{shift: shift}) do
+  # Kept for any callers that still want the employee's DEFAULT shift
+  # cutoff — but the dashboard now uses `late_after_for_shift/2` with
+  # the override-aware effective shift instead.
+  defp late_after_for_employee(%Scope{} = scope, %Employee{shift: shift}) do
+    late_after_for_shift(scope, shift)
+  end
+
+  defp late_after_for_shift(%Scope{company: company}, shift) do
     # New source of truth: the shifts table. Falls back to the
     # legacy Company.*_late_after_time columns for the four
     # original codes so anything we missed during the refactor

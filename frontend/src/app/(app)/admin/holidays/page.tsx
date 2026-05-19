@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type Holiday } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatIndianDate } from "@/lib/dates";
 
 export default function HolidaysAdminPage() {
   const { me } = useAuth();
@@ -26,7 +27,7 @@ export default function HolidaysAdminPage() {
   }, [me]);
 
   async function remove(h: Holiday) {
-    if (!confirm(`Remove "${h.name}" on ${h.date}? Employees will be able to check in on this day again.`)) return;
+    if (!confirm(`Remove "${h.name}" on ${formatIndianDate(h.date)}? Employees will be able to check in on this day again.`)) return;
     setBusyId(h.id);
     try {
       await api(`/leave/holidays/${h.id}`, { method: "DELETE" });
@@ -169,8 +170,8 @@ function HolidayRow({
       }`}
     >
       <div>
-        <div className="font-medium text-slate-800">{h.name}</div>
-        <div className="text-xs text-slate-600 font-mono">{h.date}</div>
+        <div className="font-semibold text-base text-slate-800">{h.name}</div>
+        <div className="text-sm text-slate-600 font-mono">{formatIndianDate(h.date)}</div>
       </div>
       <div className="flex items-center gap-3 text-xs">
         <button

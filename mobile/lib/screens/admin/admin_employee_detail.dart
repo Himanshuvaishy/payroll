@@ -445,7 +445,18 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
       return const Center(child: Text('—', style: TextStyle(color: kSubText)));
     }
     final user = emp['user'] as Map<String, dynamic>?;
+
+    // Probation status — computed from probation_end_date. Surfaced as
+    // a coloured pill at the top of the profile so admin sees it at a
+    // glance. Three states: confirmed (no badge), upcoming (green/
+    // amber), overdue (rose).
+    final probationLine = _probationLine(emp['probation_end_date']?.toString());
+
     return ListView(padding: const EdgeInsets.all(16), children: [
+      if (probationLine != null) ...[
+        probationLine,
+        const SizedBox(height: 12),
+      ],
       _kv('Name', user?['name']?.toString() ?? '—'),
       _kv('Code', emp['employee_code']?.toString() ?? '—'),
       _kv('Email', user?['email']?.toString() ?? '—'),
@@ -453,7 +464,57 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
       _kv('Joining', emp['date_of_joining']?.toString() ?? '—'),
       _kv('Shift', emp['shift']?.toString() ?? '—'),
       _kv('Status', emp['status']?.toString() ?? '—'),
+      _kv('Probation ends', emp['probation_end_date']?.toString() ?? 'Not on probation'),
+      const SizedBox(height: 18),
+      const Text('EMERGENCY CONTACT',
+          style: TextStyle(
+              color: kMuted, fontSize: 10, letterSpacing: 1.2,
+              fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      _kv('Name', emp['emergency_contact_name']?.toString() ?? 'Not set'),
+      _kv('Phone', emp['emergency_contact_phone']?.toString() ?? 'Not set'),
+      _kv('Relation', emp['emergency_contact_relation']?.toString() ?? 'Not set'),
     ]);
+  }
+
+  // Build a coloured probation pill, or null if no probation date set
+  // or already cleared without being marked confirmed. Same colour
+  // rules as web's ProbationBadge.
+  Widget? _probationLine(String? endIso) {
+    if (endIso == null || endIso.isEmpty) return null;
+    final end = DateTime.tryParse(endIso);
+    if (end == null) return null;
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    final endDate = DateTime(end.year, end.month, end.day);
+    final days = endDate.difference(todayDate).inDays;
+
+    Color bg, fg;
+    String label;
+    if (days < 0) {
+      bg = const Color(0xFFFEE2E2);
+      fg = const Color(0xFFB91C1C);
+      label = 'Probation overdue by ${days.abs()} day${days.abs() == 1 ? '' : 's'}';
+    } else if (days <= 7) {
+      bg = const Color(0xFFFEF3C7);
+      fg = const Color(0xFFB45309);
+      label = 'Probation · $days day${days == 1 ? '' : 's'} left · review soon';
+    } else {
+      bg = const Color(0xFFD1FAE5);
+      fg = const Color(0xFF047857);
+      label = 'Probation · $days day${days == 1 ? '' : 's'} left';
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(label,
+          style: TextStyle(
+              color: fg, fontSize: 12, fontWeight: FontWeight.w600)),
+    );
   }
 
   Widget _kv(String k, String v) {

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { api, type LeaveRequest, type LeaveUsage } from "@/lib/api";
 import { DateRangeFilter } from "@/components/date-range-filter";
-import { type DateRange, rangeForPreset } from "@/lib/dates";
+import { type DateRange, formatIndianDate, rangeForPreset } from "@/lib/dates";
 
 type DecisionState = {
   request: LeaveRequest;
@@ -172,9 +172,9 @@ export function LeavesSection({
                   .map((r) => (
                     <tr key={r.id} className="border-b border-slate-200/50">
                       <td className="py-2 whitespace-nowrap">
-                        {r.start_date}
+                        {formatIndianDate(r.start_date)}
                         {r.end_date && r.end_date !== r.start_date && (
-                          <span className="text-slate-500"> → {r.end_date}</span>
+                          <span className="text-slate-500"> → {formatIndianDate(r.end_date)}</span>
                         )}
                       </td>
                       <td className="py-2 text-slate-400">
@@ -240,9 +240,9 @@ export function LeavesSection({
             <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/40 p-3 text-xs text-slate-400">
               <div>
                 <span className="text-slate-500">Date: </span>
-                {decision.request.start_date}
+                {formatIndianDate(decision.request.start_date)}
                 {decision.request.end_date && decision.request.end_date !== decision.request.start_date && (
-                  <> → {decision.request.end_date}</>
+                  <> → {formatIndianDate(decision.request.end_date)}</>
                 )}
               </div>
               <div>

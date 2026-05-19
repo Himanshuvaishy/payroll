@@ -66,10 +66,12 @@ class _HomeShellState extends State<HomeShell> {
             (Icons.person_outline, Icons.person, t.tr('Profile')),
           ]
         : [
-            // Employees: minimal nav per Divya. Claims + My Pay hidden
-            // (still reachable in future via Profile quick links if added).
+            // Employees: Home + Attendance + Claims + Profile. Claims
+            // was added once Reimbursements shipped on web (2026-05-16)
+            // so kitchen staff can file expenses from their phone.
             (Icons.dashboard_outlined, Icons.dashboard, t.tr('Home')),
             (Icons.access_time_outlined, Icons.access_time, t.tr('Attendance')),
+            (Icons.receipt_long_outlined, Icons.receipt_long, t.tr('Claims')),
             (Icons.person_outline, Icons.person, t.tr('Profile')),
           ];
 
@@ -94,6 +96,7 @@ class _HomeShellState extends State<HomeShell> {
         : const [
             DashboardScreen(),
             AttendanceScreen(),
+            ReimbursementsScreen(),
             ProfileScreen(),
           ];
 

@@ -27,10 +27,38 @@ defmodule PayrollWeb.PayrollController do
         {:ok, _} ->
           json(conn, %{ok: true, payslips: length(Payroll.list_payslips(scope, pay_run_id: run.id))})
 
+        # Pending late check-ins block payroll generation. The frontend
+        # uses `kind: "pending_late_reviews"` to render an inline
+        # decision dialog (Approve / Half-day / Absent buttons per row)
+        # and re-tries POST /pay-runs/:id/generate once the list is
+        # empty. See Payroll.list_pending_reviews_for_period/3.
+        {:error, :pending_late_reviews, rows} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{
+            error: "pending_late_reviews",
+            kind: "pending_late_reviews",
+            count: length(rows),
+            pending: Enum.map(rows, &render_pending_review/1)
+          })
+
         {:error, reason} ->
           conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
       end
     end)
+  end
+
+  defp render_pending_review(row) do
+    %{
+      id: row.id,
+      employee_id: row.employee_id,
+      employee_code: row.employee_code,
+      employee_name: row.employee_name,
+      work_date: row.work_date,
+      check_in_at: row.check_in_at,
+      late_reason: row.late_reason,
+      hours_pending: row.hours_pending && Float.round(row.hours_pending * 1.0, 1)
+    }
   end
 
   def lock(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do

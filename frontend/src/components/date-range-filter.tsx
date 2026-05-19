@@ -23,6 +23,8 @@ type Props = {
 const DEFAULT_PRESETS: DateRangePreset[] = ["month", "lastMonth", "fy", "all"];
 
 const PRESET_LABEL: Record<DateRangePreset, string> = {
+  today: "Today",
+  yesterday: "Yesterday",
   month: "This month",
   lastMonth: "Last month",
   fy: "This FY",

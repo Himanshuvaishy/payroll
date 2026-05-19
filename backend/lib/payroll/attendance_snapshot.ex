@@ -1,0 +1,375 @@
+defmodule Payroll.AttendanceSnapshot do
+  @moduledoc """
+  Daily WhatsApp/SMS + in-app snapshots of who showed up, who was late,
+  and who's missing — sent to owners + admins (anyone with role ∈
+  [owner, admin]) for every active company.
+
+  Four daily timer slots (IST):
+    * 07:30 — Morning shift check-in summary
+    * 16:30 — Morning shift check-out summary
+    * 15:30 — Evening shift check-in summary
+    * 00:30 — Evening shift end-of-shift summary (next-day cron run)
+
+  Sundays + company holidays are skipped silently. Empty shifts
+  (zero employees assigned to the target shift today) are also skipped
+  so admins don't get a meaningless message.
+
+  Multi-tenant: every query is scoped by `company_id`. Each company's
+  admins receive only their own shift summaries.
+
+  Per-day shift overrides are respected: an employee on the morning
+  shift by default but moved to evening for today (via the admin's
+  per-day override UI) appears in the evening summary today, NOT the
+  morning one. See `Payroll.HR.shift_overrides_for_date/2`.
+
+  Invoke from the release shell:
+      payroll eval 'Payroll.AttendanceSnapshot.morning_check_in()'
+      payroll eval 'Payroll.AttendanceSnapshot.morning_check_out()'
+      payroll eval 'Payroll.AttendanceSnapshot.evening_check_in()'
+      payroll eval 'Payroll.AttendanceSnapshot.evening_check_out()'
+  """
+
+  import Ecto.Query
+  alias Payroll.Repo
+  alias Payroll.HR
+  alias Payroll.HR.Employee
+  alias Payroll.Accounts.Company
+  alias Payroll.Attendance.{AttendanceLog, Holiday}
+  alias Payroll.Notifications
+  require Logger
+
+  # ---------- Public entry points (one per timer slot) ----------
+
+  def morning_check_in,
+    do: run_for_all_companies(:morning, :check_in)
+
+  def morning_check_out,
+    do: run_for_all_companies(:morning, :check_out)
+
+  def evening_check_in,
+    do: run_for_all_companies(:evening, :check_in)
+
+  def evening_check_out,
+    do: run_for_all_companies(:evening, :check_out)
+
+  # ---------- Orchestration ----------
+
+  defp run_for_all_companies(shift, phase) do
+    work_date = work_date_for(shift, phase)
+    companies = Repo.all(from c in Company, where: c.active == true)
+
+    Enum.each(companies, fn company ->
+      maybe_send_for_company(company, shift, phase, work_date)
+    end)
+
+    :ok
+  end
+
+  # For evening check-out, the cron runs at 00:30 IST = 19:00 UTC of
+  # the PREVIOUS UTC day, so Date.utc_today() at run time = the IST
+  # date when the shift started. That works out without any
+  # arithmetic. For all other slots, work_date = today UTC = today IST.
+  defp work_date_for(_shift, _phase), do: Date.utc_today()
+
+  defp maybe_send_for_company(%Company{} = company, shift, phase, work_date) do
+    cond do
+      Date.day_of_week(work_date) == 7 ->
+        Logger.info(
+          "[AttendanceSnapshot] #{company.name}: #{shift}/#{phase} skipped — Sunday (#{work_date})"
+        )
+
+        :skipped_sunday
+
+      holiday?(company.id, work_date) ->
+        Logger.info(
+          "[AttendanceSnapshot] #{company.name}: #{shift}/#{phase} skipped — holiday (#{work_date})"
+        )
+
+        :skipped_holiday
+
+      true ->
+        employees = employees_on_effective_shift(company.id, shift, work_date)
+
+        if employees == [] do
+          Logger.info(
+            "[AttendanceSnapshot] #{company.name}: #{shift}/#{phase} skipped — 0 employees on this shift today"
+          )
+
+          :skipped_empty
+        else
+          send_snapshot(company, shift, phase, work_date, employees)
+        end
+    end
+  end
+
+  defp holiday?(company_id, %Date{} = date) do
+    Repo.exists?(
+      from h in Holiday,
+        where: h.company_id == ^company_id and h.date == ^date
+    )
+  end
+
+  # Employees whose EFFECTIVE shift today is `shift`. Default shift +
+  # any per-day override on `work_date` (overrides win). Inactive
+  # employees and those who joined after `work_date` are excluded so
+  # the snapshot never asks "where is Atul?" if Atul wasn't even hired
+  # yet on that date.
+  defp employees_on_effective_shift(company_id, shift, %Date{} = work_date) do
+    overrides = HR.shift_overrides_for_date(company_id, work_date)
+
+    Repo.all(
+      from e in Employee,
+        left_join: u in assoc(e, :user),
+        where:
+          e.company_id == ^company_id and e.status == "active" and
+            (is_nil(e.date_of_joining) or e.date_of_joining <= ^work_date),
+        preload: [:user],
+        order_by: [
+          asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
+        ]
+    )
+    |> Enum.filter(fn e ->
+      effective = Map.get(overrides, e.id, e.shift)
+      to_string(effective) == to_string(shift)
+    end)
+  end
+
+  # ---------- Snapshot dispatch ----------
+
+  defp send_snapshot(%Company{} = company, shift, phase, work_date, employees) do
+    logs = todays_logs(company.id, Enum.map(employees, & &1.id), work_date)
+
+    {title, body} =
+      case phase do
+        :check_in -> build_check_in_message(shift, work_date, employees, logs)
+        :check_out -> build_check_out_message(shift, work_date, employees, logs)
+      end
+
+    Notifications.attendance_snapshot(company.id, %{
+      title: title,
+      body: body,
+      shift: to_string(shift),
+      phase: to_string(phase),
+      work_date: to_string(work_date)
+    })
+
+    Logger.info(
+      "[AttendanceSnapshot] #{company.name}: dispatched #{shift}/#{phase} snapshot for #{work_date} (#{length(employees)} employees)"
+    )
+  end
+
+  defp todays_logs(company_id, employee_ids, %Date{} = work_date) do
+    from(l in AttendanceLog,
+      join: e in Employee,
+      on: e.id == l.employee_id,
+      where:
+        e.company_id == ^company_id and l.employee_id in ^employee_ids and
+          l.work_date == ^work_date
+    )
+    |> Repo.all()
+    |> Map.new(fn l -> {l.employee_id, l} end)
+  end
+
+  # ---------- Message formatting ----------
+
+  defp build_check_in_message(shift, work_date, employees, logs_by_emp) do
+    {emoji, label} = shift_label(shift, :check_in)
+    date_line = format_date_human(work_date)
+
+    {on_time, late, not_in} =
+      Enum.reduce(employees, {[], [], []}, fn emp, {ok, lt, nx} ->
+        case Map.get(logs_by_emp, emp.id) do
+          nil ->
+            {ok, lt, [emp | nx]}
+
+          log ->
+            if log.review_status == "pending" or has_late_reason?(log) do
+              {ok, [{emp, log} | lt], nx}
+            else
+              {[{emp, log} | ok], lt, nx}
+            end
+        end
+      end)
+
+    on_time = Enum.reverse(on_time)
+    late = Enum.reverse(late)
+    not_in = Enum.reverse(not_in)
+
+    title = "#{emoji} #{label} · #{date_line}"
+
+    sections = []
+
+    sections =
+      if on_time != [] do
+        on_time_lines =
+          Enum.map(on_time, fn {emp, log} ->
+            " • #{emp_name(emp)} — #{format_ist_time(log.check_in_at)}"
+          end)
+
+        sections ++ ["✅ On time (#{length(on_time)}):\n" <> Enum.join(on_time_lines, "\n")]
+      else
+        sections
+      end
+
+    sections =
+      if late != [] do
+        late_lines =
+          Enum.map(late, fn {emp, log} ->
+            " • #{emp_name(emp)} — #{format_ist_time(log.check_in_at)}"
+          end)
+
+        sections ++ ["⚠️ Late (#{length(late)}):\n" <> Enum.join(late_lines, "\n")]
+      else
+        sections
+      end
+
+    sections =
+      if not_in != [] do
+        not_in_lines =
+          Enum.map(not_in, fn emp -> " • #{emp_name(emp)}" end)
+
+        sections ++
+          ["❌ Not in yet (#{length(not_in)}):\n" <> Enum.join(not_in_lines, "\n")]
+      else
+        sections
+      end
+
+    summary = "#{length(on_time)}/#{length(employees)} on time · #{length(not_in)} pending"
+    sections = sections ++ [summary, "View: payroll.amigo.gg/admin/attendance"]
+
+    body = Enum.join(sections, "\n\n")
+    {title, body}
+  end
+
+  defp build_check_out_message(shift, work_date, employees, logs_by_emp) do
+    {emoji, label} = shift_label(shift, :check_out)
+    date_line = format_date_human(work_date)
+
+    {worked, still_in, absent} =
+      Enum.reduce(employees, {[], [], []}, fn emp, {w, s, a} ->
+        case Map.get(logs_by_emp, emp.id) do
+          nil ->
+            {w, s, [emp | a]}
+
+          log ->
+            cond do
+              log.review_status == "absent" -> {w, s, [emp | a]}
+              log.check_out_at != nil -> {[{emp, log} | w], s, a}
+              true -> {w, [{emp, log} | s], a}
+            end
+        end
+      end)
+
+    worked = Enum.reverse(worked)
+    still_in = Enum.reverse(still_in)
+    absent = Enum.reverse(absent)
+
+    title = "#{emoji} #{label} · #{date_line}"
+
+    sections = []
+
+    sections =
+      if worked != [] do
+        worked_lines =
+          Enum.map(worked, fn {emp, log} ->
+            " • #{emp_name(emp)}: #{format_hours(log.check_in_at, log.check_out_at)}"
+          end)
+
+        sections ++
+          ["✅ Worked (#{length(worked)}):\n" <> Enum.join(worked_lines, "\n")]
+      else
+        sections
+      end
+
+    sections =
+      if still_in != [] do
+        still_lines =
+          Enum.map(still_in, fn {emp, log} ->
+            " • #{emp_name(emp)} — in since #{format_ist_time(log.check_in_at)}"
+          end)
+
+        sections ++
+          ["⏳ Still in (#{length(still_in)}):\n" <> Enum.join(still_lines, "\n")]
+      else
+        sections
+      end
+
+    sections =
+      if absent != [] do
+        absent_lines = Enum.map(absent, fn emp -> " • #{emp_name(emp)}" end)
+
+        sections ++
+          ["❌ Absent (#{length(absent)}):\n" <> Enum.join(absent_lines, "\n")]
+      else
+        sections
+      end
+
+    summary =
+      "#{length(worked) + length(still_in)}/#{length(employees)} present · " <>
+        "#{length(absent)} absent"
+
+    sections = sections ++ [summary, "View: payroll.amigo.gg/admin/attendance"]
+
+    body = Enum.join(sections, "\n\n")
+    {title, body}
+  end
+
+  defp shift_label(:morning, :check_in), do: {"🌅", "Kitchen Morning · Check-in"}
+  defp shift_label(:morning, :check_out), do: {"🌇", "Kitchen Morning · Check-out"}
+  defp shift_label(:evening, :check_in), do: {"🌆", "Kitchen Evening · Check-in"}
+  defp shift_label(:evening, :check_out), do: {"🌙", "Kitchen Evening · Wrap-up"}
+
+  defp emp_name(%Employee{} = e),
+    do: (e.user && e.user.name) || e.employee_code || "Employee ##{e.id}"
+
+  defp has_late_reason?(%AttendanceLog{late_reason: r}) when is_binary(r) and r != "",
+    do: not String.starts_with?(r, "Auto-marked")
+
+  defp has_late_reason?(_), do: false
+
+  # Convert UTC DateTime to IST and format as "h:mm AM/PM".
+  defp format_ist_time(%DateTime{} = utc) do
+    ist = DateTime.add(utc, 19_800, :second)
+    hour = ist.hour
+    minute = ist.minute
+    {h12, period} = cond do
+      hour == 0 -> {12, "AM"}
+      hour < 12 -> {hour, "AM"}
+      hour == 12 -> {12, "PM"}
+      true -> {hour - 12, "PM"}
+    end
+
+    "#{h12}:#{String.pad_leading(Integer.to_string(minute), 2, "0")} #{period}"
+  end
+
+  defp format_ist_time(_), do: "—"
+
+  # "8h 25m" from two UTC DateTimes (or "—" if check-out missing)
+  defp format_hours(%DateTime{} = in_at, %DateTime{} = out_at) do
+    secs = DateTime.diff(out_at, in_at, :second)
+
+    if secs <= 0 do
+      "—"
+    else
+      h = div(secs, 3600)
+      m = div(rem(secs, 3600), 60)
+      cond do
+        h == 0 -> "#{m}m"
+        m == 0 -> "#{h}h"
+        true -> "#{h}h #{m}m"
+      end
+    end
+  end
+
+  defp format_hours(_, _), do: "—"
+
+  # "19 May 2026 (Tue)"
+  defp format_date_human(%Date{} = d) do
+    months = ~w(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
+    days = ~w(Mon Tue Wed Thu Fri Sat Sun)
+    month_label = Enum.at(months, d.month - 1)
+    dow = Date.day_of_week(d)
+    day_label = Enum.at(days, dow - 1)
+    "#{d.day} #{month_label} #{d.year} (#{day_label})"
+  end
+end

@@ -11,7 +11,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { DateRangeFilter } from "@/components/date-range-filter";
-import { type DateRange, rangeForPreset } from "@/lib/dates";
+import { type DateRange, rangeForPreset, formatIndianDate } from "@/lib/dates";
 
 type View = "all" | "mine";
 
@@ -315,11 +315,11 @@ function todayIso() {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+// Render ISO dates/datetimes as DD/MM/YYYY to match the rest of the app.
+// `formatIndianDate` handles both "YYYY-MM-DD" and "YYYY-MM-DDTHH:MM:SS"
+// since its regex anchors at the start of the string.
 function formatDate(d?: string | null) {
-  if (!d) return "—";
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return d;
-  return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  return formatIndianDate(d);
 }
 
 export default function ReimbursementsPage() {
@@ -787,8 +787,8 @@ function EmployeeRollupTable({
                           {isOpen ? "▾" : "▸"}
                         </td>
                         <td className="py-2">
-                          <div className="font-medium">{r.employee_name || "—"}</div>
-                          <div className="text-xs text-slate-600 font-mono">
+                          <div className="font-semibold text-base">{r.employee_name || "—"}</div>
+                          <div className="text-sm text-slate-600 font-mono">
                             {r.employee_code}
                           </div>
                         </td>
@@ -799,7 +799,7 @@ function EmployeeRollupTable({
                         <td className="py-2 text-right font-medium">
                           ₹{inr(r.total_amount)}
                         </td>
-                        <td className="py-2 text-right text-xs text-slate-500">
+                        <td className="py-2 text-right text-sm text-slate-500">
                           {formatDate(r.last_claim_at)}
                         </td>
                       </tr>
@@ -1108,11 +1108,11 @@ function ClaimsTable({
               <tbody>
                 {dateFiltered.map((c) => (
                   <tr key={c.id} className="border-b border-slate-200/50 align-top">
-                    <td className="py-2 text-slate-700">{formatDate(c.expense_date || c.inserted_at)}</td>
+                    <td className="py-2 text-sm text-slate-700">{formatDate(c.expense_date || c.inserted_at)}</td>
                     {showAdminCols && (
                       <td className="py-2">
-                        <div className="font-medium">{c.employee?.name || "—"}</div>
-                        <div className="text-xs text-slate-600 font-mono">{c.employee?.employee_code}</div>
+                        <div className="font-semibold text-base">{c.employee?.name || "—"}</div>
+                        <div className="text-sm text-slate-600 font-mono">{c.employee?.employee_code}</div>
                       </td>
                     )}
                     <td className="py-2">{c.reimbursement_type?.name || c.category || "—"}</td>
@@ -1169,7 +1169,7 @@ function ClaimsTable({
                       </span>
                       <StatusPill status={c.status} />
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500">
+                    <div className="mt-0.5 text-sm text-slate-500">
                       {formatDate(c.expense_date || c.inserted_at)}
                     </div>
                   </div>

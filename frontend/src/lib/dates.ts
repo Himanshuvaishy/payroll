@@ -18,6 +18,24 @@ export function lastOfMonth(now: Date = new Date()): string {
   return isoDay(new Date(now.getFullYear(), now.getMonth() + 1, 0));
 }
 
+export function yesterday(now: Date = new Date()): string {
+  const d = new Date(now);
+  d.setDate(d.getDate() - 1);
+  return isoDay(d);
+}
+
+// Format an ISO date string ("2026-05-22") as DD/MM/YYYY ("22/05/2026").
+// Indian SMB convention; matches Divya's preferred format on the
+// approvals queue and leave history tables. Returns the input unchanged
+// if it doesn't match the YYYY-MM-DD pattern, so legacy strings or
+// "—" placeholders pass through safely.
+export function formatIndianDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!m) return iso;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
 export function firstOfPrevMonth(now: Date = new Date()): string {
   return isoDay(new Date(now.getFullYear(), now.getMonth() - 1, 1));
 }
@@ -41,7 +59,14 @@ export function fyBounds(now: Date = new Date()): { from: string; to: string } {
   };
 }
 
-export type DateRangePreset = "month" | "lastMonth" | "fy" | "all" | "custom";
+export type DateRangePreset =
+  | "today"
+  | "yesterday"
+  | "month"
+  | "lastMonth"
+  | "fy"
+  | "all"
+  | "custom";
 
 export type DateRange = {
   from: string;
@@ -56,8 +81,22 @@ const ALL_TO = "9999-12-31";
 
 export function rangeForPreset(preset: DateRangePreset, now: Date = new Date()): DateRange {
   switch (preset) {
+    case "today": {
+      const t = isoDay(now);
+      return { from: t, to: t, preset };
+    }
+
+    case "yesterday": {
+      const y = yesterday(now);
+      return { from: y, to: y, preset };
+    }
+
     case "month":
-      return { from: firstOfMonth(now), to: isoDay(now), preset };
+      // Full calendar month — covers future-dated rows (e.g. an
+      // approved leave for next week) instead of capping at today.
+      // Attendance/reimbursements have no future rows so the wider
+      // upper bound is harmless there.
+      return { from: firstOfMonth(now), to: lastOfMonth(now), preset };
 
     case "lastMonth":
       return { from: firstOfPrevMonth(now), to: lastOfPrevMonth(now), preset };
@@ -73,7 +112,7 @@ export function rangeForPreset(preset: DateRangePreset, now: Date = new Date()):
     case "custom":
       // Caller controls custom range; default to "this month" if invoked
       // without explicit bounds.
-      return { from: firstOfMonth(now), to: isoDay(now), preset };
+      return { from: firstOfMonth(now), to: lastOfMonth(now), preset };
   }
 }
 
@@ -83,8 +122,8 @@ export function isWithinRange(dateStr: string, range: DateRange): boolean {
 }
 
 // Render label for the range header. "All" shows the literal word; any
-// other preset shows "from → to".
+// other preset shows "from → to" in DD/MM/YYYY (Indian SMB convention).
 export function rangeLabel(range: DateRange): string {
   if (range.preset === "all") return "All time";
-  return `${range.from} → ${range.to}`;
+  return `${formatIndianDate(range.from)} → ${formatIndianDate(range.to)}`;
 }

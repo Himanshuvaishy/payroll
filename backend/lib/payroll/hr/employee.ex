@@ -14,6 +14,14 @@ defmodule Payroll.HR.Employee do
     field :status, :string, default: "active"
     field :shift, :string, default: "morning"
 
+    # HR fields added 2026-05-19 — emergency contact for safety / urgent
+    # ops issues, probation end date for confirmation-review tracking.
+    # All nullable so admin can fill them in lazily.
+    field :emergency_contact_name, :string
+    field :emergency_contact_phone, :string
+    field :emergency_contact_relation, :string
+    field :probation_end_date, :date
+
     belongs_to :company, Payroll.Accounts.Company
     belongs_to :user, Payroll.Accounts.User
     belongs_to :department, Payroll.HR.Department
@@ -31,6 +39,8 @@ defmodule Payroll.HR.Employee do
 
   @fields ~w(employee_code date_of_joining date_of_birth gender pan
              aadhaar_last4 bank_account_last4 ifsc status shift
+             emergency_contact_name emergency_contact_phone
+             emergency_contact_relation probation_end_date
              company_id user_id department_id designation_id manager_id)a
 
   def changeset(employee, attrs) do

@@ -158,8 +158,28 @@ defmodule Payroll.Payroll do
   Generates payslips for every active employee in the company for this run.
   Idempotent: deletes existing payslips on the run first, then re-creates.
   Run must be in `draft` status.
+
+  Pre-check: if any attendance_log inside this run's period is still
+  `review_status = "pending"`, generation is BLOCKED. The caller gets
+  `{:error, :pending_late_reviews, rows}` and is expected to surface
+  the list to the admin so they can decide Approve / Half-day / Absent
+  before re-trying. This protects salary data integrity — we never
+  build payslips on top of unresolved late check-ins (see Hinglish
+  design discussion 2026-05-19).
   """
   def generate_payslips(%Scope{} = scope, %PayRun{status: "draft"} = run) do
+    case list_pending_reviews_for_period(scope, run.period_start, run.period_end) do
+      [] ->
+        do_generate_payslips(scope, run)
+
+      pending when is_list(pending) ->
+        {:error, :pending_late_reviews, pending}
+    end
+  end
+
+  def generate_payslips(_, %PayRun{}), do: {:error, :run_not_draft}
+
+  defp do_generate_payslips(%Scope{} = scope, %PayRun{} = run) do
     # Only employees who'd actually joined by the period end. Historical pay
     # runs shouldn't include people who weren't even hired yet.
     employees =
@@ -184,7 +204,42 @@ defmodule Payroll.Payroll do
     end)
   end
 
-  def generate_payslips(_, %PayRun{}), do: {:error, :run_not_draft}
+  @doc """
+  All `review_status = "pending"` attendance logs falling inside the
+  given date range for this scope's company. Used by `generate_payslips`
+  as a precondition and surfaced to the admin UI so they can clear the
+  queue inline before re-trying payroll generation.
+
+  Excludes "Auto-marked:" synthetic rows the same way
+  `Attendance.list_pending_reviews/1` does.
+  """
+  def list_pending_reviews_for_period(%Scope{} = scope, %Date{} = period_start, %Date{} = period_end) do
+    company_id = Scope.company_id(scope)
+
+    from(l in Payroll.Attendance.AttendanceLog,
+      join: e in Employee,
+      on: e.id == l.employee_id,
+      left_join: u in Payroll.Accounts.User,
+      on: u.id == e.user_id,
+      where:
+        e.company_id == ^company_id and l.review_status == "pending" and
+          l.work_date >= ^period_start and l.work_date <= ^period_end and
+          not is_nil(l.late_reason) and l.late_reason != "" and
+          not like(l.late_reason, "Auto-marked%"),
+      order_by: [asc: l.work_date, asc: l.check_in_at],
+      select: %{
+        id: l.id,
+        employee_id: e.id,
+        employee_code: e.employee_code,
+        employee_name: u.name,
+        work_date: l.work_date,
+        check_in_at: l.check_in_at,
+        late_reason: l.late_reason,
+        hours_pending: fragment("EXTRACT(EPOCH FROM (now() - ?))/3600", l.inserted_at)
+      }
+    )
+    |> Repo.all()
+  end
 
   def lock_pay_run(%Scope{} = scope, %PayRun{} = run) do
     if run.company_id == Scope.company_id(scope) do

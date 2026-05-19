@@ -6,6 +6,7 @@ import '../api.dart';
 import '../auth.dart';
 import '../i18n.dart';
 import '../theme.dart';
+import 'admin/admin_approvals.dart';
 import 'admin/admin_employee_detail.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -317,12 +318,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _ownerTiles(I18n t, Map d, int approvalsCount) {
     final empCount = d['employee_count'] ?? 0;
-    final approvalsSummary = d['approvals_summary'] as Map?;
-    final total = approvalsSummary?['total'] ?? approvalsCount;
-    final leaves = approvalsSummary?['leaves'] ?? 0;
-    final lateReviews = approvalsSummary?['late_reviews'] ?? 0;
-    final reimb = approvalsSummary?['reimbursements'] ?? 0;
     final pendingApprovals = (d['pending_approvals'] as List?) ?? const [];
+    // Use the raw pending-approvals list count for the tile rather than
+    // approvals_summary.total — the summary is dismiss-filtered (an
+    // admin can hide notifications without acting on them) so it can
+    // read 0 even while the strip below shows pending items. Mobile
+    // has no dismiss UI; raw count keeps tile + strip in sync.
+    final total = pendingApprovals.length;
+    // Backend tags each row with a `kind` discriminator; pre-2026-05-18
+    // payloads omit it for leave rows, so treat missing kind as "leave".
+    final leaves = pendingApprovals
+        .where((a) => a['kind'] == 'leave' || a['kind'] == null)
+        .length;
+    final lateReviews =
+        pendingApprovals.where((a) => a['kind'] == 'late_check_in').length;
+    final reimb =
+        pendingApprovals.where((a) => a['kind'] == 'reimbursement').length;
     final subParts = <String>[];
     if (leaves > 0) subParts.add('$leaves ${t.tr('leave')}');
     if (lateReviews > 0) subParts.add('$lateReviews ${t.tr('late')}');
@@ -330,63 +341,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     // Tab indices in HomeShell when admin is signed in. Keep in sync
     // with the `tabs` list in home_shell.dart.
-    const int tabDaily = 1;
     const int tabEmployees = 2;
-    const int tabClaims = 3;
     const int tabPayRuns = 4;
 
-    // Approvals queue routing — try to land the admin on the actual
-    // work, not a generic landing page:
-    //   - Late check-in reviews live on the Daily tab.
-    //   - Reimbursements live on the Claims tab.
-    //   - Leave approvals live on the employee's profile (Leaves tab
-    //     inside admin_employee_detail) — no centralised list. When
-    //     there's exactly one pending leave we deep-link straight to
-    //     it; for multiple, we fall through to Employees so admin can
-    //     scan the list.
-    VoidCallback? approvalsTap;
-    if (total > 0) {
-      if (lateReviews > 0 && leaves == 0 && reimb == 0) {
-        if (widget.onChangeTab != null) {
-          approvalsTap = () => widget.onChangeTab!(tabDaily);
-        }
-      } else if (reimb > 0 && leaves == 0 && lateReviews == 0) {
-        if (widget.onChangeTab != null) {
-          approvalsTap = () => widget.onChangeTab!(tabClaims);
-        }
-      } else if (leaves > 0 && lateReviews == 0 && reimb == 0) {
-        // Leaves only. Deep-link to the single pending leave if there
-        // is exactly one; otherwise jump to Employees so admin can
-        // pick whose profile to open.
-        if (pendingApprovals.length == 1) {
-          final a = pendingApprovals.first as Map?;
-          final emp = a?['employee'] as Map?;
-          final empId = emp?['id'];
-          final name = emp?['name']?.toString() ??
-              emp?['employee_code']?.toString() ?? '—';
-          if (empId is int) {
-            approvalsTap = () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => AdminEmployeeDetailScreen(
-                    employeeId: empId,
-                    name: name,
-                    initialTab: 1,
-                  ),
-                ),
-              );
-              if (mounted) _load();
-            };
-          }
-        } else if (widget.onChangeTab != null) {
-          approvalsTap = () => widget.onChangeTab!(tabEmployees);
-        }
-      } else if (widget.onChangeTab != null) {
-        // Mixed — Daily is the safest single landing since it carries
-        // the late-review banner and is the screen admin checks first.
-        approvalsTap = () => widget.onChangeTab!(tabDaily);
-      }
+    // Approvals queue now lands on a dedicated approvals screen that
+    // mirrors the web /admin/approvals page — leaves + late check-ins
+    // + reimbursements with inline Approve/Reject. Always tappable so
+    // the admin can sanity-check "0 pending" too.
+    Future<void> openApprovals() async {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const AdminApprovalsScreen()),
+      );
+      if (mounted) _load();
     }
 
     return GridView.count(
@@ -402,7 +369,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           value: '$total',
           sub: subParts.isEmpty ? t.tr('company-wide') : subParts.join(' · '),
           tone: total > 0 ? kRose : kMuted,
-          onTap: approvalsTap,
+          onTap: openApprovals,
         ),
         _statTile(
           label: t.tr('Employees'),

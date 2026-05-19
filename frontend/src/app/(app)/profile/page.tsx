@@ -1,9 +1,10 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, type Employee } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PasswordInput } from "@/components/password-input";
+import { formatIndianDate } from "@/lib/dates";
 
 function normalizeIndianPhone(raw: string): string {
   const v = (raw || "").trim().replace(/[\s\-()]/g, "");
@@ -32,6 +33,11 @@ export default function ProfilePage() {
   const [profileInfo, setProfileInfo] = useState<string | null>(null);
   const [passwordErr, setPasswordErr] = useState<string | null>(null);
   const [passwordInfo, setPasswordInfo] = useState<string | null>(null);
+  // Employee record for the logged-in user — fetched from
+  // /employees/me. Provides the read-only Emergency contact + Probation
+  // status cards below the editable personal-details form. Owners
+  // (no employee row) get null here and skip those cards.
+  const [myEmployee, setMyEmployee] = useState<Employee | null>(null);
 
   useEffect(() => {
     if (me) {
@@ -40,6 +46,12 @@ export default function ProfilePage() {
       setPhone(me.user.phone || "");
     }
   }, [me]);
+
+  useEffect(() => {
+    void api<{ data: Employee | null }>("/employees/me")
+      .then((r) => setMyEmployee(r.data))
+      .catch(() => setMyEmployee(null));
+  }, []);
 
   async function saveProfile(e: FormEvent) {
     e.preventDefault();
@@ -171,6 +183,94 @@ export default function ProfilePage() {
           </div>
         )}
       </form>
+
+      {/* HR-side info — read-only here so employees can verify what
+          admin has on file. Editing stays on the admin side (Divya
+          updates from /admin/employees/:id). If you spot a wrong
+          number, message HR — there's no self-edit path yet. */}
+      {myEmployee && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+          <h2 className="text-sm font-semibold">Emergency contact</h2>
+          {myEmployee.emergency_contact_name ||
+          myEmployee.emergency_contact_phone ? (
+            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+              <div>
+                <dt className="text-xs uppercase tracking-wider text-slate-500">
+                  Name
+                </dt>
+                <dd className="mt-1 text-slate-900">
+                  {myEmployee.emergency_contact_name || (
+                    <span className="text-slate-400">—</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase tracking-wider text-slate-500">
+                  Phone
+                </dt>
+                <dd className="mt-1 text-slate-900">
+                  {myEmployee.emergency_contact_phone || (
+                    <span className="text-slate-400">—</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase tracking-wider text-slate-500">
+                  Relation
+                </dt>
+                <dd className="mt-1 text-slate-900">
+                  {myEmployee.emergency_contact_relation || (
+                    <span className="text-slate-400">—</span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="text-sm text-slate-600">
+              Not set yet. Please ask HR to add your next-of-kin contact so
+              we can reach someone in case of an emergency.
+            </p>
+          )}
+        </div>
+      )}
+
+      {myEmployee?.probation_end_date && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
+          <h2 className="text-sm font-semibold mb-2">Probation status</h2>
+          {(() => {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const end = new Date(myEmployee.probation_end_date);
+            end.setHours(0, 0, 0, 0);
+            const days = Math.round(
+              (end.getTime() - today.getTime()) / 86_400_000,
+            );
+            if (days < 0) {
+              return (
+                <p className="text-slate-700">
+                  Probation period ended on{" "}
+                  <b>{formatIndianDate(myEmployee.probation_end_date)}</b>.
+                  Confirmation pending from HR.
+                </p>
+              );
+            }
+            if (days === 0) {
+              return (
+                <p className="text-slate-700">
+                  Probation ends <b>today</b>. HR will confirm shortly.
+                </p>
+              );
+            }
+            return (
+              <p className="text-slate-700">
+                Probation ends on{" "}
+                <b>{formatIndianDate(myEmployee.probation_end_date)}</b> —{" "}
+                <b>{days} day{days === 1 ? "" : "s"}</b> remaining.
+              </p>
+            );
+          })()}
+        </div>
+      )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs text-slate-500">
         <div className="font-medium text-slate-400 mb-1">Account</div>

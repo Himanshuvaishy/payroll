@@ -19,9 +19,17 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
   String _name = '';
   String _role = 'employee';
   String _shift = 'morning';
+  int? _departmentId; // null = no team
   String _empCode = '';
   String _doj = DateTime.now().toIso8601String().substring(0, 10);
   String _email = '';
+
+  List<Map<String, dynamic>> _teams = const [];
+  // Inline-create-team state (matches the web wizard's UX).
+  bool _creatingTeam = false;
+  String _newTeamName = '';
+  bool _creatingTeamBusy = false;
+  String? _createErr;
 
   static const _stepLabels = [
     'Contact',
@@ -31,6 +39,51 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
     'Joining',
     'Review',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTeams();
+  }
+
+  Future<void> _loadTeams() async {
+    try {
+      final r = await Api.instance.get('/departments');
+      setState(() {
+        _teams = ((r as Map<String, dynamic>)['data'] as List)
+            .cast<Map<String, dynamic>>();
+      });
+    } catch (_) {
+      // Non-critical: dropdown just stays empty; admin can skip team.
+    }
+  }
+
+  Future<void> _createTeamInline() async {
+    final name = _newTeamName.trim();
+    if (name.isEmpty) {
+      setState(() => _createErr = 'Team name is required.');
+      return;
+    }
+    setState(() {
+      _creatingTeamBusy = true;
+      _createErr = null;
+    });
+    try {
+      final r = await Api.instance
+          .post('/departments', body: {'name': name});
+      final id = ((r as Map<String, dynamic>)['data'] as Map)['id'] as int;
+      await _loadTeams();
+      setState(() {
+        _departmentId = id;
+        _newTeamName = '';
+        _creatingTeam = false;
+      });
+    } on ApiException catch (e) {
+      setState(() => _createErr = e.message);
+    } finally {
+      if (mounted) setState(() => _creatingTeamBusy = false);
+    }
+  }
 
   bool _isValidEmail(String s) {
     if (s.isEmpty) return false;
@@ -90,6 +143,7 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
         'name': _name.trim(),
         'role': _role,
         'shift': _shift,
+        'department_id': _departmentId,
         'employee_code': _empCode.trim().isEmpty ? null : _empCode.trim(),
         'date_of_joining': _doj,
       });
@@ -320,8 +374,8 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
         );
       case 2:
         return _stepBlock(
-          title: 'Pick role and shift',
-          desc: 'You can change this later.',
+          title: 'Role, team and shift',
+          desc: 'You can change all of this later.',
           child: Column(children: [
             DropdownButtonFormField<String>(
               value: _role,
@@ -348,6 +402,83 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
               ],
               onChanged: (v) => setState(() => _shift = v ?? 'morning'),
             ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int?>(
+              value: _departmentId,
+              decoration: const InputDecoration(labelText: 'Team (optional)'),
+              items: [
+                const DropdownMenuItem<int?>(value: null, child: Text('— No team —')),
+                ..._teams.map((t) => DropdownMenuItem<int?>(
+                      value: t['id'] as int,
+                      child: Text('${t['name']}'
+                          '${t['active_member_count'] != null ? ' · ${t['active_member_count']} member(s)' : ''}'),
+                    )),
+              ],
+              onChanged: (v) => setState(() => _departmentId = v),
+            ),
+            const SizedBox(height: 8),
+            if (!_creatingTeam)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() {
+                    _creatingTeam = true;
+                    _createErr = null;
+                  }),
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Create new team'),
+                  style: TextButton.styleFrom(foregroundColor: kIndigo),
+                ),
+              )
+            else
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: kIndigoSoft.withValues(alpha: 0.3),
+                  border: Border.all(color: kIndigo.withValues(alpha: 0.4)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('NEW TEAM',
+                      style: TextStyle(
+                          color: kIndigo,
+                          fontSize: 10,
+                          letterSpacing: 1.2,
+                          fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    autofocus: true,
+                    onChanged: (v) => _newTeamName = v,
+                    decoration: const InputDecoration(
+                      hintText: 'e.g. Front desk',
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) => _createTeamInline(),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    ElevatedButton(
+                      onPressed: _creatingTeamBusy ? null : _createTeamInline,
+                      child: Text(_creatingTeamBusy ? 'Saving…' : 'Create'),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: _creatingTeamBusy
+                          ? null
+                          : () => setState(() {
+                                _creatingTeam = false;
+                                _newTeamName = '';
+                                _createErr = null;
+                              }),
+                      child: const Text('Cancel'),
+                    ),
+                  ]),
+                  if (_createErr != null) ...[
+                    const SizedBox(height: 4),
+                    Text(_createErr!, style: const TextStyle(color: kRose, fontSize: 11)),
+                  ],
+                ]),
+              ),
           ]),
         );
       case 3:

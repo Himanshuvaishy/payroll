@@ -24,6 +24,8 @@ defmodule PayrollWeb.AttendanceController do
         active = Attendance.active_log(emp.id)
         recent = Attendance.list_logs(scope, employee_id: emp.id, limit: 10)
         off_today = Attendance.off_day_status(emp.id)
+        today = Date.utc_today()
+        effective_shift = HR.shift_for_date(emp, today)
 
         json(conn, %{
           data: %{
@@ -33,7 +35,18 @@ defmodule PayrollWeb.AttendanceController do
             # `%{reason: "weekly_off", message: "..."}` on Sundays /
             # company holidays. Frontend uses this to disable Check-in
             # / Check-out buttons and show a banner.
-            off_today: off_today
+            off_today: off_today,
+            # Shift info for today — frontend renders a "Moved to
+            # evening today" banner when shift_overridden_today is true,
+            # so the employee knows when to actually come. Without this,
+            # someone flipped from morning → evening had no idea the
+            # change had happened (saw only their default shift label
+            # everywhere).
+            today_shift: %{
+              shift: effective_shift,
+              default_shift: emp.shift,
+              overridden_today: effective_shift != emp.shift
+            }
           }
         })
 
@@ -1046,6 +1059,12 @@ defmodule PayrollWeb.AttendanceController do
       check_out_latitude: l.check_out_latitude,
       check_out_longitude: l.check_out_longitude,
       check_out_location_accuracy: l.check_out_location_accuracy,
+      # Surfaced so the UI can show "admin-marked · marked at 11:14 AM"
+      # on rows without a selfie. inserted_at is the true moment the
+      # admin clicked "Mark Present" — far more useful than the
+      # synthetic 04:00 UTC placeholder we store in check_in_at for
+      # those rows.
+      inserted_at: l.inserted_at,
       hours:
         if(l.check_out_at,
           do: Float.round(DateTime.diff(l.check_out_at, l.check_in_at) / 3600.0, 2),

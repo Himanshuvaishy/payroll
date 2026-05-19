@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, type Employee } from "@/lib/api";
+import { formatIndianDate } from "@/lib/dates";
 
 function normalizeIndianPhone(raw: string): string {
   const v = (raw || "").trim().replace(/[\s\-()]/g, "");
@@ -275,13 +276,13 @@ export default function EmployeesAdminPage() {
             <tbody>
               {pending.map((inv) => (
                 <tr key={inv.id} className="border-b border-slate-200/50">
-                  <td className="py-2">{inv.email || <span className="text-slate-500">—</span>}</td>
+                  <td className="py-2 text-sm">{inv.email || <span className="text-slate-500">—</span>}</td>
                   <td className="py-2 text-xs uppercase tracking-wider">{inv.role}</td>
-                  <td className="py-2 text-slate-600 text-xs">
-                    {new Date(inv.created_at).toLocaleDateString()}
+                  <td className="py-2 text-slate-600 text-sm">
+                    {formatIndianDate(inv.created_at)}
                   </td>
-                  <td className="py-2 text-slate-600 text-xs">
-                    {new Date(inv.expires_at).toLocaleDateString()}
+                  <td className="py-2 text-slate-600 text-sm">
+                    {formatIndianDate(inv.expires_at)}
                   </td>
                   <td className="py-2 text-right">
                     <button
@@ -341,7 +342,7 @@ export default function EmployeesAdminPage() {
                     </span>
                   </div>
                   <div className="mt-2 text-[11px] text-slate-500">
-                    Joined {e.date_of_joining || "—"}
+                    Joined {formatIndianDate(e.date_of_joining)}
                   </div>
                 </Link>
                 <div className="mt-2 flex gap-2 border-t border-slate-200 pt-2">
@@ -404,7 +405,7 @@ export default function EmployeesAdminPage() {
                   router.push(`/admin/employees/${e.id}`);
                 }}
               >
-                <td className="py-2 font-mono text-xs">{e.employee_code}</td>
+                <td className="py-2 font-mono text-sm">{e.employee_code}</td>
                 <td className="py-2">
                   <div className="flex items-center gap-2.5">
                     <EmployeeAvatar
@@ -412,14 +413,14 @@ export default function EmployeesAdminPage() {
                       avatarUrl={e.user?.avatar_url ?? null}
                     />
                     <div className="min-w-0">
-                      <div className="font-bold text-slate-900 truncate">{e.user?.name}</div>
-                      <div className="text-xs text-slate-600 truncate">{e.user?.email}</div>
+                      <div className="font-semibold text-base text-slate-900 truncate">{e.user?.name}</div>
+                      <div className="text-sm text-slate-600 truncate">{e.user?.email}</div>
                     </div>
                   </div>
                 </td>
                 <td className="py-2">{e.department?.name || "—"}</td>
                 <td className="py-2">{e.designation?.title || "—"}</td>
-                <td className="py-2 text-slate-600">{e.date_of_joining}</td>
+                <td className="py-2 text-sm text-slate-600">{formatIndianDate(e.date_of_joining)}</td>
                 <td className="py-2">
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${

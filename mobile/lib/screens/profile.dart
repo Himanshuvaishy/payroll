@@ -49,6 +49,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // so Flutter actually re-downloads the new avatar.
   int _avatarVersion = 0;
 
+  // Employee record for the signed-in user — used to render the
+  // read-only Emergency contact + Probation status cards. Pulled
+  // from /employees/me; null for owners (no employee row exists).
+  Map<String, dynamic>? _myEmployee;
+
   @override
   void initState() {
     super.initState();
@@ -56,6 +61,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _name = TextEditingController(text: me?.name ?? '');
     _email = TextEditingController(text: me?.email ?? '');
     _phone = TextEditingController(text: me?.phone ?? '');
+    _loadMyEmployee();
+  }
+
+  Future<void> _loadMyEmployee() async {
+    try {
+      final r = await Api.instance.get('/employees/me');
+      if (mounted) {
+        setState(() {
+          _myEmployee = (r is Map ? r['data'] : null) as Map<String, dynamic>?;
+        });
+      }
+    } catch (_) {
+      // Non-critical — owner accounts have no employee row, leave null.
+    }
   }
 
   Future<void> _saveProfile() async {
@@ -334,6 +353,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ]),
 
+      // HR-side info — read-only here. Editing stays admin-only via
+      // the web /admin/employees/:id page (Divya updates). Wrong
+      // number? Message HR.
+      if (_myEmployee != null) ...[
+        const SizedBox(height: 12),
+        _section('Emergency contact', [
+          _readOnlyRow('Name', _myEmployee!['emergency_contact_name']?.toString()),
+          _readOnlyRow('Phone', _myEmployee!['emergency_contact_phone']?.toString()),
+          _readOnlyRow('Relation', _myEmployee!['emergency_contact_relation']?.toString()),
+          if (_myEmployee!['emergency_contact_name'] == null &&
+              _myEmployee!['emergency_contact_phone'] == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'Not set yet. Ask HR to add your next-of-kin contact.',
+                style: TextStyle(color: kMuted, fontSize: 12),
+              ),
+            ),
+        ]),
+
+        if (_myEmployee!['probation_end_date'] != null) ...[
+          const SizedBox(height: 12),
+          _section('Probation status', [
+            _probationCard(_myEmployee!['probation_end_date']?.toString() ?? ''),
+          ]),
+        ],
+      ],
+
       const SizedBox(height: 16),
       OutlinedButton.icon(
         icon: const Icon(Icons.logout),
@@ -443,6 +490,69 @@ class _ProfileScreenState extends State<ProfileScreen> {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(text, style: TextStyle(color: tone, fontSize: 12)),
+    );
+  }
+
+  // Read-only row for the HR-side info cards (emergency contact +
+  // probation). Mirrors the admin profile's _kv styling. Renders "—"
+  // for null values so the user sees the gap and can ask HR to fill
+  // it in.
+  Widget _readOnlyRow(String label, String? value) {
+    final v = (value == null || value.isEmpty) ? '—' : value;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+              width: 90,
+              child: Text(label.toUpperCase(),
+                  style: const TextStyle(
+                      color: kMuted, fontSize: 10, letterSpacing: 1.1))),
+          Expanded(
+              child: Text(v,
+                  style: const TextStyle(color: kText, fontSize: 14))),
+        ],
+      ),
+    );
+  }
+
+  // Probation status sentence — green/amber/rose depending on days
+  // remaining. Mirrors the web's ProbationBadge logic so admin and
+  // employee never disagree on what the date means.
+  Widget _probationCard(String iso) {
+    final end = DateTime.tryParse(iso);
+    if (end == null) {
+      return const Text('—', style: TextStyle(color: kSubText, fontSize: 13));
+    }
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    final endDate = DateTime(end.year, end.month, end.day);
+    final days = endDate.difference(todayDate).inDays;
+
+    Color tone;
+    String text;
+    if (days < 0) {
+      tone = kRose;
+      text = 'Probation ended on $iso. Confirmation pending from HR.';
+    } else if (days == 0) {
+      tone = kAmber;
+      text = 'Probation ends today. HR will confirm shortly.';
+    } else if (days <= 7) {
+      tone = kAmber;
+      text = 'Probation ends on $iso — $days day${days == 1 ? '' : 's'} remaining.';
+    } else {
+      tone = kEmerald;
+      text = 'Probation ends on $iso — $days days remaining.';
+    }
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.1),
+        border: Border.all(color: tone.withValues(alpha: 0.3)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(text, style: TextStyle(color: tone, fontSize: 13)),
     );
   }
 }

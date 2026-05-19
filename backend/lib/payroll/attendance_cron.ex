@@ -9,15 +9,20 @@ defmodule Payroll.AttendanceCron do
 
     * an attendance_log row with `review_status = "absent"` and
       `late_reason = "Auto-marked: no check-in, no leave"`
-    * a leave_request row with `status = "approved"`, leave_type CL,
-      `days = 1`, and **`lop_days = 0`** so the next pay run treats
-      it as a paid absence (no salary deduction). Divya explicitly
-      asked for this — we surface the gap but don't penalise.
+
+  We deliberately do NOT create a leave_request row anymore. Until
+  2026-05-18 we used to auto-create an approved zero-LOP casual leave
+  to keep employees from being penalised for forgotten check-ins, but
+  that made no-show days look like properly-approved leaves in the
+  admin's history and bypassed the approval queue entirely. Today
+  unannounced no-shows show as ABSENT on the calendar; admins can
+  still convert specific days into leave via the "Mark leave for
+  employee" form (paid or LOP, their call).
 
   Sundays and company holidays are skipped.
 
   Idempotent: re-running for the same date is safe; we check for an
-  existing log / leave before inserting.
+  existing log before inserting.
 
   Invoke from the release shell:
       /opt/payroll/backend/_build/prod/rel/payroll/bin/payroll \
@@ -31,7 +36,11 @@ defmodule Payroll.AttendanceCron do
   alias Payroll.Repo
   alias Payroll.HR.Employee
   alias Payroll.Accounts.Company
-  alias Payroll.Attendance.{AttendanceLog, LeaveRequest, LeaveType, Holiday}
+  # LeaveRequest is read-only here (we exclude employees who have an
+  # active leave covering the date). The cron no longer *creates*
+  # leave_request rows — see @moduledoc — but we still need to query
+  # the table to decide who's actually a no-show.
+  alias Payroll.Attendance.{AttendanceLog, LeaveRequest, Holiday}
   require Logger
 
   @doc """
@@ -102,18 +111,9 @@ defmodule Payroll.AttendanceCron do
               select: e
           )
 
-        cl_type = Repo.get_by(LeaveType, company_id: company.id, code: "CL")
-
-        if cl_type == nil do
-          Logger.warning(
-            "[AttendanceCron] #{company.name}: no Casual Leave type configured — " <>
-              "will only create attendance_log rows, not leave_request rows"
-          )
-        end
-
         marked =
           Enum.count(employees, fn emp ->
-            mark_absent_auto(emp, date, cl_type) == :ok
+            mark_absent_auto(emp, date) == :ok
           end)
 
         Logger.info("[AttendanceCron] #{company.name}: auto-marked #{marked}/#{length(employees)} employees absent for #{date}")
@@ -121,16 +121,92 @@ defmodule Payroll.AttendanceCron do
     end
   end
 
-  # Idempotent insert: skip if a real check-in OR an active leave already
-  # covers the date. A rejected/cancelled leave does NOT block — those
-  # are decisions that *closed* a request, not active coverage.
-  defp mark_absent_auto(%Employee{} = emp, %Date{} = date, cl_type) do
-    # 1) attendance_log row — synthetic check_in_at at 04:00 UTC = 09:30 IST
-    #    purely so ordering / display has something to anchor to. We bypass
-    #    check_in_changeset because that validates selfie + GPS coords as
-    #    required (which a system-marked absence obviously lacks). Using
-    #    Ecto.Changeset.change/2 lets us insert with just the fields we
-    #    actually have.
+  @doc """
+  Send a "needs your attention" alert to each company's admins for every
+  attendance_log that:
+
+    * has `review_status = "pending"` (late check-in awaiting decision)
+    * was inserted more than 5 hours ago
+    * has not yet been alerted (`alert_sent_at IS NULL`)
+    * has a real `late_reason` (not an "Auto-marked:" synthetic row)
+
+  After dispatching the notification, sets `alert_sent_at = now()` so
+  the next cron tick won't re-ping the same admin about the same row.
+  Each row gets exactly one nudge. Once admin acts the row leaves
+  "pending" entirely and never re-qualifies.
+
+  Designed to be called every 30 minutes (see systemd timer
+  `payroll-late-alert.timer`). Multi-tenant safe: groups by company so
+  only that company's owners/admins receive the message.
+
+  Invoke directly:
+      payroll eval 'Payroll.AttendanceCron.alert_stale_late_check_ins()'
+  """
+  def alert_stale_late_check_ins() do
+    cutoff =
+      DateTime.utc_now()
+      |> DateTime.add(-5 * 3600, :second)
+      |> DateTime.truncate(:second)
+
+    rows =
+      from(l in AttendanceLog,
+        join: e in Employee,
+        on: e.id == l.employee_id,
+        left_join: u in Payroll.Accounts.User,
+        on: u.id == e.user_id,
+        where:
+          l.review_status == "pending" and
+            l.inserted_at <= ^cutoff and
+            is_nil(l.alert_sent_at) and
+            not is_nil(l.late_reason) and l.late_reason != "" and
+            not like(l.late_reason, "Auto-marked%"),
+        select: %{
+          log: l,
+          company_id: e.company_id,
+          employee_id: e.id,
+          employee_name: u.name,
+          employee_code: e.employee_code
+        }
+      )
+      |> Repo.all()
+
+    Enum.each(rows, fn r ->
+      hours_pending =
+        DateTime.diff(DateTime.utc_now(), r.log.inserted_at, :second)
+        |> div(3600)
+
+      Payroll.Notifications.late_check_in_needs_attention(r.company_id, %{
+        log_id: r.log.id,
+        employee_id: r.employee_id,
+        employee_name: r.employee_name,
+        employee_code: r.employee_code,
+        work_date: r.log.work_date,
+        late_reason: r.log.late_reason,
+        check_in_at: r.log.check_in_at,
+        hours_pending: hours_pending
+      })
+
+      r.log
+      |> Ecto.Changeset.change(%{
+        alert_sent_at: DateTime.utc_now() |> DateTime.truncate(:second)
+      })
+      |> Repo.update()
+    end)
+
+    Logger.info("[AttendanceCron] alerted admins about #{length(rows)} stale late check-ins")
+    {:ok, length(rows)}
+  end
+
+  # Idempotent insert: skip if a real check-in already covers the
+  # date. We only create the attendance_log row now — no synthetic
+  # leave_request anymore (see @moduledoc).
+  defp mark_absent_auto(%Employee{} = emp, %Date{} = date) do
+    # attendance_log row — synthetic check_in_at at 04:00 UTC = 09:30 IST
+    # purely so ordering / display has something to anchor to. We bypass
+    # check_in_changeset because that validates selfie + GPS coords as
+    # required (which a system-marked absence obviously lacks). Using
+    # Ecto.Changeset.change/2 lets us insert with just the fields we
+    # actually have.
     log_existed? =
       Repo.exists?(
         from a in AttendanceLog,
@@ -151,35 +227,6 @@ defmodule Payroll.AttendanceCron do
         late_reason: "Auto-marked: no check-in, no leave"
       })
       |> Repo.insert()
-    end
-
-    # 2) leave_request row — only if a Casual Leave type exists for this
-    #    company. lop_days = 0 → no salary deduction. We only skip when
-    #    an *active* leave (approved or pending) already covers the date;
-    #    rejected/cancelled requests don't count as coverage.
-    if cl_type do
-      active_leave_existed? =
-        Repo.exists?(
-          from r in LeaveRequest,
-            where:
-              r.employee_id == ^emp.id and r.start_date == ^date and
-                r.end_date == ^date and r.status in ["approved", "pending"]
-        )
-
-      if not active_leave_existed? do
-        %LeaveRequest{}
-        |> LeaveRequest.changeset(%{
-          "employee_id" => emp.id,
-          "leave_type_id" => cl_type.id,
-          "start_date" => date,
-          "end_date" => date,
-          "days" => Decimal.new(1),
-          "lop_days" => Decimal.new(0),
-          "status" => "approved",
-          "reason" => "Auto-marked: no check-in, no leave"
-        })
-        |> Repo.insert()
-      end
     end
 
     :ok
