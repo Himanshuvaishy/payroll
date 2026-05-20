@@ -79,6 +79,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final leave = (d['leave'] as Map?) ?? {};
     final upcomingLeaves = (leave['upcoming'] as List?) ?? [];
 
+    // Holiday block — `today` is non-null iff today is a company
+    // holiday. Drives the 🎉 banner so kitchen staff know not to
+    // check in. `upcoming` is the next ~30 days for the planner.
+    final holiday = (d['holiday'] as Map?) ?? const {};
+    final todayHoliday = holiday['today'] as Map?;
+    final upcomingHolidays = (holiday['upcoming'] as List?) ?? [];
+
     final shift = (today['shift'] ?? settings['shift'] ?? 'morning').toString();
     final lateAfter = (today['late_after'] ?? settings['late_after_time'] ?? '—').toString();
     final activeCheckIn = today['active_check_in'];
@@ -203,6 +210,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
             ),
+
+          // Holiday banner — shown to everyone (admins + employees)
+          // when today is a holiday declared on /admin/holidays.
+          if (todayHoliday != null) ...[
+            const SizedBox(height: 12),
+            _holidayTodayCard(t, todayHoliday),
+          ],
+
+          // Upcoming holidays — compact list of the next few, shown
+          // below the today-banner so staff can plan around them.
+          if (upcomingHolidays.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _upcomingHolidaysCard(t, upcomingHolidays.cast<Map>()),
+          ],
 
           // Upcoming leave banner — shows approved + pending leaves
           // that start today or later. Auto-disappears once the leave
@@ -568,6 +589,99 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ]),
             );
           }),
+        ],
+      ),
+    );
+  }
+
+  /// 🎉 Today-is-a-holiday banner. Drives the same UX as the web
+  /// dashboard banner — shown to admins + employees alike when
+  /// admin has declared today a holiday on /admin/holidays.
+  Widget _holidayTodayCard(I18n t, Map h) {
+    final name = h['name']?.toString() ?? t.tr('Holiday');
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kAmber.withValues(alpha: 0.10),
+        border: Border.all(color: kAmber.withValues(alpha: 0.45)),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('🎉', style: TextStyle(fontSize: 24)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${t.tr('Today is a holiday')} — $name',
+                  style: const TextStyle(
+                    color: kText,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  t.tr('Declared by your admin. No check-in needed.'),
+                  style: const TextStyle(color: kSubText, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Compact "Upcoming holidays" pill row. Helps staff plan around
+  /// declared days off — shows the next ~5 dates from the dashboard
+  /// payload. Empty list is filtered upstream so this only renders
+  /// when there's at least one holiday in the next 30 days.
+  Widget _upcomingHolidaysCard(I18n t, List<Map> holidays) {
+    final shown = holidays.take(5).toList();
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kCard,
+        border: Border.all(color: kBorder),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            t.tr('Upcoming holidays'),
+            style: const TextStyle(
+              color: kSubText,
+              fontSize: 11,
+              letterSpacing: 0.8,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: shown.map((h) {
+              final name = h['name']?.toString() ?? '—';
+              final date = h['date']?.toString() ?? '';
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: kAmber.withValues(alpha: 0.10),
+                  border: Border.all(color: kAmber.withValues(alpha: 0.4)),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$name · $date',
+                  style: const TextStyle(color: kText, fontSize: 11),
+                ),
+              );
+            }).toList(),
+          ),
         ],
       ),
     );

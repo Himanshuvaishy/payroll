@@ -155,6 +155,11 @@ defmodule PayrollWeb.Router do
     get "/salary/suggest", SalaryController, :suggest
 
     get "/leave/types", LeaveController, :list_types
+    # Server-driven leave-type picker. Returns only the types the
+    # caller is allowed to apply for on `?date=YYYY-MM-DD`. Emergency
+    # Leave (EML) appears only if the caller has checked in today.
+    # Used by web + mobile to gate the apply-leave dropdown.
+    get "/leave/options", LeaveController, :leave_options
     post "/leave/types", LeaveController, :create_type
     patch "/leave/types/:id", LeaveController, :update_type
     delete "/leave/types/:id", LeaveController, :delete_type

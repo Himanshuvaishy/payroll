@@ -15,7 +15,19 @@ type Common = {
 
 type LeaveApproval = Common & {
   kind: "leave";
-  leave_type: { id: number; name: string } | null;
+  leave_type: { id: number; name: string; code?: string } | null;
+  start_date: string;
+  end_date: string;
+  days: string;
+  reason: string | null;
+};
+
+// Emergency leaves share the same fields as a regular leave but get
+// their own kind so the UI can render them at the top with a red
+// border + 🚨 pill. Backend tags rows whose leave_type.code === "EML".
+type EmergencyLeaveApproval = Common & {
+  kind: "emergency_leave";
+  leave_type: { id: number; name: string; code?: string } | null;
   start_date: string;
   end_date: string;
   days: string;
@@ -37,7 +49,11 @@ type ReimbursementApproval = Common & {
   description: string | null;
 };
 
-type Approval = LeaveApproval | LateCheckInApproval | ReimbursementApproval;
+type Approval =
+  | LeaveApproval
+  | EmergencyLeaveApproval
+  | LateCheckInApproval
+  | ReimbursementApproval;
 
 function inr(n: number | string | undefined | null) {
   const v = Number(n ?? 0);
@@ -80,7 +96,7 @@ export default function ApprovalsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, isAdmin]);
 
-  async function actLeave(item: LeaveApproval, action: "approve" | "reject") {
+  async function actLeave(item: LeaveApproval | EmergencyLeaveApproval, action: "approve" | "reject") {
     const key = `leave-${item.id}`;
     setBusyId(key);
     try {
@@ -155,6 +171,9 @@ export default function ApprovalsPage() {
     );
   }
 
+  const emergencyLeaves = items.filter(
+    (i): i is EmergencyLeaveApproval => i.kind === "emergency_leave"
+  );
   const leaves = items.filter((i): i is LeaveApproval => i.kind === "leave");
   const lateCheckIns = items.filter(
     (i): i is LateCheckInApproval => i.kind === "late_check_in"
@@ -192,9 +211,76 @@ export default function ApprovalsPage() {
         <>
           <SummaryStrip
             leaves={leaves.length}
+            emergencyLeaves={emergencyLeaves.length}
             lateCheckIns={lateCheckIns.length}
             reimbursements={reimbursements.length}
           />
+
+          {/* Emergency leaves first — loud red section above everything
+              else so the admin can't miss them. Same approve/reject
+              actions as regular leaves (it's the same backend row);
+              the visual difference is the red border + 🚨 pill. */}
+          {emergencyLeaves.length > 0 && (
+            <Section
+              title="🚨 Emergency leaves"
+              count={emergencyLeaves.length}
+              tone="rose"
+            >
+              <ul className="space-y-2">
+                {emergencyLeaves.map((l) => (
+                  <ApprovalRow
+                    key={`emergency-${l.id}`}
+                    overdue={l.hours_pending >= 1}
+                    hoursPending={l.hours_pending}
+                    primary={
+                      <>
+                        <Badge tone="rose">🚨 URGENT</Badge>
+                        <span className="font-semibold text-base text-slate-900">
+                          {l.employee.name || l.employee.employee_code}
+                        </span>
+                        <span className="text-sm text-slate-600 font-mono">
+                          {l.employee.employee_code}
+                        </span>
+                      </>
+                    }
+                    detail={
+                      <>
+                        <span className="font-medium text-rose-700">Emergency leave</span>
+                        <span>·</span>
+                        <span>
+                          {formatIndianDate(l.start_date)}
+                          {l.start_date !== l.end_date
+                            ? ` → ${formatIndianDate(l.end_date)}`
+                            : ""}
+                        </span>
+                        <span>·</span>
+                        <span>{l.days} day(s)</span>
+                      </>
+                    }
+                    secondary={l.reason}
+                    actions={
+                      <>
+                        <ActionButton
+                          tone="emerald"
+                          busy={busyId === `leave-${l.id}`}
+                          onClick={() => actLeave(l, "approve")}
+                        >
+                          Approve
+                        </ActionButton>
+                        <ActionButton
+                          tone="rose"
+                          busy={busyId === `leave-${l.id}`}
+                          onClick={() => actLeave(l, "reject")}
+                        >
+                          Reject
+                        </ActionButton>
+                      </>
+                    }
+                  />
+                ))}
+              </ul>
+            </Section>
+          )}
 
           {leaves.length > 0 && (
             <Section
@@ -391,15 +477,22 @@ export default function ApprovalsPage() {
 
 function SummaryStrip({
   leaves,
+  emergencyLeaves,
   lateCheckIns,
   reimbursements,
 }: {
   leaves: number;
+  emergencyLeaves: number;
   lateCheckIns: number;
   reimbursements: number;
 }) {
+  // Show the emergency tile only when it has count > 0 so the strip
+  // stays a clean 3-col on quiet days. When emergency exists, slide
+  // it to the front in a 4-col layout.
+  const showEmergency = emergencyLeaves > 0;
   return (
-    <div className="grid grid-cols-3 gap-3">
+    <div className={`grid gap-3 ${showEmergency ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+      {showEmergency && <Tile label="🚨 Emergency" value={emergencyLeaves} tone="rose" />}
       <Tile label="Leaves" value={leaves} tone="indigo" />
       <Tile label="Late check-ins" value={lateCheckIns} tone="amber" />
       <Tile label="Reimbursements" value={reimbursements} tone="emerald" />
@@ -414,12 +507,13 @@ function Tile({
 }: {
   label: string;
   value: number;
-  tone: "indigo" | "amber" | "emerald";
+  tone: "indigo" | "amber" | "emerald" | "rose";
 }) {
   const palette = {
     indigo: "border-indigo-200 bg-indigo-50 text-indigo-700",
     amber: "border-amber-200 bg-amber-50 text-amber-700",
     emerald: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    rose: "border-rose-300 bg-rose-50 text-rose-700",
   }[tone];
   return (
     <div className={`rounded-xl border ${palette} p-4`}>
@@ -439,13 +533,16 @@ function Section({
 }: {
   title: string;
   count: number;
-  tone: "indigo" | "amber" | "emerald";
+  tone: "indigo" | "amber" | "emerald" | "rose";
   children: React.ReactNode;
 }) {
   const borderColor = {
     indigo: "border-indigo-200",
     amber: "border-amber-200",
     emerald: "border-emerald-200",
+    // Rose for the emergency-leaves section — a thicker visual cue
+    // so the admin reads "urgent" before reading the heading.
+    rose: "border-2 border-rose-300",
   }[tone];
   return (
     <section className={`rounded-2xl border ${borderColor} bg-white p-5`}>
@@ -503,13 +600,14 @@ function Badge({
   tone,
   children,
 }: {
-  tone: "indigo" | "amber" | "emerald";
+  tone: "indigo" | "amber" | "emerald" | "rose";
   children: React.ReactNode;
 }) {
   const palette = {
     indigo: "bg-indigo-100 text-indigo-700",
     amber: "bg-amber-100 text-amber-700",
     emerald: "bg-emerald-100 text-emerald-700",
+    rose: "bg-rose-100 text-rose-700 font-bold",
   }[tone];
   return (
     <span

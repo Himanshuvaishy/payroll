@@ -55,6 +55,80 @@ defmodule Payroll.Notifications do
   end
 
   @doc """
+  Urgent variant of `leave_applied/2` for Emergency Leave. Same fan-out
+  (every admin/owner of the company) but:
+
+    * 🚨 prefix in title + body so it's unmissable
+    * SMS path is direct via `Payroll.SMS.Twilio.send` (bypasses
+      NOTIFY_PREFERENCE) — same reasoning as OTPs: too important to
+      lose to a whatsapp_only flag
+    * No dedupe window — every emergency rings the bell every time
+  """
+  def emergency_leave_applied(company_id, %{
+        leave_request_id: req_id,
+        employee_id: emp_id,
+        employee_name: employee_name,
+        start_date: sd,
+        end_date: ed,
+        days: days,
+        reason: reason
+      }) do
+    title = "🚨 EMERGENCY LEAVE — #{employee_name}"
+
+    body =
+      "#{employee_name} filed an emergency leave for #{sd}" <>
+        if(Date.compare(sd, ed) == :eq, do: "", else: " → #{ed}") <>
+        " (#{days} day(s))." <>
+        if(reason && reason != "", do: " Reason: #{reason}", else: "")
+
+    link = "/admin/employees/#{emp_id}"
+
+    data = %{
+      "leave_request_id" => req_id,
+      "employee_id" => emp_id,
+      "employee_name" => employee_name,
+      "start_date" => to_string(sd),
+      "end_date" => to_string(ed),
+      "days" => to_string(days),
+      "reason" => reason || "",
+      "urgent" => "true",
+      "link" => link
+    }
+
+    # In-app fan-out for the bell + admin dashboard
+    notify_admins(company_id, "emergency_leave_applied", title, body, data, link)
+
+    # Force-direct SMS to every admin so they get pinged even if
+    # NOTIFY_PREFERENCE=whatsapp_only or the WhatsApp template
+    # silently fails (Twilio Sandbox sometimes returns OK without
+    # delivering). Same defence as the OTP path.
+    sms_url = "https://payroll.amigo.gg" <> link
+    sms_body = "#{title}: #{body} #{sms_url}"
+
+    admin_users =
+      from(m in Membership,
+        join: u in User,
+        on: m.user_id == u.id,
+        where: m.company_id == ^company_id and m.active == true and m.role in ["owner", "admin"],
+        select: u
+      )
+      |> Repo.all()
+
+    Enum.each(admin_users, fn user ->
+      if user.phone do
+        try do
+          Payroll.SMS.Twilio.send(user.phone, sms_body)
+        rescue
+          e ->
+            Logger.error("[emergency_leave_applied] SMS to #{user.phone} failed: #{inspect(e)}")
+        end
+      end
+    end)
+
+    :ok
+  end
+
+  @doc """
   Notify the employee that their leave was approved/rejected.
   """
   def leave_status_changed(employee_user_id, company_id, status, details) when is_integer(employee_user_id) do

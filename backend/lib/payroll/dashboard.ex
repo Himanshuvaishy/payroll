@@ -101,6 +101,11 @@ defmodule Payroll.Dashboard do
 
     upcoming_leaves = upcoming_leaves(employee, today)
 
+    # Holidays declared by admin. Drives the "Today is a holiday"
+    # banner on every employee's dashboard + a small "Upcoming
+    # holidays" card so staff can plan around them.
+    {today_holiday, upcoming_holidays} = holidays_for_employee(scope, today)
+
     total_absent_days =
       absent_history
       |> Enum.map(&Decimal.new(to_string(&1.days || "0")))
@@ -147,6 +152,15 @@ defmodule Payroll.Dashboard do
         # has passed (no more rows match).
         upcoming: upcoming_leaves
       },
+      holiday: %{
+        # Non-nil iff today is a company holiday — admin declared this
+        # date off via /admin/holidays. The frontend shows a 🎉 banner
+        # so the employee knows not to check in. Mirrors the snapshot
+        # cron / auto-mark-absent logic which already skips holidays.
+        today: today_holiday,
+        # Next ~30 days of upcoming holidays for the planning card.
+        upcoming: upcoming_holidays
+      },
       pay: %{
         latest_payslip:
           if(latest_payslip,
@@ -172,6 +186,30 @@ defmodule Payroll.Dashboard do
         shift: employee.shift
       }
     }
+  end
+
+  # Returns `{today_holiday_or_nil, upcoming_holidays}` for the
+  # employee's company. `today_holiday` is a `%{name, date}` if the
+  # given `today` is a holiday, else nil. `upcoming` is the next 30
+  # days of holidays (including today). Used by `for_employee/2` to
+  # drive the dashboard holiday banner.
+  defp holidays_for_employee(%Scope{} = scope, %Date{} = today) do
+    company_id = Scope.company_id(scope)
+    horizon = Date.add(today, 30)
+
+    rows =
+      from(h in Holiday,
+        where:
+          h.company_id == ^company_id and h.date >= ^today and h.date <= ^horizon,
+        order_by: [asc: h.date],
+        select: %{id: h.id, name: h.name, date: h.date}
+      )
+      |> Repo.all()
+
+    today_holiday = Enum.find(rows, &(Date.compare(&1.date, today) == :eq))
+    upcoming = Enum.reject(rows, &(Date.compare(&1.date, today) == :eq))
+
+    {today_holiday, upcoming}
   end
 
   # Returns a {monthly_gross, monthly_deductions, monthly_net,
@@ -264,15 +302,20 @@ defmodule Payroll.Dashboard do
         )
         |> Repo.all()
         |> Enum.map(fn r ->
+          is_emergency? = r.leave_type && r.leave_type.code == "EML"
+
           %{
-            kind: "leave",
+            # Emergency leaves get a distinct kind so the admin
+            # dashboard can surface them at the top with a 🚨 badge.
+            # Regular pending leaves stay under kind: "leave".
+            kind: if(is_emergency?, do: "emergency_leave", else: "leave"),
             id: r.id,
             employee: %{
               id: r.employee.id,
               employee_code: r.employee.employee_code,
               name: r.employee.user && r.employee.user.name
             },
-            leave_type: r.leave_type && %{id: r.leave_type.id, name: r.leave_type.name},
+            leave_type: r.leave_type && %{id: r.leave_type.id, name: r.leave_type.name, code: r.leave_type.code},
             start_date: r.start_date,
             end_date: r.end_date,
             days: r.days,
@@ -356,7 +399,7 @@ defmodule Payroll.Dashboard do
   """
   def admin_pending_approvals_summary(%Scope{} = scope) do
     if not Scope.admin?(scope) do
-      %{total: 0, leaves: 0, late_reviews: 0, reimbursements: 0}
+      %{total: 0, leaves: 0, emergency_leaves: 0, late_reviews: 0, reimbursements: 0}
     else
       company_id = Scope.company_id(scope)
 
@@ -373,9 +416,26 @@ defmodule Payroll.Dashboard do
         from(r in LeaveRequest,
           join: e in Employee,
           on: r.employee_id == e.id,
+          left_join: lt in assoc(r, :leave_type),
           where:
             e.company_id == ^company_id and r.status == "pending" and
-              r.inserted_at > ^leaves_after,
+              r.inserted_at > ^leaves_after and
+              (is_nil(lt.code) or lt.code != "EML"),
+          select: count(r.id)
+        )
+        |> Repo.one()
+
+      # Emergency leaves are counted separately so the dashboard
+      # can render a 🚨 callout that's louder than the regular
+      # pending-leaves badge.
+      emergency_leaves =
+        from(r in LeaveRequest,
+          join: e in Employee,
+          on: r.employee_id == e.id,
+          join: lt in assoc(r, :leave_type),
+          where:
+            e.company_id == ^company_id and r.status == "pending" and
+              r.inserted_at > ^leaves_after and lt.code == "EML",
           select: count(r.id)
         )
         |> Repo.one()
@@ -411,8 +471,9 @@ defmodule Payroll.Dashboard do
         |> Repo.one()
 
       %{
-        total: leaves + late_reviews + reimbursements,
+        total: leaves + emergency_leaves + late_reviews + reimbursements,
         leaves: leaves,
+        emergency_leaves: emergency_leaves,
         late_reviews: late_reviews,
         reimbursements: reimbursements
       }

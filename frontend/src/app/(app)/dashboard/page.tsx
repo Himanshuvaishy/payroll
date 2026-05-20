@@ -68,6 +68,7 @@ type PendingApproval = {
 type ApprovalsSummary = {
   total: number;
   leaves: number;
+  emergency_leaves?: number;
   late_reviews: number;
   reimbursements: number;
 };
@@ -142,6 +143,15 @@ type DashboardData = {
       status: "approved" | "pending";
       leave_type: string | null;
     }[];
+  };
+  holiday?: {
+    // Non-null only when today is a holiday at this company. Drives
+    // the "🎉 Today is a holiday" banner so the employee knows
+    // they don't need to check in.
+    today: { id: number; name: string; date: string } | null;
+    // Next ~30 days of upcoming holidays — small list shown under
+    // the leave section so staff can plan around them.
+    upcoming: { id: number; name: string; date: string }[];
   };
   pay: {
     latest_payslip: {
@@ -251,6 +261,72 @@ export default function DashboardPage() {
           consistent sections. Keeping the strip here was duplicating
           the same actions in two places and made the dashboard noisy
           when many items were pending. */}
+
+      {/* Emergency leave callout — admin-only, only when count > 0.
+          Loud red banner above everything else so the owner sees it
+          the second they open the dashboard. Routes to the approvals
+          page where they can approve/reject. */}
+      {isAdmin && (data.approvals_summary?.emergency_leaves ?? 0) > 0 && (
+        <Link
+          href="/admin/approvals"
+          className="block rounded-2xl border-2 border-rose-300 bg-rose-50 px-4 py-3 sm:px-5 sm:py-4 hover:bg-rose-100 transition"
+        >
+          <div className="flex items-start gap-3">
+            <div className="text-2xl" aria-hidden>🚨</div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm sm:text-base font-semibold text-rose-900">
+                {data.approvals_summary?.emergency_leaves === 1
+                  ? "1 emergency leave needs your attention"
+                  : `${data.approvals_summary?.emergency_leaves} emergency leaves need your attention`}
+              </p>
+              <p className="mt-0.5 text-xs sm:text-sm text-rose-700">
+                Filed by employee after check-in. Tap to review.
+              </p>
+            </div>
+            <div className="text-rose-700 text-sm font-medium shrink-0">→</div>
+          </div>
+        </Link>
+      )}
+
+      {/* Holiday banner — shown to BOTH admins and employees when
+          today is a company holiday. Reads from the server-driven
+          dashboard payload (Dashboard.for_employee/2) so it stays
+          in sync with whatever the admin declared on /admin/holidays. */}
+      {data.holiday?.today && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 sm:px-5 sm:py-4">
+          <div className="flex items-start gap-3">
+            <div className="text-2xl" aria-hidden>🎉</div>
+            <div className="min-w-0">
+              <p className="text-sm sm:text-base font-semibold text-amber-900">
+                Today is a holiday — {data.holiday.today.name}
+              </p>
+              <p className="mt-0.5 text-xs sm:text-sm text-amber-800">
+                Declared by your admin. No check-in needed today.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upcoming holidays — small inline pill list. Only shown if
+          there are any in the next 30 days, doesn't clutter
+          dashboards for companies with no upcoming days off. */}
+      {data.holiday?.upcoming && data.holiday.upcoming.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 sm:px-5 sm:py-4">
+          <p className="text-xs uppercase tracking-wide text-slate-500">Upcoming holidays</p>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {data.holiday.upcoming.slice(0, 5).map((h) => (
+              <li
+                key={h.id}
+                className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-900"
+              >
+                <span className="font-medium">{h.name}</span>
+                <span className="ml-1.5 text-amber-700">· {formatIndianDate(h.date)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* TOP STATS */}
       {isOwner ? (

@@ -184,11 +184,22 @@ defmodule Payroll.Attendance do
     # Frontend (web + mobile) also enforces this, but if a request
     # bypasses the UI (direct API call / curl / older mobile build),
     # we still need the data to be useful for admin review.
+    #
+    # Emergency Leave has its own gate: employee must have a check-in
+    # for `start_date` and the date must be today (strict). Mirrors
+    # the picker behaviour but the backend is the source of truth
+    # (a direct curl POST would otherwise sneak past).
     with :ok <- check_other_needs_reason(attrs),
+         :ok <- check_emergency_leave_gate(attrs),
          :ok <- check_monthly_quota(attrs) do
       case %LeaveRequest{} |> LeaveRequest.changeset(attrs) |> Repo.insert() do
-        {:ok, r} -> {:ok, Repo.preload(r, [employee: :user, leave_type: []])}
-        err -> err
+        {:ok, r} ->
+          r = Repo.preload(r, [employee: :user, leave_type: []])
+          maybe_notify_emergency(scope, r)
+          {:ok, r}
+
+        err ->
+          err
       end
     else
       {:error, :other_needs_reason} ->
@@ -198,6 +209,28 @@ defmodule Payroll.Attendance do
           |> Ecto.Changeset.add_error(
             :reason,
             "is required for 'Other' leave type"
+          )
+
+        {:error, %{cs | action: :insert}}
+
+      {:error, :eml_requires_today} ->
+        cs =
+          %LeaveRequest{}
+          |> LeaveRequest.changeset(attrs)
+          |> Ecto.Changeset.add_error(
+            :start_date,
+            "Emergency leave is only available for today. For other dates use 'Other' leave."
+          )
+
+        {:error, %{cs | action: :insert}}
+
+      {:error, :eml_requires_checkin} ->
+        cs =
+          %LeaveRequest{}
+          |> LeaveRequest.changeset(attrs)
+          |> Ecto.Changeset.add_error(
+            :leave_type_id,
+            "Emergency leave is only available after you check in for today."
           )
 
         {:error, %{cs | action: :insert}}
@@ -216,6 +249,104 @@ defmodule Payroll.Attendance do
         {:error, %{cs | action: :insert}}
     end
   end
+
+  # Emergency-leave gate: type must be EML, start_date must be today
+  # (IST-anchored operational day), and an attendance_log must exist
+  # for (employee, today) with check_in_at not nil. Returns :ok if
+  # type is NOT emergency (rule doesn't apply) or all conditions pass.
+  defp check_emergency_leave_gate(attrs) do
+    type = leave_type_for(attrs)
+
+    if type && type.code == "EML" do
+      start_d = parse_date(Map.get(attrs, "start_date"))
+      today = operational_today()
+
+      cond do
+        is_nil(start_d) ->
+          {:error, :eml_requires_today}
+
+        Date.compare(start_d, today) != :eq ->
+          {:error, :eml_requires_today}
+
+        true ->
+          emp_id = parse_int(Map.get(attrs, "employee_id"))
+
+          if emp_id && checked_in_today?(emp_id, today) do
+            :ok
+          else
+            {:error, :eml_requires_checkin}
+          end
+      end
+    else
+      :ok
+    end
+  end
+
+  @doc """
+  Returns true iff the employee has an attendance_log for `date` with a
+  non-nil check_in_at. Used by the emergency-leave gate and the
+  leave-options endpoint that drives the leave-type picker.
+  """
+  def checked_in_today?(employee_id, %Date{} = date) when is_integer(employee_id) do
+    Repo.exists?(
+      from a in AttendanceLog,
+        where:
+          a.employee_id == ^employee_id and a.work_date == ^date and
+            not is_nil(a.check_in_at)
+    )
+  end
+
+  def checked_in_today?(_, _), do: false
+
+  # Cheap notification fan-out — only fires when the leave that was
+  # just inserted is of type EML. Everything else routes through the
+  # normal leave_applied notification path (controller-driven).
+  defp maybe_notify_emergency(_scope, %LeaveRequest{leave_type: %LeaveType{code: "EML"}} = r) do
+    company_id = r.employee && r.employee.company_id
+
+    if company_id do
+      Payroll.Notifications.emergency_leave_applied(company_id, %{
+        leave_request_id: r.id,
+        employee_id: r.employee.id,
+        employee_name: r.employee.user && r.employee.user.name,
+        start_date: r.start_date,
+        end_date: r.end_date,
+        days: r.days,
+        reason: r.reason
+      })
+    end
+
+    :ok
+  end
+
+  defp maybe_notify_emergency(_, _), do: :ok
+
+  defp leave_type_for(attrs) do
+    lt_id = parse_int(Map.get(attrs, "leave_type_id"))
+    if lt_id, do: Repo.get(LeaveType, lt_id), else: nil
+  end
+
+  defp parse_int(n) when is_integer(n), do: n
+
+  defp parse_int(s) when is_binary(s) do
+    case Integer.parse(s) do
+      {n, ""} -> n
+      _ -> nil
+    end
+  end
+
+  defp parse_int(_), do: nil
+
+  defp parse_date(%Date{} = d), do: d
+
+  defp parse_date(s) when is_binary(s) do
+    case Date.from_iso8601(s) do
+      {:ok, d} -> d
+      _ -> nil
+    end
+  end
+
+  defp parse_date(_), do: nil
 
   defp check_other_needs_reason(%{"leave_type_id" => lt_id} = attrs) do
     parsed_lt_id =

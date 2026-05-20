@@ -16,6 +16,10 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
   // declared holidays from the working-day count and to mirror the
   // web behaviour where Sundays + holidays don't burn quota.
   Set<String> _holidays = const {};
+  // Whether the employee has checked in today. Gates the Emergency
+  // Leave option in the picker; backend re-checks on submit so this
+  // is purely UX. Refreshed when the screen loads.
+  bool _checkedInToday = false;
   int? _typeId;
   DateTime? _start;
   DateTime? _end;
@@ -37,6 +41,22 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
     super.initState();
     _loadTypes();
     _loadHolidays();
+    _loadCheckInStatus();
+  }
+
+  Future<void> _loadCheckInStatus() async {
+    try {
+      // /attendance/status returns the user's active log if any.
+      // active.check_in_at + work_date == today → they're checked in.
+      final r = await Api.instance.get('/attendance/status');
+      final data = (r as Map<String, dynamic>)['data'] as Map<String, dynamic>?;
+      final active = data?['active'] as Map<String, dynamic>?;
+      final today = _fmtIso(_today);
+      final wd = active?['work_date'] as String?;
+      setState(() {
+        _checkedInToday = active != null && wd == today;
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadTypes() async {
@@ -120,6 +140,7 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
   }
 
   bool get _isOther => (_selectedType?['code'] as String?) == 'OTH';
+  bool get _isEmergency => (_selectedType?['code'] as String?) == 'EML';
 
   Future<void> _submit() async {
     if (_typeId == null) {
@@ -141,6 +162,13 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
     if (_isOther && _reason.text.trim().length < 3) {
       setState(() => _err =
           "Please write a short reason for 'Other' leave (e.g. wedding, family work).");
+      return;
+    }
+    // Emergency leave also needs a reason — admin gets a 🚨 ping
+    // and needs to know why immediately.
+    if (_isEmergency && _reason.text.trim().length < 3) {
+      setState(() => _err =
+          "Please write a short reason for the emergency.");
       return;
     }
     setState(() {
@@ -192,23 +220,46 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
             isExpanded: true,
             underline: const SizedBox(),
             dropdownColor: kBg,
-            // Employees see only Sick Leave + Other in the picker.
-            // Casual / Earned / LOP stay in the system (admin uses
-            // them when manually marking leave for someone), but
-            // self-serve apply forces an explicit choice between
-            // illness and "everything else with a reason".
+            // Employees see Sick Leave + Other always, plus
+            // Emergency Leave (EML) only if they've checked in today.
+            // Backend re-validates on submit so this is purely UX.
             items: _types
                 .where((t) {
                   final code = (t as Map)['code']?.toString();
-                  return code == 'SL' || code == 'OTH';
+                  if (code == 'SL' || code == 'OTH') return true;
+                  if (code == 'EML') return _checkedInToday;
+                  return false;
                 })
-                .map((t) => DropdownMenuItem<int>(
-                      value: (t as Map)['id'] as int,
-                      child: Text(t['name'].toString(),
-                          style: const TextStyle(color: kText)),
-                    ))
+                .map((t) {
+                  final code = (t as Map)['code']?.toString();
+                  final isEml = code == 'EML';
+                  return DropdownMenuItem<int>(
+                    value: (t as Map)['id'] as int,
+                    child: Text(
+                      isEml
+                          ? '🚨 ${t['name']}'
+                          : t['name'].toString(),
+                      style: TextStyle(
+                        color: isEml ? kRose : kText,
+                        fontWeight: isEml ? FontWeight.w600 : FontWeight.normal,
+                      ),
+                    ),
+                  );
+                })
                 .toList(),
-            onChanged: (v) => setState(() => _typeId = v),
+            onChanged: (v) {
+              setState(() {
+                _typeId = v;
+                // Emergency leave is always for TODAY only — lock
+                // both dates the moment EML is picked so the user
+                // can't end up with a stale future date after
+                // switching from another type.
+                if (_isEmergency) {
+                  _start = _today;
+                  _end = _today;
+                }
+              });
+            },
           ),
         ),
         const SizedBox(height: 16),

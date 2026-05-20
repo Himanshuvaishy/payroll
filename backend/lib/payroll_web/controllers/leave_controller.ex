@@ -13,6 +13,70 @@ defmodule PayrollWeb.LeaveController do
     })
   end
 
+  @doc """
+  Filtered leave-type list for the current user on `?date=YYYY-MM-DD`
+  (defaults to today's IST operational date). Drives the apply-leave
+  picker on web + mobile so EML only appears when the employee has
+  checked in today.
+
+  Returns the same shape as `list_types` but filtered. Always allowed
+  to call. If no employee record (e.g. owner with no employee row)
+  EML is excluded — owners don't check in so they shouldn't see it.
+  """
+  def leave_options(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
+    requested_date =
+      case params["date"] do
+        d when is_binary(d) ->
+          case Date.from_iso8601(d) do
+            {:ok, parsed} -> parsed
+            _ -> ist_today()
+          end
+
+        _ ->
+          ist_today()
+      end
+
+    types = Attendance.list_leave_types(scope)
+
+    emp = HR.get_employee_for_user(scope, user.id)
+    today = ist_today()
+    is_today? = Date.compare(requested_date, today) == :eq
+
+    checked_in_today? =
+      cond do
+        is_nil(emp) -> false
+        not is_today? -> false
+        true -> Attendance.checked_in_today?(emp.id, today)
+      end
+
+    filtered =
+      Enum.filter(types, fn t ->
+        case t.code do
+          "EML" -> checked_in_today?
+          _ -> true
+        end
+      end)
+
+    json(conn, %{
+      data:
+        Enum.map(
+          filtered,
+          &Map.take(&1, [:id, :name, :code, :annual_quota, :monthly_quota])
+        ),
+      meta: %{
+        date: Date.to_string(requested_date),
+        checked_in_today: checked_in_today?,
+        eml_available: Enum.any?(filtered, &(&1.code == "EML"))
+      }
+    })
+  end
+
+  defp ist_today do
+    DateTime.utc_now()
+    |> DateTime.add(5 * 3600 + 30 * 60, :second)
+    |> DateTime.to_date()
+  end
+
   def create_type(%{assigns: %{scope: scope}} = conn, params) do
     if not Scope.admin?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})

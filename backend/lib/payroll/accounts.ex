@@ -40,13 +40,19 @@ defmodule Payroll.Accounts do
       |> Repo.one()
 
     if is_nil(existing) do
-      # Only two types are exposed to employees now: Sick Leave + Other.
-      # Quotas left blank — apply-anytime policy. Loss-of-Pay isn't a leave
-      # type anymore; it's a per-leave flag (`lop_days` on the request) that
-      # the admin sets at approval time when the leave should be unpaid.
+      # Three types exposed to employees:
+      #   * SL  — Sick Leave (planned, can be future-dated)
+      #   * OTH — Other (catch-all, can be future-dated)
+      #   * EML — Emergency Leave (today only, gated by check-in,
+      #          triggers urgent admin notification)
+      # Quotas left blank — apply-anytime policy. Loss-of-Pay isn't a
+      # leave type anymore; it's a per-leave flag (`lop_days` on the
+      # request) that the admin sets at approval time when the leave
+      # should be unpaid.
       defaults = [
         %{code: "SL", name: "Sick Leave", annual_quota: nil, monthly_quota: nil},
-        %{code: "OTH", name: "Other", annual_quota: nil, monthly_quota: nil}
+        %{code: "OTH", name: "Other", annual_quota: nil, monthly_quota: nil},
+        %{code: "EML", name: "Emergency Leave", annual_quota: nil, monthly_quota: nil}
       ]
 
       Enum.each(defaults, fn d ->

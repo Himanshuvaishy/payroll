@@ -410,6 +410,7 @@ export default function AttendancePage() {
           types={types}
           usage={usage}
           holidays={holidays}
+          activeCheckIn={attendance?.active ?? null}
           onCreated={() => {
             setShowForm(false);
             void load();
@@ -841,11 +842,13 @@ function NewLeaveForm({
   types,
   usage,
   holidays,
+  activeCheckIn,
   onCreated,
 }: {
   types: LeaveType[];
   usage: LeaveUsage[];
   holidays: Holiday[];
+  activeCheckIn: AttendanceLog | null;
   onCreated: () => void;
 }) {
   const [leaveTypeId, setLeaveTypeId] = useState<number | "">("");
@@ -901,17 +904,37 @@ function NewLeaveForm({
   const wouldExceed =
     monthlyQuota !== null && requestedDays > 0 && usedThisMonth + requestedDays > monthlyQuota;
 
-  // Employee-facing leave picker shows only Sick Leave + Other.
-  // Casual / Earned / Loss-of-Pay are admin-only categorisations
-  // (admin uses them when manually marking leave for someone). For
-  // self-serve apply, the staff member just picks Sick (illness) or
-  // Other (anything else — must give a reason). Keeps the dropdown
-  // small + forces an explanation for non-sick days.
-  const employeePickerTypes = types.filter(
-    (t) => t.code === "SL" || t.code === "OTH",
-  );
+  // Employee-facing leave picker shows Sick Leave + Other always,
+  // and Emergency Leave (EML) only when:
+  //   * the user has an open check-in for today (activeCheckIn is set
+  //     and its work_date is today)
+  // Backend enforces the same rule on submit — this is the UX layer.
+  const checkedInToday = (() => {
+    if (!activeCheckIn) return false;
+    const wd = activeCheckIn.work_date;
+    return wd === todayIso;
+  })();
+
+  const employeePickerTypes = types.filter((t) => {
+    if (t.code === "SL" || t.code === "OTH") return true;
+    if (t.code === "EML") return checkedInToday;
+    return false;
+  });
+
   const selectedType = types.find((t) => t.id === leaveTypeId);
   const isOther = selectedType?.code === "OTH";
+  const isEmergency = selectedType?.code === "EML";
+
+  // EML locks the date range to today (single day). Force the dates
+  // whenever EML becomes the selected type so the user can't end up
+  // with a stale future date in start/end after switching.
+  useEffect(() => {
+    if (isEmergency) {
+      if (startDate !== todayIso) setStartDate(todayIso);
+      if (endDate !== todayIso) setEndDate(todayIso);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEmergency]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -933,6 +956,12 @@ function NewLeaveForm({
     // and admin needs context to approve).
     if (isOther && reason.trim().length < 3) {
       setErr("Please write a short reason for 'Other' leave.");
+      return;
+    }
+    // Emergency Leave also needs a reason — admin sees the 🚨 ping
+    // and needs to know why immediately ("Father in hospital", etc).
+    if (isEmergency && reason.trim().length < 3) {
+      setErr("Please write a short reason for the emergency.");
       return;
     }
 
