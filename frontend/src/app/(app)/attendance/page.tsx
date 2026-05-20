@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, FormEvent } from "react";
 import { api, type Employee, type Holiday, type LeaveRequest, type LeaveType, type LeaveUsage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { checkInGreeting, checkOutGreeting } from "@/lib/greeting";
 import { CheckCaptureModal } from "./check-capture";
 import { LeaveRequestsTable } from "./admin-leaves";
 import { DateRangeFilter } from "@/components/date-range-filter";
@@ -83,6 +84,13 @@ export default function AttendancePage() {
   // admin action is needed — just informational.
   const [autoHalfDayInfo, setAutoHalfDayInfo] = useState<{
     admins: { name: string | null; phone: string | null; email: string | null }[];
+  } | null>(null);
+  // Set after a NORMAL on-time check-in / check-out so the green
+  // greeting modal pops with the time-of-day-aware message. Auto-
+  // dismisses after a couple of seconds OR the user can tap "Got it".
+  const [greeting, setGreeting] = useState<{
+    kind: "in" | "out";
+    name: string | null;
   } | null>(null);
 
   async function load() {
@@ -168,15 +176,19 @@ export default function AttendancePage() {
       setCheckMode(null);
       setNeedsReason(false);
 
-      // Two post-check-in outcomes the backend signals (mutually exclusive):
-      //   auto_half_day: 3+ hours past shift start → auto-marked half day,
-      //                  no admin action needed. Show orange info modal.
-      //   needs_review:  late but within 3 hours → pending admin review.
-      //                  Show the yellow "we'll let admin know" modal.
+      // Three mutually-exclusive post-check-in outcomes:
+      //   auto_half_day: 3+ hours past shift start → orange modal
+      //   needs_review:  late but within 3 hours → yellow modal
+      //   neither:       normal on-time → green greeting modal
       if (res?.auto_half_day && res.admins && res.admins.length > 0) {
         setAutoHalfDayInfo({ admins: res.admins });
       } else if (res?.needs_review && res.admins && res.admins.length > 0) {
         setPendingReviewInfo({ admins: res.admins });
+      } else {
+        // On-time check-in / normal check-out — show the greeting toast.
+        // Time-of-day text comes from lib/greeting.ts so web + mobile
+        // stay in lock-step.
+        setGreeting({ kind, name: me?.user.name ?? null });
       }
 
       await load();
@@ -232,6 +244,14 @@ export default function AttendancePage() {
         <AutoHalfDayModal
           admins={autoHalfDayInfo.admins}
           onClose={() => setAutoHalfDayInfo(null)}
+        />
+      )}
+
+      {greeting && (
+        <GreetingModal
+          kind={greeting.kind}
+          name={greeting.name}
+          onClose={() => setGreeting(null)}
         />
       )}
 
@@ -532,6 +552,66 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Friendly time-of-day-aware greeting modal shown after a normal
+ * on-time check-in or a regular check-out. Auto-dismisses after
+ * ~2.5 seconds so it never blocks the employee from leaving the
+ * page, but they can tap "Got it" to close earlier.
+ *
+ * Copy comes from lib/greeting.ts — same source the mobile app
+ * uses, so the message is identical across surfaces.
+ */
+function GreetingModal({
+  kind,
+  name,
+  onClose,
+}: {
+  kind: "in" | "out";
+  name: string | null;
+  onClose: () => void;
+}) {
+  const { emoji, headline, subtitle } =
+    kind === "in" ? checkInGreeting(name) : checkOutGreeting(name);
+
+  // Auto-dismiss after 2.5s. Cleared on unmount so we don't fire
+  // setState on a gone component.
+  useEffect(() => {
+    const t = window.setTimeout(onClose, 2500);
+    return () => window.clearTimeout(t);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-emerald-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="bg-emerald-50 border-b border-emerald-200 rounded-t-2xl px-5 py-5 text-center">
+          <div className="text-4xl" aria-hidden>
+            {emoji}
+          </div>
+          <h3 className="mt-2 text-lg font-semibold text-emerald-900">
+            {headline}
+          </h3>
+          <p className="mt-1 text-sm text-emerald-800">{subtitle}</p>
+        </div>
+        <div className="p-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400"
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -880,6 +960,41 @@ function ClockCard({
   const off = attendance?.off_today;
   const todayShift = attendance?.today_shift;
 
+  // Detect "day already complete" — they checked in AND out today.
+  // Pre-fix UX: card just read "You haven't checked in yet" with
+  // [Check in] enabled, which was confusing — they HAD worked today,
+  // just finished. New UX: show a green "Day complete" summary, plus
+  // a less prominent "Check in again" link in case they're starting
+  // a second session (split shift / came back).
+  const todayIso = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  const completedToday =
+    !active
+      ? (attendance?.recent ?? []).find(
+          (l) => l.work_date === todayIso && !!l.check_out_at
+        )
+      : undefined;
+
+  function fmtHHMM(iso: string): string {
+    const d = new Date(iso);
+    return d.toLocaleTimeString("en-IN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    });
+  }
+
+  function fmtDuration(inIso: string, outIso: string): string {
+    const sec = Math.max(0, Math.floor((new Date(outIso).getTime() - new Date(inIso).getTime()) / 1000));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (h === 0) return `${m}m`;
+    if (m === 0) return `${h}h`;
+    return `${h}h ${m}m`;
+  }
+
   // On Sundays / company holidays, the backend rejects fresh check-in
   // and check-out attempts. Disable both buttons so the employee can't
   // try (and we surface a friendly banner instead). We still allow
@@ -891,7 +1006,7 @@ function ClockCard({
 
   return (
     <section className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center">
-      <div>
+      <div className="min-w-0">
         <h2 className="text-sm font-semibold">Today</h2>
         {/* Per-day shift override notice. Renders only when admin
             flipped the employee's shift for today — staff sees a
@@ -912,22 +1027,46 @@ function ClockCard({
           <p className="mt-1 text-sm text-slate-400">
             Checked in at{" "}
             <span className="font-medium text-emerald-700">
-              {new Date(active!.check_in_at).toLocaleTimeString()}
+              {fmtHHMM(active!.check_in_at)}
             </span>
           </p>
+        ) : completedToday ? (
+          <div className="mt-1 space-y-0.5">
+            <p className="text-sm font-medium text-emerald-700">
+              <span aria-hidden>✓ </span>
+              You&apos;ve completed your work today
+            </p>
+            <p className="text-xs text-slate-600">
+              In <span className="font-medium text-slate-800">{fmtHHMM(completedToday.check_in_at)}</span>
+              {" · "}Out <span className="font-medium text-slate-800">{fmtHHMM(completedToday.check_out_at!)}</span>
+              {" · "}
+              <span className="font-medium text-slate-800">
+                {fmtDuration(completedToday.check_in_at, completedToday.check_out_at!)}
+              </span>{" "}
+              worked
+            </p>
+          </div>
         ) : (
           <p className="mt-1 text-sm text-slate-600">You haven&apos;t checked in yet.</p>
         )}
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex gap-2 shrink-0">
+        {/* When today is already complete, the second-session check-in
+            stays available BUT visually de-emphasised (outline rather
+            than solid green). Most days the employee shouldn't be
+            tapping it after they've already finished. */}
         <button
           onClick={onCheckIn}
           disabled={checkInDisabled}
-          title={offDayActive ? off!.message : undefined}
-          className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-30"
+          title={offDayActive ? off!.message : completedToday ? "Start a new session for today" : undefined}
+          className={
+            completedToday
+              ? "rounded-lg border border-emerald-400 bg-white px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-30"
+              : "rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-30"
+          }
         >
-          Check in
+          {completedToday ? "Check in again" : "Check in"}
         </button>
         <button
           onClick={onCheckOut}

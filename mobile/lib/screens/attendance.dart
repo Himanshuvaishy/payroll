@@ -8,6 +8,7 @@ import 'package:table_calendar/table_calendar.dart';
 
 import '../api.dart';
 import '../auth.dart';
+import '../greeting.dart';
 import '../i18n.dart';
 import '../theme.dart';
 import 'leave_apply.dart';
@@ -137,14 +138,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         }
       }
 
-      // Three post-check-in outcomes the backend signals:
-      //   1. auto_half_day: 3+ hours past shift start, status was
-      //      automatically set to half_day. Show a clear info dialog
-      //      so the employee knows their day was halved.
-      //   2. needs_review: late but within the 3-hour window —
-      //      pending admin decision. Show the existing yellow dialog
-      //      with admin contact info.
-      //   3. Neither: normal approved check-in, no dialog needed.
+      // Four post-check-in outcomes the backend signals:
+      //   1. auto_half_day: 3+ hours past shift start → orange dialog
+      //   2. needs_review:  late but within 3 hours → yellow dialog
+      //   3. neither (and check-IN):  normal on-time → green greeting
+      //   4. neither (and check-OUT): show goodbye greeting
       if (resp is Map<String, dynamic>) {
         final admins =
             (resp['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
@@ -152,6 +150,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           if (mounted) await _showAutoHalfDayDialog(admins);
         } else if (resp['needs_review'] == true) {
           if (mounted) await _showPendingReviewDialog(admins);
+        } else {
+          // Normal on-time. Show the time-of-day greeting via the
+          // mobile dart helper (same time bands as web/lib/greeting.ts
+          // so the messages stay in lock-step across surfaces).
+          if (mounted) _showGreetingSnack(kind);
         }
       }
 
@@ -165,6 +168,46 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Quick green snackbar with the time-of-day greeting. Replaces
+  /// the previous mute "Checked in at X" message and matches the
+  /// web's GreetingModal one-to-one.
+  void _showGreetingSnack(String kind) {
+    final name = Auth.instance.me?.name;
+    final g = kind == 'in' ? checkInGreeting(name) : checkOutGreeting(name);
+
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: kEmerald,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.all(12),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14)),
+        duration: const Duration(seconds: 4),
+        content: Row(children: [
+          Text(g.emoji, style: const TextStyle(fontSize: 24)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(g.headline,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(g.subtitle,
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: 12)),
+                ]),
+          ),
+        ]),
+      ),
+    );
   }
 
   /// Shown when the backend auto-marked today's check-in as half day
@@ -1108,14 +1151,72 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             style: TextStyle(color: kSubText, fontSize: 12),
           ),
         ] else
-          Text(
-            active == null
-                ? "You haven't checked in yet."
-                : active['check_out_at'] == null
-                    ? 'Checked in. Remember to check out at end of day.'
-                    : 'You are done for today.',
-            style: const TextStyle(color: kText, fontSize: 14),
-          ),
+          () {
+            // Detect "day already complete today" — active is null
+            // (no open log) AND today's recent log has check_out_at.
+            // Before this branch, the card just said "You haven't
+            // checked in yet" after checkout — misleading because
+            // they HAD worked today, just finished.
+            final recent = (_status?['data']?['recent'] as List?) ?? const [];
+            final todayIso =
+                '${DateTime.now().year.toString().padLeft(4, '0')}-'
+                '${DateTime.now().month.toString().padLeft(2, '0')}-'
+                '${DateTime.now().day.toString().padLeft(2, '0')}';
+            Map<String, dynamic>? completedToday;
+            if (active == null) {
+              for (final l in recent) {
+                final m = l as Map<String, dynamic>;
+                if (m['work_date'] == todayIso && m['check_out_at'] != null) {
+                  completedToday = m;
+                  break;
+                }
+              }
+            }
+
+            String fmtHM(String iso) {
+              final t = DateTime.parse(iso).toLocal();
+              final h12 = t.hour == 0
+                  ? 12
+                  : t.hour > 12
+                      ? t.hour - 12
+                      : t.hour;
+              final mm = t.minute.toString().padLeft(2, '0');
+              final ap = t.hour >= 12 ? 'PM' : 'AM';
+              return '$h12:$mm $ap';
+            }
+
+            if (active != null && active['check_out_at'] == null) {
+              return Text(
+                'Checked in at ${fmtHM(active['check_in_at'])}. Remember to check out at end of day.',
+                style: const TextStyle(color: kText, fontSize: 14),
+              );
+            }
+            if (completedToday != null) {
+              return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: const [
+                      Text('✓ ', style: TextStyle(color: kEmerald, fontSize: 14)),
+                      Expanded(
+                        child: Text("You've completed your work today",
+                            style: TextStyle(
+                                color: kEmerald,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                    ]),
+                    const SizedBox(height: 2),
+                    Text(
+                      'In ${fmtHM(completedToday['check_in_at'])} · Out ${fmtHM(completedToday['check_out_at'])}',
+                      style: const TextStyle(color: kSubText, fontSize: 12),
+                    ),
+                  ]);
+            }
+            return const Text(
+              "You haven't checked in yet.",
+              style: TextStyle(color: kText, fontSize: 14),
+            );
+          }(),
         const SizedBox(height: 14),
         Row(children: [
           Expanded(
