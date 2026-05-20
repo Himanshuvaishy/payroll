@@ -78,7 +78,13 @@ defmodule Payroll.Dashboard do
     salary_structure = PayrollCtx.get_active_salary_structure(employee.id)
 
     since_joining_stats = since_joining(scope, employee, today)
-    late_history = late_marks_since_joining(employee, today, late_after)
+    # Use the scope-aware variant so each historical log is judged
+    # against ITS day's effective shift cutoff, not today's. Without
+    # this, an employee moved morning → evening today would have
+    # their entire late history re-evaluated against the evening
+    # cutoff (3:15 PM) → most April mornings would look "not late"
+    # because they were before 15:15 IST.
+    late_history = late_marks_since_joining(scope, employee, today)
     # Real leave/admin-marked-absent rows from the DB.
     #
     # Note: the dashboard used to also synthesise "ghost absences"
@@ -568,6 +574,18 @@ defmodule Payroll.Dashboard do
   @doc """
   All late check-ins since the employee's joining date — each row carries
   the reason the employee gave (if any) plus the actual check-in time.
+
+  Per-log late-cutoff resolution: each historical log is evaluated
+  against its OWN day's effective shift cutoff, not today's. So if
+  Atul was on morning shift in April (cutoff 7:15 AM) and got moved
+  to evening on 12 May (cutoff 3:15 PM), the April logs are filtered
+  against 7:15 and the 12 May log against 3:15.
+
+  The 4-arity version below accepts an explicit scope and is what
+  callers should prefer. The 3-arity version is kept for backward
+  compatibility with old callsites — falls back to a single cutoff
+  (same behaviour as before, slightly wrong if there are overrides
+  in the period, but unlikely to break anything).
   """
   def late_marks_since_joining(%Employee{date_of_joining: nil}, _today, _late_after), do: []
 
@@ -594,6 +612,79 @@ defmodule Payroll.Dashboard do
       )
       |> Repo.all()
       |> Enum.filter(fn l -> late?(l.check_in_at, late_after) end)
+    end
+  end
+
+  @doc """
+  Override-aware variant of `late_marks_since_joining/3`. Computes the
+  late_after cutoff per-log by:
+
+    1. Loading all shift_overrides for the employee across [joining..today].
+    2. For each log: effective shift = override.shift if exists for that
+       work_date, else employee.shift.
+    3. Resolve that shift's late_after_time via the Shifts table.
+    4. Apply `late?(check_in_at, per_day_late_after)`.
+
+  Callers (dashboard, employee profile endpoint) should use this
+  instead of the 3-arity version when accuracy matters across
+  override periods.
+  """
+  def late_marks_since_joining(%Scope{} = scope, %Employee{} = emp, %Date{} = today) do
+    joining = emp.date_of_joining
+    cond do
+      is_nil(joining) ->
+        []
+
+      Date.compare(joining, today) == :gt ->
+        []
+
+      true ->
+        overrides = Payroll.HR.shift_overrides_for_employee_range(emp.id, joining, today)
+
+        logs =
+          from(l in AttendanceLog,
+            where:
+              l.employee_id == ^emp.id and l.work_date >= ^joining and
+                l.work_date <= ^today and
+                not is_nil(l.late_reason) and l.late_reason != "" and
+                not like(l.late_reason, "Auto-marked%"),
+            order_by: [desc: l.work_date],
+            select: %{
+              id: l.id,
+              work_date: l.work_date,
+              check_in_at: l.check_in_at,
+              late_reason: l.late_reason,
+              review_status: l.review_status
+            }
+          )
+          |> Repo.all()
+
+        # Per-day late_after — memoised by shift code so we don't
+        # re-resolve 30 days × 1 shifts table lookup.
+        late_after_cache = %{}
+
+        {late_logs, _cache} =
+          Enum.reduce(logs, {[], late_after_cache}, fn log, {acc, cache} ->
+            effective_shift = Map.get(overrides, log.work_date, emp.shift)
+
+            {late_after, cache} =
+              case Map.get(cache, effective_shift) do
+                nil ->
+                  la = late_after_for_shift(scope, effective_shift)
+                  {la, Map.put(cache, effective_shift, la)}
+
+                la ->
+                  {la, cache}
+              end
+
+            if late?(log.check_in_at, late_after) do
+              {[log | acc], cache}
+            else
+              {acc, cache}
+            end
+          end)
+
+        Enum.reverse(late_logs)
     end
   end
 

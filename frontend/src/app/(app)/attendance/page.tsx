@@ -901,6 +901,18 @@ function NewLeaveForm({
   const wouldExceed =
     monthlyQuota !== null && requestedDays > 0 && usedThisMonth + requestedDays > monthlyQuota;
 
+  // Employee-facing leave picker shows only Sick Leave + Other.
+  // Casual / Earned / Loss-of-Pay are admin-only categorisations
+  // (admin uses them when manually marking leave for someone). For
+  // self-serve apply, the staff member just picks Sick (illness) or
+  // Other (anything else — must give a reason). Keeps the dropdown
+  // small + forces an explanation for non-sick days.
+  const employeePickerTypes = types.filter(
+    (t) => t.code === "SL" || t.code === "OTH",
+  );
+  const selectedType = types.find((t) => t.id === leaveTypeId);
+  const isOther = selectedType?.code === "OTH";
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setErr(null);
@@ -914,6 +926,13 @@ function NewLeaveForm({
     }
     if (!startDate || !endDate) {
       setErr("Please pick both From and To dates.");
+      return;
+    }
+    // "Other" leave type requires a reason — that's the whole point
+    // of having it (Sick is self-explanatory; Other could be anything
+    // and admin needs context to approve).
+    if (isOther && reason.trim().length < 3) {
+      setErr("Please write a short reason for 'Other' leave.");
       return;
     }
 
@@ -943,7 +962,7 @@ function NewLeaveForm({
         required
       >
         <option value="">Select…</option>
-        {types.map((t) => (
+        {employeePickerTypes.map((t) => (
           <option key={t.id} value={t.id}>
             {t.name}
           </option>
@@ -963,7 +982,13 @@ function NewLeaveForm({
         onChange={setEndDate}
         min={startDate || todayIso}
       />
-      <Input label="Reason" value={reason} onChange={setReason} />
+      <Input
+        label={isOther ? "Reason *" : "Reason"}
+        value={reason}
+        onChange={setReason}
+        placeholder={isOther ? "e.g. Wedding, family function, personal work" : "Optional"}
+        required={isOther}
+      />
 
       {requestedDays > 0 && startDate && endDate && (
         <div className="md:col-span-4">
@@ -1033,12 +1058,16 @@ function Input({
   onChange,
   type = "text",
   min,
+  placeholder,
+  required,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
   min?: string;
+  placeholder?: string;
+  required?: boolean;
 }) {
   return (
     <label className="block">
@@ -1048,6 +1077,8 @@ function Input({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         min={min}
+        placeholder={placeholder}
+        required={required}
         className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
       />
     </label>

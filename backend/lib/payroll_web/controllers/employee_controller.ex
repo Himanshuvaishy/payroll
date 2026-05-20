@@ -182,25 +182,6 @@ defmodule PayrollWeb.EmployeeController do
         |> Repo.one()
 
       # Late detection — match the dashboard's logic. A log is "late" when
-      # its check_in_at is strictly after the company's late_after_time for
-      # the employee's shift, regardless of whether a late_reason was given.
-      # Primary source: shifts table; falls through to legacy
-      # Company.*_late_after_time for the four pre-refactor codes.
-      late_after =
-        case scope.company &&
-               Payroll.Shifts.get_active_shift(scope.company.id, emp.shift) do
-          %Payroll.Shifts.Shift{late_after_time: t} when is_binary(t) and t != "" ->
-            t
-
-          _ ->
-            case emp.shift do
-              "evening" -> (scope.company && scope.company.evening_late_after_time) || "15:15"
-              "tech" -> (scope.company && scope.company.tech_late_after_time) || "09:15"
-              "ops" -> (scope.company && scope.company.ops_late_after_time) || "09:15"
-              _ -> (scope.company && scope.company.morning_late_after_time) || "07:15"
-            end
-        end
-
       # Late check-ins for the Lifetime tile + "ALL LATE CHECK-INS"
       # list. Excludes auto-marked absent rows: those have a synthetic
       # check_in_at of 04:00 UTC (09:30 IST) that the late?/2 predicate
@@ -223,10 +204,62 @@ defmodule PayrollWeb.EmployeeController do
         )
         |> Repo.all()
 
-      late_logs =
-        Enum.filter(all_logs, fn l ->
-          Payroll.Dashboard.late?(l.check_in_at, late_after)
+      # Per-day late-cutoff resolution: each log is judged against
+      # the cutoff for ITS work_date's effective shift. Without
+      # this, an employee moved morning→evening recently would have
+      # their entire pre-move history re-evaluated against evening's
+      # 3:15 PM cutoff and look "not late" for normal morning lates.
+      overrides_for_range =
+        if emp.date_of_joining,
+          do:
+            Payroll.HR.shift_overrides_for_employee_range(
+              emp.id,
+              emp.date_of_joining,
+              Date.utc_today()
+            ),
+          else: %{}
+
+      resolve_late_after = fn shift_code ->
+        case scope.company &&
+               Payroll.Shifts.get_active_shift(scope.company.id, shift_code) do
+          %Payroll.Shifts.Shift{late_after_time: t} when is_binary(t) and t != "" ->
+            t
+
+          _ ->
+            case shift_code do
+              "evening" -> (scope.company && scope.company.evening_late_after_time) || "15:15"
+              "tech" -> (scope.company && scope.company.tech_late_after_time) || "09:15"
+              "ops" -> (scope.company && scope.company.ops_late_after_time) || "09:15"
+              _ -> (scope.company && scope.company.morning_late_after_time) || "07:15"
+            end
+        end
+      end
+
+      # Memoise per-shift-code so we don't hit the Shifts table once
+      # per historical log when the employee was on the same shift
+      # most days.
+      {late_logs, _cache} =
+        Enum.reduce(all_logs, {[], %{}}, fn l, {acc, cache} ->
+          effective_shift = Map.get(overrides_for_range, l.work_date, emp.shift)
+
+          {la, cache} =
+            case Map.get(cache, effective_shift) do
+              nil ->
+                v = resolve_late_after.(effective_shift)
+                {v, Map.put(cache, effective_shift, v)}
+
+              v ->
+                {v, cache}
+            end
+
+          if Payroll.Dashboard.late?(l.check_in_at, la) do
+            {[l | acc], cache}
+          else
+            {acc, cache}
+          end
         end)
+
+      late_logs = Enum.reverse(late_logs)
 
       total_late_days = length(late_logs)
 

@@ -464,21 +464,107 @@ export default function DailyAttendancePage() {
     }
   }
 
-  // Per-day shift override — admin flips an employee between
-  // morning and evening for THIS DATE only. The employee's
-  // permanent `shift` is untouched, so tomorrow they default back
-  // to their normal team. Stored in the `shift_overrides` table;
-  // resolved on read via Payroll.HR.shift_for_date/2.
-  async function changeShift(empId: number, newShift: string) {
+  // Shift change with explicit scope choice. Admin picks WHAT to
+  // change shift to AND HOW LONG: just today (per-day override) or
+  // permanently (updates employees.shift). Without forcing the
+  // choice, every admin click defaulted to "today only" — which
+  // meant a real permanent move had to be done by editing the
+  // employee profile elsewhere (slow, hidden).
+  //
+  // Backend wiring:
+  //   - mode "today"      → POST /employees/:id/shift-override
+  //   - mode "permanent"  → PATCH /employees/:id  (shift field)
+  //
+  // For permanent: also clears the for-this-date override row so
+  // the new permanent value takes effect immediately (otherwise
+  // today's display would still show the old override winning).
+  async function changeShift(
+    empId: number,
+    newShift: string,
+    mode: "today" | "range" | "permanent",
+    rangeFrom?: string,
+    rangeTo?: string,
+  ) {
     setSavingOne(empId);
     setErr(null);
     setInfo(null);
     try {
-      await api(`/employees/${empId}/shift-override`, {
-        method: "POST",
-        body: { date, shift: newShift },
-      });
-      setInfo(`Shift changed for ${formatIndianDate(date)} only — reverts to default tomorrow.`);
+      if (mode === "today") {
+        await api(`/employees/${empId}/shift-override`, {
+          method: "POST",
+          body: { date, shift: newShift },
+        });
+        setInfo(
+          `Shift changed for ${formatIndianDate(date)} only — reverts to default tomorrow.`,
+        );
+      } else if (mode === "range") {
+        // Cover shift across multiple days. Iterate from-to inclusive
+        // and POST one shift_override per date. After the range ends,
+        // the employee falls back to their permanent default
+        // automatically (because no overrides exist past the to-date).
+        if (!rangeFrom || !rangeTo) {
+          throw new Error("Pick both from and to dates.");
+        }
+        if (rangeFrom > rangeTo) {
+          throw new Error("'From' must be on or before 'To'.");
+        }
+        const dates: string[] = [];
+        for (
+          let d = new Date(rangeFrom);
+          d <= new Date(rangeTo);
+          d.setDate(d.getDate() + 1)
+        ) {
+          const m = String(d.getMonth() + 1).padStart(2, "0");
+          const day = String(d.getDate()).padStart(2, "0");
+          dates.push(`${d.getFullYear()}-${m}-${day}`);
+        }
+        // Fire sequentially so backend conflicts (existing override
+        // on a given date) don't fail the whole batch — upserts
+        // happen because shift_overrides has a unique (emp, date)
+        // index that Postgres will reject; we catch+ignore so the
+        // remaining dates still go through.
+        let ok = 0;
+        let failed: string[] = [];
+        for (const d of dates) {
+          try {
+            await api(`/employees/${empId}/shift-override`, {
+              method: "POST",
+              body: { date: d, shift: newShift },
+            });
+            ok += 1;
+          } catch {
+            failed.push(d);
+          }
+        }
+        const failNote =
+          failed.length === 0
+            ? ""
+            : ` (${failed.length} already had an override and were skipped)`;
+        setInfo(
+          `Shift set for ${ok} day(s): ${formatIndianDate(rangeFrom)} → ${formatIndianDate(rangeTo)}${failNote}. Reverts to default after the range.`,
+        );
+      } else {
+        // Drop any override for this date first, then update the
+        // permanent default. Order matters: if override remains, the
+        // UI's effective_shift resolution returns the override, not
+        // the new default, confusing the admin into thinking the
+        // change didn't take.
+        try {
+          await api(
+            `/employees/${empId}/shift-override?date=${encodeURIComponent(date)}`,
+            { method: "DELETE" },
+          );
+        } catch {
+          // No override existed — that's fine, ignore.
+        }
+        await api(`/employees/${empId}`, {
+          method: "PATCH",
+          body: { shift: newShift },
+        });
+        setInfo(
+          `Permanent shift updated. From today onwards everything follows the new shift — snapshots, late cutoffs, auto-checkout, reminders. Change it again anytime.`,
+        );
+      }
       await load(date);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not change shift");
@@ -866,7 +952,13 @@ function ShiftColumn(props: {
   onStatus: (empId: number, status: Status) => void;
   onReason: (empId: number, reason: string) => void;
   onSaveOne: (empId: number) => void;
-  onChangeShift: (empId: number, newShift: string) => void;
+  onChangeShift: (
+    empId: number,
+    newShift: string,
+    mode: "today" | "range" | "permanent",
+    rangeFrom?: string,
+    rangeTo?: string,
+  ) => void;
   onClearShiftOverride?: (empId: number) => void;
   savingId: number | null;
   touched: Set<number>;
@@ -965,7 +1057,13 @@ function RowList({
   onStatus: (empId: number, status: Status) => void;
   onReason: (empId: number, reason: string) => void;
   onSaveOne: (empId: number) => void;
-  onChangeShift: (empId: number, newShift: string) => void;
+  onChangeShift: (
+    empId: number,
+    newShift: string,
+    mode: "today" | "range" | "permanent",
+    rangeFrom?: string,
+    rangeTo?: string,
+  ) => void;
   onClearShiftOverride?: (empId: number) => void;
   savingId: number | null;
   touched: Set<number>;
@@ -1071,26 +1169,23 @@ function RowList({
                   </div>
                   <div className="flex items-center gap-2 text-[10px] text-slate-500 truncate flex-wrap">
                     <span className="font-mono">{e.employee_code}</span>
-                    {/* Inline per-day shift swap — kitchen team only.
-                        Picks just the date, NOT the permanent shift,
-                        so tomorrow the employee defaults back. Use
-                        the employee detail page for permanent shift
-                        changes. */}
+                    {/* Shift change — opens a small modal forcing
+                        admin to choose Today-only (override row) or
+                        Permanently (update employees.shift). The new
+                        choice propagates through shift_for_date/2 to
+                        snapshots, late detection, auto-checkout, and
+                        checkout reminders. */}
                     {(e.shift === "morning" || e.shift === "evening") && (
-                      <select
-                        value={e.shift}
+                      <ShiftChangeButton
+                        currentShift={e.shift}
+                        defaultShift={e.default_shift}
+                        employeeName={firstName(e.name) || e.employee_code}
+                        date={date}
                         disabled={savingId === e.employee_id}
-                        onChange={(ev) => {
-                          const next = ev.target.value;
-                          if (next === e.shift) return;
-                          onChangeShift(e.employee_id, next);
-                        }}
-                        className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 focus:border-indigo-500 focus:outline-none"
-                        title={`Swap shift for ${formatIndianDate(date)} only — default reverts tomorrow`}
-                      >
-                        <option value="morning">AM</option>
-                        <option value="evening">PM</option>
-                      </select>
+                        onApply={(newShift, mode, from, to) =>
+                          onChangeShift(e.employee_id, newShift, mode, from, to)
+                        }
+                      />
                     )}
                     {/* Override indicator — make it obvious that this
                         person's shift today is NOT their default, so
@@ -1729,5 +1824,270 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+// Inline shift-change button + modal. Forces the admin to pick:
+//   1. NEW SHIFT — Morning or Evening (kitchen team for now)
+//   2. SCOPE — Today only / Custom range / Permanent
+//
+// Without forcing the choice, the previous AM/PM dropdown silently
+// did today-only and admins kept being confused why permanent
+// changes didn't carry forward across days. Now both options are
+// explicit + each has a clear plain-language description.
+function ShiftChangeButton({
+  currentShift,
+  defaultShift,
+  employeeName,
+  date,
+  disabled,
+  onApply,
+}: {
+  currentShift: "morning" | "evening" | "tech" | "ops";
+  defaultShift?: "morning" | "evening" | "tech" | "ops";
+  employeeName: string;
+  date: string;
+  disabled: boolean;
+  onApply: (
+    newShift: string,
+    mode: "today" | "range" | "permanent",
+    from?: string,
+    to?: string,
+  ) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // Initial pick = current shift (no change yet). Admin has to
+  // ACTIVELY click the other shift for the "Apply how?" section to
+  // appear. This is progressive disclosure — if they didn't mean to
+  // change anything, the modal doesn't bombard them with scope
+  // questions; they just Cancel out.
+  const [picked, setPicked] = useState<"morning" | "evening">(
+    currentShift === "morning" ? "morning" : "evening",
+  );
+  const [mode, setMode] = useState<"today" | "range" | "permanent">("today");
+  // For the custom-range option — default to today + 7 days.
+  const [rangeFrom, setRangeFrom] = useState(date);
+  const [rangeTo, setRangeTo] = useState("");
+
+  // Reset state on open — same as current so "Apply how?" is hidden
+  // until admin actually picks a different shift.
+  useEffect(() => {
+    if (open) {
+      setPicked(currentShift === "morning" ? "morning" : "evening");
+      setMode("today");
+      setRangeFrom(date);
+      const d = new Date(date);
+      d.setDate(d.getDate() + 6);
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      setRangeTo(`${d.getFullYear()}-${m}-${day}`);
+    }
+  }, [open, currentShift, date]);
+
+  const shiftWord = (s: string) =>
+    s === "morning" ? "Morning" : s === "evening" ? "Evening" : s;
+
+  // True only when the admin has actively picked a shift different
+  // from the current one. Drives whether "Apply how?" + Apply
+  // button are visible / enabled.
+  const hasChange = picked !== currentShift;
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen(true)}
+        title={`Change shift for ${employeeName}`}
+        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+      >
+        {shiftWord(currentShift)}
+        <span aria-hidden className="text-slate-400">▾</span>
+      </button>
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:max-w-xl"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <h3 className="text-base font-semibold text-slate-900">
+              Change {employeeName}&apos;s shift
+            </h3>
+            <p className="mt-1 text-xs text-slate-600">
+              Current: <b>{shiftWord(currentShift)}</b>
+              {defaultShift && defaultShift !== currentShift && (
+                <span className="ml-1 text-slate-500">
+                  (default {shiftWord(defaultShift)})
+                </span>
+              )}
+            </p>
+
+            <div className="mt-4">
+              <label className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                New shift
+              </label>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPicked("morning")}
+                  className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium ${
+                    picked === "morning"
+                      ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  ☀️ Morning
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPicked("evening")}
+                  className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium ${
+                    picked === "evening"
+                      ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  🌙 Evening
+                </button>
+              </div>
+            </div>
+
+            {/* "Apply how?" only appears once admin has actively
+                picked a different shift. Until then the modal looks
+                lighter — admin who opened it by mistake can just
+                Cancel without being asked to choose a scope. */}
+            {hasChange && (
+            <div className="mt-5">
+              <label className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                Apply how?
+              </label>
+              <div className="mt-2 space-y-2">
+                <label
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
+                    mode === "today"
+                      ? "border-indigo-500 bg-indigo-50"
+                      : "border-slate-300 bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    checked={mode === "today"}
+                    onChange={() => setMode("today")}
+                    className="mt-1"
+                  />
+                  <div className="flex-1 min-w-0 break-words">
+                    <div className="text-sm font-medium text-slate-900">
+                      Today only ({formatIndianDate(date)})
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-600">
+                      Back to default tomorrow.
+                    </div>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
+                    mode === "range"
+                      ? "border-indigo-500 bg-indigo-50"
+                      : "border-slate-300 bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    checked={mode === "range"}
+                    onChange={() => setMode("range")}
+                    className="mt-1"
+                  />
+                  <div className="flex-1 min-w-0 break-words">
+                    <div className="text-sm font-medium text-slate-900">
+                      Custom date range
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-600">
+                      Cover shift for multiple days.
+                    </div>
+                    {mode === "range" && (
+                      <div className="mt-2 flex items-center gap-2 text-xs">
+                        <input
+                          type="date"
+                          value={rangeFrom}
+                          onChange={(ev) => setRangeFrom(ev.target.value)}
+                          className="rounded border border-slate-300 px-2 py-1"
+                        />
+                        <span className="text-slate-500">→</span>
+                        <input
+                          type="date"
+                          value={rangeTo}
+                          min={rangeFrom}
+                          onChange={(ev) => setRangeTo(ev.target.value)}
+                          className="rounded border border-slate-300 px-2 py-1"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
+                    mode === "permanent"
+                      ? "border-indigo-500 bg-indigo-50"
+                      : "border-slate-300 bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    checked={mode === "permanent"}
+                    onChange={() => setMode("permanent")}
+                    className="mt-1"
+                  />
+                  <div className="flex-1 min-w-0 break-words">
+                    <div className="text-sm font-medium text-slate-900">
+                      Permanently
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-600">
+                      Changes default shift from today.
+                    </div>
+                  </div>
+                </label>
+              </div>
+            </div>
+            )}
+
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onApply(
+                    picked,
+                    mode,
+                    mode === "range" ? rangeFrom : undefined,
+                    mode === "range" ? rangeTo : undefined,
+                  );
+                  setOpen(false);
+                }}
+                disabled={
+                  !hasChange ||
+                  (mode === "range" && (!rangeFrom || !rangeTo || rangeFrom > rangeTo))
+                }
+                title={!hasChange ? "Pick a different shift first" : undefined}
+                className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

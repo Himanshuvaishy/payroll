@@ -349,14 +349,14 @@ function MarkPopover({
           <ActionRow
             tone="amber"
             title="½ Mark Half day"
-            desc="0.5 day Casual Leave will be created"
+            desc="0.5 day leave will be created"
             disabled={busy}
             onClick={() => onApply("half_day", reason)}
           />
           <ActionRow
             tone="rose"
             title="✗ Mark Absent / On Leave"
-            desc="1 day Casual Leave will be created. Use for known-in-advance leaves."
+            desc="1 day leave will be created. Use for known-in-advance leaves."
             disabled={busy}
             onClick={() =>
               onApply("absent", reason || "Pre-marked by admin")

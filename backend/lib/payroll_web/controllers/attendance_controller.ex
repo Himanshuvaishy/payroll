@@ -936,7 +936,17 @@ defmodule PayrollWeb.AttendanceController do
       employee_id: l.employee_id,
       employee_name: l.employee && l.employee.user && l.employee.user.name,
       employee_code: l.employee && l.employee.employee_code,
-      shift: l.employee && l.employee.shift,
+      # Surface the EFFECTIVE shift for this log's work_date — if an
+      # admin had moved the employee morning → evening for that day,
+      # the pending late check-in row should display "evening" so the
+      # reviewer evaluates it against the right cutoff. Without this,
+      # the queue showed default shift while the row was actually
+      # generated against the override's window.
+      shift:
+        if(l.employee && l.work_date,
+          do: Payroll.HR.shift_for_date(l.employee, l.work_date),
+          else: l.employee && l.employee.shift
+        ),
       check_in_at: l.check_in_at,
       work_date: l.work_date,
       late_reason: l.late_reason,

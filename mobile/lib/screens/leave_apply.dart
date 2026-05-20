@@ -108,6 +108,19 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
     return count;
   }
 
+  // Find the currently-selected type so we can read its `code` (e.g.
+  // "SL" or "OTH") for the Other-needs-reason rule.
+  Map<String, dynamic>? get _selectedType {
+    if (_typeId == null) return null;
+    final t = _types.firstWhere(
+      (x) => (x as Map)['id'] == _typeId,
+      orElse: () => const {},
+    );
+    return t is Map<String, dynamic> ? t : Map<String, dynamic>.from(t as Map);
+  }
+
+  bool get _isOther => (_selectedType?['code'] as String?) == 'OTH';
+
   Future<void> _submit() async {
     if (_typeId == null) {
       setState(() => _err = 'Please pick a leave type.');
@@ -120,6 +133,14 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
     if (_start!.isBefore(_today)) {
       setState(() => _err =
           'Leaves cannot start in the past. Ask your admin to mark past days for you.');
+      return;
+    }
+    // "Other" leave type requires a reason — admin needs context
+    // since Other could be anything (wedding, family, personal etc.).
+    // Sick Leave doesn't enforce this because "sick" is self-explanatory.
+    if (_isOther && _reason.text.trim().length < 3) {
+      setState(() => _err =
+          "Please write a short reason for 'Other' leave (e.g. wedding, family work).");
       return;
     }
     setState(() {
@@ -171,7 +192,16 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
             isExpanded: true,
             underline: const SizedBox(),
             dropdownColor: kBg,
+            // Employees see only Sick Leave + Other in the picker.
+            // Casual / Earned / LOP stay in the system (admin uses
+            // them when manually marking leave for someone), but
+            // self-serve apply forces an explicit choice between
+            // illness and "everything else with a reason".
             items: _types
+                .where((t) {
+                  final code = (t as Map)['code']?.toString();
+                  return code == 'SL' || code == 'OTH';
+                })
                 .map((t) => DropdownMenuItem<int>(
                       value: (t as Map)['id'] as int,
                       child: Text(t['name'].toString(),
@@ -203,14 +233,32 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
           ),
         ],
         const SizedBox(height: 16),
-        const Text('Why',
-            style: TextStyle(color: kSubText, fontSize: 12)),
+        // Label gains a required asterisk when "Other" is picked.
+        // Sick Leave doesn't require a reason — but for Other,
+        // admin needs context to approve, so it's enforced.
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(
+                  text: 'Why',
+                  style: TextStyle(color: kSubText, fontSize: 12)),
+              if (_isOther)
+                const TextSpan(
+                    text: ' *',
+                    style: TextStyle(color: kRose, fontSize: 12)),
+            ],
+          ),
+        ),
         const SizedBox(height: 6),
         TextField(
           controller: _reason,
           maxLines: 3,
-          decoration:
-              const InputDecoration(hintText: 'e.g. Wedding, sick, family'),
+          decoration: InputDecoration(
+            hintText: _isOther
+                ? 'Required — e.g. Wedding, family function, personal work'
+                : 'Optional — e.g. fever, cold',
+          ),
+          onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 16),
         if (_err != null)

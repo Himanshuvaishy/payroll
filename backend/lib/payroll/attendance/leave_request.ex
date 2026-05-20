@@ -34,9 +34,32 @@ defmodule Payroll.Attendance.LeaveRequest do
     ])
     |> validate_required([:employee_id, :leave_type_id, :start_date, :end_date])
     |> validate_inclusion(:status, ~w(pending approved rejected cancelled))
+    |> normalize_reason()
     |> validate_dates()
     |> validate_not_backdated()
     |> validate_positive_days()
+  end
+
+  # Floor for blank reasons: nil or whitespace-only becomes "Not mentioned"
+  # so the admin queue never shows an empty cell. The OTH-needs-reason
+  # validation in Payroll.Attendance still enforces a meaningful reason
+  # at create time — this only catches the edge cases (admin-marked
+  # leaves, legacy inserts) where reason genuinely wasn't supplied.
+  defp normalize_reason(changeset) do
+    case get_field(changeset, :reason) do
+      nil ->
+        put_change(changeset, :reason, "Not mentioned")
+
+      r when is_binary(r) ->
+        if String.trim(r) == "" do
+          put_change(changeset, :reason, "Not mentioned")
+        else
+          changeset
+        end
+
+      _ ->
+        changeset
+    end
   end
 
   defp validate_dates(changeset) do

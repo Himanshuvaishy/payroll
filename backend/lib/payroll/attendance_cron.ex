@@ -94,9 +94,14 @@ defmodule Payroll.AttendanceCron do
       true ->
         # Find active employees who joined on/before this date AND
         # have no log AND no non-rejected leave covering the date.
+        # Owners (role="owner") are excluded — they're admin observers,
+        # not staff, and shouldn't be auto-marked absent. See the
+        # parallel filter in Attendance.daily_roll_call/2.
         employees =
           Repo.all(
             from e in Employee,
+              join: m in Payroll.Accounts.Membership,
+                on: m.user_id == e.user_id and m.company_id == ^company.id,
               left_join: al in AttendanceLog,
                 on: al.employee_id == e.id and al.work_date == ^date,
               left_join: lr in LeaveRequest,
@@ -106,6 +111,7 @@ defmodule Payroll.AttendanceCron do
               where:
                 e.company_id == ^company.id and e.status == "active" and
                   not is_nil(e.date_of_joining) and e.date_of_joining <= ^date and
+                  m.role != "owner" and m.active == true and
                   is_nil(al.id) and is_nil(lr.id),
               distinct: e.id,
               select: e

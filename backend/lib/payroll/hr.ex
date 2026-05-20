@@ -280,6 +280,22 @@ defmodule Payroll.HR do
   end
 
   @doc """
+  Bulk fetch a single employee's overrides across a date range.
+  Returns `%{date => shift}`. Use in places that walk historical
+  attendance/late-mark logs and need to apply the correct
+  effective-shift cutoff per-day — e.g. late_marks_since_joining,
+  attendance_export, attendance_summary_per_employee.
+  """
+  def shift_overrides_for_employee_range(employee_id, %Date{} = from, %Date{} = to) do
+    from(o in ShiftOverride,
+      where: o.employee_id == ^employee_id and o.date >= ^from and o.date <= ^to,
+      select: {o.date, o.shift}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  @doc """
   Create or replace an override. Idempotent: if an override already
   exists for (employee, date), its shift is updated in place.
 

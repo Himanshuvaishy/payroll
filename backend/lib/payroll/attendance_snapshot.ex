@@ -117,12 +117,20 @@ defmodule Payroll.AttendanceSnapshot do
   defp employees_on_effective_shift(company_id, shift, %Date{} = work_date) do
     overrides = HR.shift_overrides_for_date(company_id, work_date)
 
+    # Same owner-exclusion rule as daily_roll_call + close_day cron:
+    # owners are admin observers and never appear in shift snapshots.
+    # Without this, Divya (OWNER-DIVYA, Ops team) was being counted
+    # in the daily Ops team snapshot as "absent" because the snapshot
+    # expected her to check in.
     Repo.all(
       from e in Employee,
         left_join: u in assoc(e, :user),
+        join: m in Payroll.Accounts.Membership,
+          on: m.user_id == e.user_id and m.company_id == ^company_id,
         where:
           e.company_id == ^company_id and e.status == "active" and
-            (is_nil(e.date_of_joining) or e.date_of_joining <= ^work_date),
+            (is_nil(e.date_of_joining) or e.date_of_joining <= ^work_date) and
+            m.role != "owner" and m.active == true,
         preload: [:user],
         order_by: [
           asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
@@ -288,10 +296,13 @@ defmodule Payroll.AttendanceSnapshot do
 
     sections =
       if still_in != [] do
+        # Cleaner format — same as Absent section, just names. Admin
+        # doesn't need the "in since 9:30 AM" detail in the wrap-up
+        # (they've already seen check-in time in the morning snapshot).
+        # Keeps the wrap-up symmetric with the check-in snapshot's
+        # compact one-section-per-state layout.
         still_lines =
-          Enum.map(still_in, fn {emp, log} ->
-            " • #{emp_name(emp)} — in since #{format_ist_time(log.check_in_at)}"
-          end)
+          Enum.map(still_in, fn {emp, _log} -> " • #{emp_name(emp)}" end)
 
         sections ++
           ["⏳ Still in (#{length(still_in)}):\n" <> Enum.join(still_lines, "\n")]

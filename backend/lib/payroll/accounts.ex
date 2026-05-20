@@ -40,13 +40,13 @@ defmodule Payroll.Accounts do
       |> Repo.one()
 
     if is_nil(existing) do
-      # Quotas are intentionally left blank — apply-anytime policy.
-      # Admins can set quotas later per leave type if they want enforcement.
+      # Only two types are exposed to employees now: Sick Leave + Other.
+      # Quotas left blank — apply-anytime policy. Loss-of-Pay isn't a leave
+      # type anymore; it's a per-leave flag (`lop_days` on the request) that
+      # the admin sets at approval time when the leave should be unpaid.
       defaults = [
-        %{code: "CL", name: "Casual Leave", annual_quota: nil, monthly_quota: nil},
         %{code: "SL", name: "Sick Leave", annual_quota: nil, monthly_quota: nil},
-        %{code: "EL", name: "Earned Leave", annual_quota: nil, monthly_quota: nil},
-        %{code: "LOP", name: "Loss of Pay", annual_quota: nil, monthly_quota: nil}
+        %{code: "OTH", name: "Other", annual_quota: nil, monthly_quota: nil}
       ]
 
       Enum.each(defaults, fn d ->

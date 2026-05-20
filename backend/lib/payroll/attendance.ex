@@ -180,12 +180,27 @@ defmodule Payroll.Attendance do
       |> stringify()
       |> recompute_days_from_range(scope)
 
-    case check_monthly_quota(attrs) do
-      :ok ->
-        case %LeaveRequest{} |> LeaveRequest.changeset(attrs) |> Repo.insert() do
-          {:ok, r} -> {:ok, Repo.preload(r, [employee: :user, leave_type: []])}
-          err -> err
-        end
+    # Server-side backstop: "Other" leave type requires a reason.
+    # Frontend (web + mobile) also enforces this, but if a request
+    # bypasses the UI (direct API call / curl / older mobile build),
+    # we still need the data to be useful for admin review.
+    with :ok <- check_other_needs_reason(attrs),
+         :ok <- check_monthly_quota(attrs) do
+      case %LeaveRequest{} |> LeaveRequest.changeset(attrs) |> Repo.insert() do
+        {:ok, r} -> {:ok, Repo.preload(r, [employee: :user, leave_type: []])}
+        err -> err
+      end
+    else
+      {:error, :other_needs_reason} ->
+        cs =
+          %LeaveRequest{}
+          |> LeaveRequest.changeset(attrs)
+          |> Ecto.Changeset.add_error(
+            :reason,
+            "is required for 'Other' leave type"
+          )
+
+        {:error, %{cs | action: :insert}}
 
       {:error, %{used: u, quota: q, scope: scope}} ->
         period = if scope == :annual, do: "this financial year", else: "this month"
@@ -201,6 +216,36 @@ defmodule Payroll.Attendance do
         {:error, %{cs | action: :insert}}
     end
   end
+
+  defp check_other_needs_reason(%{"leave_type_id" => lt_id} = attrs) do
+    parsed_lt_id =
+      cond do
+        is_integer(lt_id) -> lt_id
+        is_binary(lt_id) ->
+          case Integer.parse(lt_id) do
+            {n, ""} -> n
+            _ -> nil
+          end
+
+        true ->
+          nil
+      end
+
+    if is_nil(parsed_lt_id) do
+      :ok
+    else
+      case Repo.get(LeaveType, parsed_lt_id) do
+        %LeaveType{code: "OTH"} ->
+          reason = attrs |> Map.get("reason", "") |> to_string() |> String.trim()
+          if String.length(reason) >= 3, do: :ok, else: {:error, :other_needs_reason}
+
+        _ ->
+          :ok
+      end
+    end
+  end
+
+  defp check_other_needs_reason(_), do: :ok
 
   @doc """
   Check whether creating a leave request with the given attrs would exceed the
@@ -473,11 +518,11 @@ defmodule Payroll.Attendance do
   Upsert daily attendance status for an employee. Used by the admin's
   "Mark daily attendance" flow (kitchen-team friendly):
     * status = "present"  → no leave_request (delete any same-day record)
-    * status = "absent"   → 1-day approved leave_request (Casual Leave)
-    * status = "half_day" → 0.5-day approved leave_request (Casual Leave)
+    * status = "absent"   → 1-day approved leave_request (Other)
+    * status = "half_day" → 0.5-day approved leave_request (Other)
 
-  Bypasses monthly-quota check (admin override). LOP is auto-suggested based
-  on remaining quota; admin can override later if needed.
+  Bypasses monthly-quota check (admin override). LOP flag on the leave
+  can be set at approval time if the day should be unpaid.
   """
   def mark_daily(%Scope{} = scope, employee_id, %Date{} = date, status, reason, marked_by_employee_id)
       when status in ~w(present absent half_day) do
@@ -500,7 +545,11 @@ defmodule Payroll.Attendance do
           )
           |> Repo.one()
 
-        cl_type = Repo.get_by(LeaveType, company_id: Scope.company_id(scope), code: "CL")
+        # "Other" is the catch-all leave type post-cleanup. CL/EL/LOP
+        # were retired — any admin-marked absent/half_day attaches to OTH.
+        oth_type =
+          Repo.get_by(LeaveType, company_id: Scope.company_id(scope), code: "OTH") ||
+            Repo.get_by(LeaveType, company_id: Scope.company_id(scope), code: "SL")
 
         case status do
           "present" ->
@@ -513,8 +562,8 @@ defmodule Payroll.Attendance do
             sync_attendance_log!(employee_id, date, "approved")
             {:ok, :present}
 
-          _ when is_nil(cl_type) ->
-            {:error, "Casual Leave type not configured"}
+          _ when is_nil(oth_type) ->
+            {:error, "No leave types configured for this company"}
 
           _ ->
             days = if status == "half_day", do: Decimal.new("0.5"), else: Decimal.new(1)
@@ -525,7 +574,7 @@ defmodule Payroll.Attendance do
 
             base_attrs = %{
               "employee_id" => employee_id,
-              "leave_type_id" => cl_type.id,
+              "leave_type_id" => oth_type.id,
               "start_date" => date,
               "end_date" => date,
               "days" => days,
@@ -618,12 +667,24 @@ defmodule Payroll.Attendance do
 
     # Sort alphabetically by name within each shift — easier for the
     # admin to find someone in the per-team column.
+    #
+    # IMPORTANT: owners are EXCLUDED from the roll-call. They're not
+    # supposed to clock in / mark attendance — they're admin observers
+    # only. Divya (OWNER-DIVYA, user 19) is the prompting case: she's
+    # owner of Salad House, also tagged in Ops team for organisational
+    # grouping, but the daily attendance grid shouldn't track her or
+    # auto-mark her absent at end of day. Same rule applies to any
+    # future co-owner. HR / admin / manager / employee roles still
+    # appear (Om as HR shows up normally).
     employees =
       from(e in Payroll.HR.Employee,
         left_join: u in assoc(e, :user),
+        join: m in Payroll.Accounts.Membership,
+          on: m.user_id == e.user_id and m.company_id == ^company_id,
         where:
           e.company_id == ^company_id and e.status == "active" and
-            (is_nil(e.date_of_joining) or e.date_of_joining <= ^date),
+            (is_nil(e.date_of_joining) or e.date_of_joining <= ^date) and
+            m.role != "owner" and m.active == true,
         preload: [:user],
         order_by: [
           asc: e.shift,
@@ -1284,13 +1345,27 @@ defmodule Payroll.Attendance do
 
     company = scope.company
 
+    # Pre-load all overrides for each employee across the period so the
+    # per-day loop below does an O(1) lookup instead of N×N queries.
+    overrides_by_emp =
+      Enum.into(employees, %{}, fn emp ->
+        {emp.id, Payroll.HR.shift_overrides_for_employee_range(emp.id, from, to)}
+      end)
+
     Date.range(from, to)
     |> Enum.flat_map(fn date ->
       Enum.map(employees, fn emp ->
         log = Map.get(logs_by, {emp.id, date})
         leave = find_leave_on(leaves_by_emp[emp.id] || [], date)
 
-        late_after = late_after_for(emp.shift, company)
+        # Effective shift for THIS specific date — respects per-day
+        # overrides. Without this, a row for a day when the employee
+        # was moved to evening shift would be labelled with their
+        # default shift AND judged late against the wrong cutoff.
+        effective_shift =
+          Map.get(overrides_by_emp[emp.id] || %{}, date, emp.shift)
+
+        late_after = late_after_for(effective_shift, company)
 
         cond do
           log != nil ->
@@ -1312,7 +1387,7 @@ defmodule Payroll.Attendance do
               date: Date.to_iso8601(date),
               employee_code: emp.employee_code,
               name: emp.user && emp.user.name,
-              shift: emp.shift,
+              shift: effective_shift,
               status: log.review_status,
               check_in_at: log.check_in_at && DateTime.to_iso8601(log.check_in_at),
               check_out_at: log.check_out_at && DateTime.to_iso8601(log.check_out_at),
@@ -1326,7 +1401,7 @@ defmodule Payroll.Attendance do
               date: Date.to_iso8601(date),
               employee_code: emp.employee_code,
               name: emp.user && emp.user.name,
-              shift: emp.shift,
+              shift: effective_shift,
               status: "leave",
               check_in_at: nil,
               check_out_at: nil,
@@ -1345,7 +1420,7 @@ defmodule Payroll.Attendance do
                 date: Date.to_iso8601(date),
                 employee_code: emp.employee_code,
                 name: emp.user && emp.user.name,
-                shift: emp.shift,
+                shift: effective_shift,
                 status: "no_record",
                 check_in_at: nil,
                 check_out_at: nil,
@@ -1466,7 +1541,13 @@ defmodule Payroll.Attendance do
     Enum.map(employees, fn emp ->
       emp_logs = Map.get(logs_by_emp, emp.id, [])
       emp_leaves = Map.get(leaves_by_emp, emp.id, [])
-      late_after = late_after_for(emp.shift, company)
+
+      # Per-day shift overrides for this employee. Used to compute
+      # each log's correct late_after — an employee overridden to
+      # evening on some days within the period must have those days
+      # evaluated against evening's 3:15 cutoff, not default morning.
+      emp_overrides =
+        Payroll.HR.shift_overrides_for_employee_range(emp.id, from, to)
 
       # Cap each employee's "working days" by their joining date so a
       # mid-period joiner doesn't get penalised for days before they
@@ -1500,9 +1581,29 @@ defmodule Payroll.Attendance do
           Decimal.add(acc, r.days || Decimal.new(0))
         end)
 
-      late_marks =
-        Enum.count(emp_logs, fn l ->
-          l.check_in_at && Payroll.Dashboard.late?(l.check_in_at, late_after)
+      # Per-log effective late_after — caches per-shift to avoid
+      # re-resolving the Shifts table 30 times for the same shift code.
+      {late_marks, _cache} =
+        Enum.reduce(emp_logs, {0, %{}}, fn l, {count, cache} ->
+          if l.check_in_at do
+            effective_shift = Map.get(emp_overrides, l.work_date, emp.shift)
+
+            {la, cache} =
+              case Map.get(cache, effective_shift) do
+                nil ->
+                  v = late_after_for(effective_shift, company)
+                  {v, Map.put(cache, effective_shift, v)}
+
+                v ->
+                  {v, cache}
+              end
+
+            if Payroll.Dashboard.late?(l.check_in_at, la),
+              do: {count + 1, cache},
+              else: {count, cache}
+          else
+            {count, cache}
+          end
         end)
 
       total_hours =
