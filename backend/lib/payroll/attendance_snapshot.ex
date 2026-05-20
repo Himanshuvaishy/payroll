@@ -261,9 +261,22 @@ defmodule Payroll.AttendanceSnapshot do
 
           log ->
             cond do
-              log.review_status == "absent" -> {w, s, [emp | a]}
-              log.check_out_at != nil -> {[{emp, log} | w], s, a}
-              true -> {w, [{emp, log} | s], a}
+              log.review_status == "absent" ->
+                {w, s, [emp | a]}
+
+              # A valid check-out is non-nil AND strictly after check-in.
+              # If check_out_at <= check_in_at, an old auto-checkout
+              # stamped a backwards time (default-shift end-time landing
+              # before the override-shift check-in). Treat as data error
+              # → show as Still in so the SMS doesn't read "Chirag —
+              # 3:00 PM" when his actual check-in was 3:04 PM. The
+              # current auto-checkout has a guard against this; this
+              # render-side filter is the second line of defence.
+              valid_checkout?(log) ->
+                {[{emp, log} | w], s, a}
+
+              true ->
+                {w, [{emp, log} | s], a}
             end
         end
       end)
@@ -342,6 +355,15 @@ defmodule Payroll.AttendanceSnapshot do
     do: not String.starts_with?(r, "Auto-marked")
 
   defp has_late_reason?(_), do: false
+
+  # True iff check_out_at is set AND strictly after check_in_at.
+  # Anything else (nil, equal, before) is treated as "no valid
+  # check-out" — see comment in build_check_out_message/4.
+  defp valid_checkout?(%AttendanceLog{check_in_at: %DateTime{} = ci, check_out_at: %DateTime{} = co}) do
+    DateTime.compare(co, ci) == :gt
+  end
+
+  defp valid_checkout?(_), do: false
 
   # Convert UTC DateTime to IST and format as "h:mm AM/PM".
   defp format_ist_time(%DateTime{} = utc) do
