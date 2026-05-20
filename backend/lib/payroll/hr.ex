@@ -161,11 +161,41 @@ defmodule Payroll.HR do
 
   def update_employee(%Scope{} = scope, %Employee{} = emp, attrs) do
     if emp.company_id == Scope.company_id(scope) do
-      emp
-      |> Employee.changeset(stringify(attrs))
-      |> Repo.update()
+      old_shift = emp.shift
+
+      case emp |> Employee.changeset(stringify(attrs)) |> Repo.update() do
+        {:ok, updated} = ok ->
+          # If shift changed, the auto-checkout end-time for today
+          # is now different. Reset today's auto-close so the cron
+          # can re-stamp it. Past dates aren't touched — they keep
+          # whatever check_out_at the cron stamped at the time
+          # (rewriting history retroactively would be confusing for
+          # already-paid payroll periods).
+          if old_shift != updated.shift do
+            reset_auto_close_for_date(emp.id, operational_today())
+          end
+
+          ok
+
+        err ->
+          err
+      end
     else
       {:error, :forbidden}
+    end
+  end
+
+  # IST-anchored operational day with the 3 AM cutoff — same definition
+  # used in Payroll.Attendance.operational_today/0. Inlined here so HR
+  # doesn't reach into Attendance internals.
+  defp operational_today do
+    utc = DateTime.utc_now()
+    ist = DateTime.add(utc, 5 * 3600 + 30 * 60, :second)
+
+    if ist.hour < 3 do
+      Date.add(DateTime.to_date(ist), -1)
+    else
+      DateTime.to_date(ist)
     end
   end
 
@@ -320,10 +350,22 @@ defmodule Payroll.HR do
         %{employee_id: emp.id, date: date, shift: shift}
       )
 
-    case existing do
-      nil -> Repo.insert(cs)
-      _ -> Repo.update(cs)
+    result =
+      case existing do
+        nil -> Repo.insert(cs)
+        _ -> Repo.update(cs)
+      end
+
+    # Cascade: the new shift's end-time may differ from what an
+    # earlier auto-checkout stamped. Wipe any auto-closed check-out
+    # for (employee, date) so the next AutoCheckout pass re-stamps
+    # using the correct shift. Manual check-outs are preserved
+    # (we only touch rows with an `[auto-closed:` note marker).
+    with {:ok, _} <- result do
+      reset_auto_close_for_date(emp.id, date)
     end
+
+    result
   end
 
   def clear_shift_override(%Scope{} = scope, %Employee{} = emp, %Date{} = date) do
@@ -335,6 +377,49 @@ defmodule Payroll.HR do
       )
       |> Repo.delete_all()
 
+    # Falling back to the employee's default shift may also
+    # invalidate an earlier auto-close stamped against the override.
+    reset_auto_close_for_date(emp.id, date)
+
     {:ok, n}
+  end
+
+  # Re-runnable hook used after any shift-change to a (employee, date)
+  # combo. Finds the attendance_log for that date+employee (if any),
+  # and if its check_out_at was set by AutoCheckout (note contains
+  # the `[auto-closed:` marker), clears check_out_at so the next
+  # AutoCheckout tick can re-close with the new shift's end_time.
+  #
+  # No-ops on:
+  #   * dates with no log (future overrides, half-day off, etc.)
+  #   * logs whose check-out was manual (no auto-closed marker)
+  #   * logs already with nil check_out_at
+  defp reset_auto_close_for_date(employee_id, %Date{} = date) do
+    logs =
+      Repo.all(
+        from a in Payroll.Attendance.AttendanceLog,
+          where:
+            a.employee_id == ^employee_id and a.work_date == ^date and
+              not is_nil(a.check_out_at)
+      )
+
+    stamp =
+      DateTime.utc_now()
+      |> DateTime.truncate(:second)
+      |> DateTime.to_iso8601()
+
+    Enum.each(logs, fn log ->
+      if is_binary(log.note) and String.contains?(log.note, "[auto-closed:") do
+        existing_note = log.note || ""
+        sep = if existing_note == "", do: "", else: "\n"
+        new_note = existing_note <> sep <> "[shift change · auto-close reset · #{stamp}]"
+
+        log
+        |> Ecto.Changeset.change(check_out_at: nil, note: new_note)
+        |> Repo.update()
+      end
+    end)
+
+    :ok
   end
 end
