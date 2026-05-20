@@ -79,14 +79,19 @@ defmodule Payroll.CheckOutReminder do
         do: Payroll.HR.shift_for_date(emp, work_date),
         else: emp && emp.shift
 
+    # Load company once so the weekly-off check (configurable per
+    # company, defaults to Sun) doesn't query for each candidate log.
+    company = company_id && Payroll.Repo.get(Payroll.Accounts.Company, company_id)
+
     cond do
       # Suppress the "you forgot to check out" ping on the employee's
-      # weekly off (Sunday) or a company holiday. Surfacing it on a
-      # day off (when they aren't supposed to be working at all) makes
-      # the system look broken. Note this filters by `work_date` —
-      # carry-over check-ins from a working day into Sunday still
-      # behave correctly because work_date stays Saturday.
-      is_struct(work_date, Date) and Date.day_of_week(work_date) == 7 ->
+      # weekly off or a company holiday. Surfacing it on a day off
+      # (when they aren't supposed to be working at all) makes the
+      # system look broken. Filters by `work_date` so carry-over
+      # check-ins from a working day into Sunday still behave
+      # correctly (work_date stays Saturday).
+      is_struct(work_date, Date) and company &&
+          Payroll.Accounts.Company.weekly_off?(company, work_date) ->
         false
 
       is_struct(work_date, Date) and company_id != nil and holiday_on?(company_id, work_date) ->

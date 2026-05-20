@@ -73,12 +73,12 @@ defmodule Payroll.AttendanceSnapshot do
 
   defp maybe_send_for_company(%Company{} = company, shift, phase, work_date) do
     cond do
-      Date.day_of_week(work_date) == 7 ->
+      Payroll.Accounts.Company.weekly_off?(company, work_date) ->
         Logger.info(
-          "[AttendanceSnapshot] #{company.name}: #{shift}/#{phase} skipped — Sunday (#{work_date})"
+          "[AttendanceSnapshot] #{company.name}: #{shift}/#{phase} skipped — weekly off (#{work_date})"
         )
 
-        :skipped_sunday
+        :skipped_weekly_off
 
       holiday?(company.id, work_date) ->
         Logger.info(

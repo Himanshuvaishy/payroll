@@ -59,27 +59,24 @@ defmodule Payroll.AttendanceCron do
   end
 
   def close_day(%Date{} = date) do
-    cond do
-      Date.day_of_week(date) == 7 ->
-        Logger.info("[AttendanceCron] #{date} is Sunday — skipping")
-        :skipped_sunday
+    # Note: weekly-off is per-company now (default Sun). The skip
+    # decision moved INTO close_day_for_company so a Mon-Fri company
+    # doesn't have its Saturday closing skipped just because another
+    # company in the system has Sat off.
+    companies = Repo.all(from c in Company, where: c.active == true)
 
-      true ->
-        companies = Repo.all(from c in Company, where: c.active == true)
+    results =
+      Enum.map(companies, fn company ->
+        close_day_for_company(company, date)
+      end)
 
-        results =
-          Enum.map(companies, fn company ->
-            close_day_for_company(company, date)
-          end)
-
-        total = Enum.sum(Enum.map(results, fn {_, n} -> n end))
-        Logger.info("[AttendanceCron] #{date} closed — auto-marked #{total} absences across #{length(companies)} companies")
-        {:ok, total}
-    end
+    total = Enum.sum(Enum.map(results, fn {_, n} -> n end))
+    Logger.info("[AttendanceCron] #{date} closed — auto-marked #{total} absences across #{length(companies)} companies")
+    {:ok, total}
   end
 
   defp close_day_for_company(%Company{} = company, %Date{} = date) do
-    # Skip if this is a company holiday
+    # Skip if this is a weekly off for THIS company or a company holiday
     holiday? =
       Repo.exists?(
         from h in Holiday,
@@ -87,6 +84,10 @@ defmodule Payroll.AttendanceCron do
       )
 
     cond do
+      Payroll.Accounts.Company.weekly_off?(company, date) ->
+        Logger.info("[AttendanceCron] #{date} is a weekly off at #{company.name} — skipping")
+        {company.id, 0}
+
       holiday? ->
         Logger.info("[AttendanceCron] #{date} is a holiday at #{company.name} — skipping")
         {company.id, 0}

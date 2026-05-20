@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../api.dart';
+import '../auth.dart';
 import '../theme.dart';
 
 class LeaveApplyScreen extends StatefulWidget {
@@ -118,9 +119,12 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
     if (_end!.isBefore(_start!)) return 0;
     var count = 0;
     var d = _start!;
+    // Weekly off days (default Sun) from /me — falls back to Sunday-
+    // only if Auth hasn't loaded yet, so the count is never zero.
+    final weeklyOff = Auth.instance.me?.weeklyOffDays ?? const [7];
     while (!d.isAfter(_end!)) {
       final iso = _fmtIso(d);
-      if (d.weekday != DateTime.sunday && !_holidays.contains(iso)) {
+      if (!weeklyOff.contains(d.weekday) && !_holidays.contains(iso)) {
         count++;
       }
       d = d.add(const Duration(days: 1));

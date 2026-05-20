@@ -136,13 +136,16 @@ defmodule PayrollWeb.EmployeeController do
           |> MapSet.new()
         end
 
+      weekly_off = Payroll.Accounts.Company.weekly_off_set(scope.company)
+
       working_days_this_month =
         if Date.compare(effective_start, effective_end) == :gt do
           0
         else
           Date.range(effective_start, effective_end)
           |> Enum.count(fn d ->
-            Date.day_of_week(d) != 7 and not MapSet.member?(month_holidays, d)
+            not MapSet.member?(weekly_off, Date.day_of_week(d)) and
+              not MapSet.member?(month_holidays, d)
           end)
         end
 

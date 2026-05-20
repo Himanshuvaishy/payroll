@@ -93,6 +93,12 @@ export default function HolidaysAdminPage() {
         />
       )}
 
+      {/* Weekly off configuration — separate from the holiday list
+          because these are RECURRING (every Sunday vs a specific date).
+          Stored on the company row, default [7] (Sunday only). */}
+      <WeeklyOffSection />
+
+
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="mb-3 text-sm font-semibold text-slate-800">
           Upcoming ({upcoming.length})
@@ -321,5 +327,151 @@ function EditCard({
         </button>
       </div>
     </li>
+  );
+}
+
+// Day labels indexed by ISO weekday (1=Mon..7=Sun). Position 0 is
+// unused so the array index matches the API contract directly —
+// `WEEKDAYS[Date.getDay() ? Date.getDay() : 7]` etc.
+const WEEKDAYS: { iso: number; short: string; long: string }[] = [
+  { iso: 1, short: "Mon", long: "Monday" },
+  { iso: 2, short: "Tue", long: "Tuesday" },
+  { iso: 3, short: "Wed", long: "Wednesday" },
+  { iso: 4, short: "Thu", long: "Thursday" },
+  { iso: 5, short: "Fri", long: "Friday" },
+  { iso: 6, short: "Sat", long: "Saturday" },
+  { iso: 7, short: "Sun", long: "Sunday" },
+];
+
+function WeeklyOffSection() {
+  const [selected, setSelected] = useState<number[] | null>(null);
+  const [initial, setInitial] = useState<number[]>([7]);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await api<{ data: { weekly_off_days?: number[] } }>(`/company`);
+        const days = r.data.weekly_off_days ?? [7];
+        setSelected(days);
+        setInitial(days);
+      } catch {
+        setSelected([7]);
+      }
+    })();
+  }, []);
+
+  const dirty =
+    selected !== null &&
+    (selected.length !== initial.length ||
+      selected.some((d) => !initial.includes(d)) ||
+      initial.some((d) => !selected.includes(d)));
+
+  function toggle(iso: number) {
+    setSavedMsg(null);
+    setSelected((cur) => {
+      if (!cur) return [iso];
+      return cur.includes(iso) ? cur.filter((d) => d !== iso) : [...cur, iso].sort();
+    });
+  }
+
+  async function save() {
+    if (!selected) return;
+    if (selected.length === 0) {
+      setErr("Pick at least one weekly off day. (Most teams have Sunday off.)");
+      return;
+    }
+    setSaving(true);
+    setErr(null);
+    setSavedMsg(null);
+    try {
+      const r = await api<{ data: { weekly_off_days?: number[] } }>(`/company`, {
+        method: "PATCH",
+        body: { weekly_off_days: selected },
+      });
+      const days = r.data.weekly_off_days ?? [7];
+      setInitial(days);
+      setSelected(days);
+      setSavedMsg("Saved. Working-day math + snapshots will use the new days from now on.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (selected === null) {
+    return (
+      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="text-sm font-semibold text-slate-800">Weekly off days</h2>
+        <p className="mt-2 text-xs text-slate-500">Loading…</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="mb-3">
+        <h2 className="text-sm font-semibold text-slate-800">Weekly off days</h2>
+        <p className="mt-1 text-xs text-slate-600">
+          Days of the week that are non-working for the entire company. These are treated
+          exactly like a declared holiday — no check-in expected, no SMS, no absent
+          mark, no salary deduction. Default is Sunday only.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {WEEKDAYS.map((day) => {
+          const on = selected.includes(day.iso);
+          return (
+            <button
+              key={day.iso}
+              type="button"
+              onClick={() => toggle(day.iso)}
+              className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                on
+                  ? "border-indigo-400 bg-indigo-50 text-indigo-700"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+              title={day.long}
+            >
+              {day.short}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <p className="text-xs text-slate-500">
+          {selected.length === 0
+            ? "Pick at least one day."
+            : selected.length === 7
+              ? "All days off — this is not allowed."
+              : `${selected.length} day(s) off per week: ${selected
+                  .map((iso) => WEEKDAYS.find((d) => d.iso === iso)?.long)
+                  .join(", ")}`}
+        </p>
+        <button
+          disabled={saving || !dirty}
+          onClick={save}
+          className="rounded-lg bg-indigo-500 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save changes"}
+        </button>
+      </div>
+
+      {err && (
+        <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          {err}
+        </div>
+      )}
+      {savedMsg && (
+        <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+          {savedMsg}
+        </div>
+      )}
+    </section>
   );
 }

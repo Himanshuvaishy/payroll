@@ -539,7 +539,8 @@ defmodule Payroll.Dashboard do
         |> Repo.all()
         |> MapSet.new()
 
-      working_days = count_working_days(joining, today, holidays)
+      weekly_off = Payroll.Accounts.Company.weekly_off_set(scope.company)
+      working_days = count_working_days(joining, today, holidays, weekly_off)
 
       # Raw count of attendance_log rows — what the app actually
       # recorded. Kept around for transparency but no longer the
@@ -624,11 +625,14 @@ defmodule Payroll.Dashboard do
   end
 
   # Iterate from `from_date` to `to_date` inclusive, counting days that
-  # are neither Sundays nor company holidays.
-  defp count_working_days(%Date{} = from_date, %Date{} = to_date, %MapSet{} = holidays) do
+  # are neither weekly-off nor company holidays. `weekly_off` is a
+  # MapSet of ISO weekdays (1=Mon..7=Sun) — typically just [7] but
+  # configurable per company.
+  defp count_working_days(%Date{} = from_date, %Date{} = to_date, %MapSet{} = holidays, %MapSet{} = weekly_off) do
     Date.range(from_date, to_date)
     |> Enum.count(fn d ->
-      Date.day_of_week(d) != 7 and not MapSet.member?(holidays, d)
+      not MapSet.member?(weekly_off, Date.day_of_week(d)) and
+        not MapSet.member?(holidays, d)
     end)
   end
 
@@ -812,9 +816,15 @@ defmodule Payroll.Dashboard do
           |> Repo.all()
           |> MapSet.new()
 
+        weekly_off =
+          case Repo.get(Payroll.Accounts.Company, company_id) do
+            %Payroll.Accounts.Company{} = c -> Payroll.Accounts.Company.weekly_off_set(c)
+            _ -> MapSet.new([7])
+          end
+
         Date.range(joining, upto)
         |> Enum.filter(fn d ->
-          Date.day_of_week(d) != 7 and
+          not MapSet.member?(weekly_off, Date.day_of_week(d)) and
             not MapSet.member?(holidays, d) and
             not MapSet.member?(log_dates, d) and
             not MapSet.member?(leave_dates, d)

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 import '../../api.dart';
+import '../../auth.dart';
 import '../../theme.dart';
 
 class AdminEmployeeDetailScreen extends StatefulWidget {
@@ -286,7 +287,10 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
     final isFuture = cellDay.isAfter(today);
     final isBeforeJoin = joining != null &&
         cellDay.isBefore(DateTime(joining.year, joining.month, joining.day));
-    final isSunday = day.weekday == DateTime.sunday;
+    // Weekly off (default Sun, configurable per company). Falls back
+    // to Sunday-only if Auth.me hasn't loaded yet.
+    final weeklyOff = Auth.instance.me?.weeklyOffDays ?? const [7];
+    final isSunday = weeklyOff.contains(day.weekday);
 
     Color color = kSubText;
 

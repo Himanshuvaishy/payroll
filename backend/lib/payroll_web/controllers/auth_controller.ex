@@ -634,7 +634,17 @@ defmodule PayrollWeb.AuthController do
   defp render_company(nil), do: nil
 
   defp render_company(c) do
-    %{id: c.id, name: c.name, slug: c.slug, currency: c.currency, country: c.country}
+    %{
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      currency: c.currency,
+      country: c.country,
+      # ISO weekdays (1=Mon..7=Sun) configured as non-working.
+      # Drives the working-days preview on the leave-apply form
+      # and the calendar grey-out on the attendance screen.
+      weekly_off_days: c.weekly_off_days || [7]
+    }
   end
 
   defp render_membership(m) do

@@ -411,6 +411,7 @@ export default function AttendancePage() {
           usage={usage}
           holidays={holidays}
           activeCheckIn={attendance?.active ?? null}
+          weeklyOffDays={me?.company?.weekly_off_days ?? [7]}
           onCreated={() => {
             setShowForm(false);
             void load();
@@ -843,12 +844,14 @@ function NewLeaveForm({
   usage,
   holidays,
   activeCheckIn,
+  weeklyOffDays,
   onCreated,
 }: {
   types: LeaveType[];
   usage: LeaveUsage[];
   holidays: Holiday[];
   activeCheckIn: AttendanceLog | null;
+  weeklyOffDays: number[];
   onCreated: () => void;
 }) {
   const [leaveTypeId, setLeaveTypeId] = useState<number | "">("");
@@ -872,12 +875,16 @@ function NewLeaveForm({
   const selectedUsage =
     leaveTypeId === "" ? null : usage.find((u) => u.id === leaveTypeId) || null;
 
-  // Compute working days between start and end, EXCLUDING Sundays
-  // (day-of-week === 0 in JS Date) and company holidays. This mirrors
-  // the backend's `Attendance.working_days_between/3` so the preview
-  // matches what gets saved. Previously this used raw `Date.diff + 1`,
-  // so a 7-day request that included a Sunday over-counted as 7 days.
+  // Compute working days between start and end, EXCLUDING company's
+  // configured weekly off days (default Sun) + declared holidays. This
+  // mirrors the backend's `Attendance.working_days_between/3` so the
+  // preview matches what gets saved.
+  //
+  // JavaScript Date.getDay() returns 0..6 (Sun=0); the backend speaks
+  // ISO weekday 1..7 (Sun=7). The conversion `dow === 0 ? 7 : dow`
+  // bridges the two.
   const holidaySet = new Set(holidays.map((h) => h.date));
+  const weeklyOffSet = new Set(weeklyOffDays);
   const requestedDays = (() => {
     if (!startDate || !endDate) return 0;
     const s = new Date(startDate);
@@ -889,11 +896,12 @@ function NewLeaveForm({
       d.getTime() <= e.getTime();
       d.setDate(d.getDate() + 1)
     ) {
-      const dow = d.getDay(); // 0 = Sunday
+      const jsDow = d.getDay(); // 0..6, Sun=0
+      const isoDow = jsDow === 0 ? 7 : jsDow; // 1..7, Sun=7
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
         d.getDate()
       ).padStart(2, "0")}`;
-      if (dow !== 0 && !holidaySet.has(iso)) count++;
+      if (!weeklyOffSet.has(isoDow) && !holidaySet.has(iso)) count++;
     }
     return count;
   })();

@@ -103,10 +103,10 @@ defmodule Payroll.Attendance do
   end
 
   @doc """
-  Count working days between two dates inclusive, EXCLUDING Sundays
-  (the weekly off) AND company holidays. Used by both leave-day
-  calculation and the dashboard's working-days arithmetic so they
-  stay in sync.
+  Count working days between two dates inclusive, EXCLUDING this
+  company's weekly off days (configurable per company, default Sunday)
+  AND company holidays. Used by both leave-day calculation and the
+  dashboard's working-days arithmetic so they stay in sync.
 
   Returns a `Decimal` so it fits the leave_request.days field.
   """
@@ -122,11 +122,27 @@ defmodule Payroll.Attendance do
         |> Repo.all()
         |> MapSet.new()
 
+      weekly_off = company_weekly_off_set(company_id)
+
       count =
         Date.range(from, to)
-        |> Enum.count(fn d -> Date.day_of_week(d) != 7 and not MapSet.member?(holidays, d) end)
+        |> Enum.count(fn d ->
+          not MapSet.member?(weekly_off, Date.day_of_week(d)) and
+            not MapSet.member?(holidays, d)
+        end)
 
       Decimal.new(count)
+    end
+  end
+
+  # Helper — load the company's weekly-off ISO weekdays as a MapSet.
+  # Falls back to Sunday-only if the company row is missing (defensive,
+  # shouldn't happen) or if the column is nil (legacy rows before the
+  # 2026-05-20 migration backfilled the default).
+  defp company_weekly_off_set(company_id) do
+    case Repo.get(Payroll.Accounts.Company, company_id) do
+      %Payroll.Accounts.Company{} = c -> Payroll.Accounts.Company.weekly_off_set(c)
+      _ -> MapSet.new([7])
     end
   end
 
@@ -1083,9 +1099,10 @@ defmodule Payroll.Attendance do
         shift = Payroll.HR.shift_for_date(employee, today)
 
         cond do
-          # Sundays are the weekly off (matches working-days calculation
-          # elsewhere in the codebase — Date.day_of_week(Sunday) == 7).
-          Date.day_of_week(today) == 7 ->
+          # Weekly off (default Sunday, configurable per company via
+          # Company.weekly_off_days). Matches the working-days
+          # calculation elsewhere in the codebase.
+          Payroll.Accounts.Company.weekly_off?(company, today) ->
             {:error, :weekly_off}
 
           # Company-specific holidays from the holidays table.
@@ -1227,16 +1244,16 @@ defmodule Payroll.Attendance do
   end
 
   # Lightweight day-only guard (no shift-window) for check_out where we
-  # only care that today isn't a Sunday / company holiday.
+  # only care that today isn't a weekly off / company holiday.
   defp check_off_day(employee_id) do
     employee = Repo.get(Payroll.HR.Employee, employee_id) |> Repo.preload(:company)
 
     case employee do
-      %Payroll.HR.Employee{company: %{id: company_id}} ->
+      %Payroll.HR.Employee{company: %Payroll.Accounts.Company{id: company_id} = company} ->
         today = ist_today()
 
         cond do
-          Date.day_of_week(today) == 7 -> {:error, :weekly_off}
+          Payroll.Accounts.Company.weekly_off?(company, today) -> {:error, :weekly_off}
           company_holiday_on?(company_id, today) -> {:error, :company_holiday}
           true -> :ok
         end
@@ -1658,12 +1675,18 @@ defmodule Payroll.Attendance do
       |> Repo.all()
       |> MapSet.new()
 
-    # Calendar working days in the period — calendar days minus Sundays
-    # minus company holidays. Used as the denominator for attendance %.
+    # Company's weekly off ISO weekdays (default Sun). MapSet for cheap
+    # repeated membership checks inside the date range loop.
+    weekly_off = Payroll.Accounts.Company.weekly_off_set(company)
+
+    # Calendar working days in the period — calendar days minus
+    # configured weekly off days minus company holidays. Used as the
+    # denominator for attendance %.
     working_days_in_period =
       Date.range(from, to)
       |> Enum.count(fn d ->
-        Date.day_of_week(d) != 7 and not MapSet.member?(holidays, d)
+        not MapSet.member?(weekly_off, Date.day_of_week(d)) and
+          not MapSet.member?(holidays, d)
       end)
 
     logs_by_emp = Enum.group_by(logs, & &1.employee_id)
@@ -1693,7 +1716,8 @@ defmodule Payroll.Attendance do
       working_days_for_emp =
         Date.range(effective_from, to)
         |> Enum.count(fn d ->
-          Date.day_of_week(d) != 7 and not MapSet.member?(holidays, d)
+          not MapSet.member?(weekly_off, Date.day_of_week(d)) and
+            not MapSet.member?(holidays, d)
         end)
 
       days_worked = Enum.count(emp_logs, &(&1.review_status == "approved"))

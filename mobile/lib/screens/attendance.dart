@@ -1135,7 +1135,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final isFuture = cellDay.isAfter(today);
     final isBeforeJoin = joining != null &&
         cellDay.isBefore(DateTime(joining.year, joining.month, joining.day));
-    final isSunday = day.weekday == DateTime.sunday;
+    // Weekly off (default Sunday, configurable per company via
+    // company.weekly_off_days exposed in /me). Falls back to Sunday
+    // when Auth.me is null (early bootstrap or signed-out states).
+    final weeklyOff = Auth.instance.me?.weeklyOffDays ?? const [7];
+    final isSunday = weeklyOff.contains(day.weekday);
 
     Color color = kSubText;
 

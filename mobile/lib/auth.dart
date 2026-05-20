@@ -13,6 +13,7 @@ class Me {
     this.companyId,
     this.companyName,
     this.companySlug,
+    this.weeklyOffDays = const [7],
   });
 
   final int userId;
@@ -24,9 +25,17 @@ class Me {
   final int? companyId;
   final String? companyName;
   final String? companySlug;
+  // ISO weekdays (1=Mon..7=Sun) configured as non-working days for
+  // this company. Drives the calendar grey-out + working-day count
+  // on the leave-apply screen. Default [7] (Sunday only) preserves
+  // legacy behaviour if the backend hasn't been deployed yet.
+  final List<int> weeklyOffDays;
 
   bool get isAdmin => role == 'admin' || role == 'owner';
   bool get isOwner => role == 'owner';
+
+  /// True iff `date` is a weekly off day for this company.
+  bool isWeeklyOff(DateTime date) => weeklyOffDays.contains(date.weekday);
 
   /// Returns a full URL for the avatar (handles both absolute and
   /// platform-relative paths like "/uploads/avatars/...").
@@ -40,6 +49,10 @@ class Me {
   factory Me.fromJson(Map<String, dynamic> j) {
     final user = j['user'] as Map<String, dynamic>? ?? {};
     final company = j['company'] as Map<String, dynamic>?;
+    final rawDays = company == null ? null : company['weekly_off_days'];
+    final days = (rawDays is List)
+        ? rawDays.whereType<num>().map((n) => n.toInt()).toList()
+        : <int>[7];
     return Me(
       userId: user['id'] as int,
       name: (user['name'] as String?) ?? '',
@@ -50,6 +63,7 @@ class Me {
       companyId: company == null ? null : company['id'] as int?,
       companyName: company == null ? null : company['name'] as String?,
       companySlug: company == null ? null : company['slug'] as String?,
+      weeklyOffDays: days.isEmpty ? const [7] : days,
     );
   }
 }

@@ -112,7 +112,17 @@ export async function api<T = unknown>(
 // ----- typed helpers -----
 
 export type User = { id: number; name: string; email: string; phone?: string; avatar_url?: string | null };
-export type Company = { id: number; name: string; slug: string; currency: string; country: string };
+export type Company = {
+  id: number;
+  name: string;
+  slug: string;
+  currency: string;
+  country: string;
+  // ISO weekdays (1=Mon..7=Sun) configured as non-working. Drives the
+  // working-day count on the leave-apply form. Default [7] when the
+  // field is missing in the response.
+  weekly_off_days?: number[];
+};
 
 export type LoginResponse = {
   token: string;
