@@ -1012,11 +1012,22 @@ function NewLeaveForm({
         min={startDate || todayIso}
       />
       <Input
-        label={isOther ? "Reason *" : "Reason"}
+        // Reason is REQUIRED for Other + Emergency Leave (admin needs
+        // context to act on those). Sick Leave keeps it optional —
+        // "sick" is self-explanatory. The label asterisk + placeholder
+        // change with the picked type so the user doesn't have to hit
+        // submit before learning a reason is needed.
+        label={isOther || isEmergency ? "Reason *" : "Reason"}
         value={reason}
         onChange={setReason}
-        placeholder={isOther ? "e.g. Wedding, family function, personal work" : "Optional"}
-        required={isOther}
+        placeholder={
+          isEmergency
+            ? "Required — e.g. Family emergency, urgent doctor visit"
+            : isOther
+              ? "Required — e.g. Wedding, family function, personal work"
+              : "Optional"
+        }
+        required={isOther || isEmergency}
       />
 
       {requestedDays > 0 && startDate && endDate && (

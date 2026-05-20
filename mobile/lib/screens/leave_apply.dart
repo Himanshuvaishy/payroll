@@ -284,16 +284,17 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
           ),
         ],
         const SizedBox(height: 16),
-        // Label gains a required asterisk when "Other" is picked.
-        // Sick Leave doesn't require a reason — but for Other,
-        // admin needs context to approve, so it's enforced.
+        // Label gains a required asterisk when "Other" or Emergency
+        // is picked. Sick Leave doesn't require a reason — but for
+        // Other and Emergency, admin needs context to approve, so
+        // it's enforced.
         Text.rich(
           TextSpan(
             children: [
               const TextSpan(
                   text: 'Why',
                   style: TextStyle(color: kSubText, fontSize: 12)),
-              if (_isOther)
+              if (_isOther || _isEmergency)
                 const TextSpan(
                     text: ' *',
                     style: TextStyle(color: kRose, fontSize: 12)),
@@ -305,9 +306,11 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
           controller: _reason,
           maxLines: 3,
           decoration: InputDecoration(
-            hintText: _isOther
-                ? 'Required — e.g. Wedding, family function, personal work'
-                : 'Optional — e.g. fever, cold',
+            hintText: _isEmergency
+                ? 'Required — e.g. Family emergency, urgent doctor visit'
+                : _isOther
+                    ? 'Required — e.g. Wedding, family function, personal work'
+                    : 'Optional — e.g. fever, cold',
           ),
           onChanged: (_) => setState(() {}),
         ),
