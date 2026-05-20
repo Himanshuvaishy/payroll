@@ -116,8 +116,32 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           fields: fields,
         );
       } on ApiException catch (e) {
-        // Late check-in flow — backend asks for a reason. Show picker
-        // and retry with `late_reason` included.
+        // Two backend errors we handle in-line here:
+        //   1. window_closed / needs_reason → ask employee for a
+        //      reason, retry with late_reason included.
+        //   2. already_completed_today → show a friendly "see you
+        //      tomorrow" message. Don't retry — one session per day.
+        if (e.code == 'already_completed_today' ||
+            e.message.toLowerCase().contains('already completed')) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                backgroundColor: kEmerald,
+                behavior: SnackBarBehavior.floating,
+                margin: const EdgeInsets.all(12),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+                content: const Text(
+                  "You've already completed your work today. See you tomorrow!",
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+            );
+          }
+          setState(() => _busy = false);
+          await _load();
+          return;
+        }
         if (e.code == 'window_closed' || e.code == 'needs_reason' ||
             (e.message.toLowerCase().contains('reason') ||
                 e.message.toLowerCase().contains('window'))) {
@@ -1084,6 +1108,122 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     );
   }
 
+  /// Returns the status text + check-in/out buttons for the Today
+  /// card. Three states:
+  ///   1. completed today → green "✓ You've completed" + NO buttons
+  ///   2. currently in   → "Checked in at X" + [Check out] enabled
+  ///   3. never in       → "You haven't checked in yet" + [Check in]
+  ///
+  /// Backend rejects a second check-in on the same operational day
+  /// with `already_completed_today`, so hiding the button here is
+  /// just the UI mirror of that rule.
+  List<Widget> _buildClockBody(dynamic active, bool isOff) {
+    // Detect "day already complete today" — active is null (no open
+    // log) AND today's recent log has check_out_at set.
+    final recent = (_status?['data']?['recent'] as List?) ?? const [];
+    final todayIso =
+        '${DateTime.now().year.toString().padLeft(4, '0')}-'
+        '${DateTime.now().month.toString().padLeft(2, '0')}-'
+        '${DateTime.now().day.toString().padLeft(2, '0')}';
+    Map<String, dynamic>? completedToday;
+    if (active == null) {
+      for (final l in recent) {
+        final m = l as Map<String, dynamic>;
+        if (m['work_date'] == todayIso && m['check_out_at'] != null) {
+          completedToday = m;
+          break;
+        }
+      }
+    }
+
+    String fmtHM(String iso) {
+      final t = DateTime.parse(iso).toLocal();
+      final h12 = t.hour == 0
+          ? 12
+          : t.hour > 12
+              ? t.hour - 12
+              : t.hour;
+      final mm = t.minute.toString().padLeft(2, '0');
+      final ap = t.hour >= 12 ? 'PM' : 'AM';
+      return '$h12:$mm $ap';
+    }
+
+    final isCurrentlyIn =
+        active != null && active['check_out_at'] == null;
+
+    // Status text widget for each state.
+    final Widget status;
+    if (isCurrentlyIn) {
+      status = Text(
+        'Checked in at ${fmtHM(active['check_in_at'])}. Remember to check out at end of day.',
+        style: const TextStyle(color: kText, fontSize: 14),
+      );
+    } else if (completedToday != null) {
+      status = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: const [
+              Text('✓ ', style: TextStyle(color: kEmerald, fontSize: 14)),
+              Expanded(
+                child: Text("You've completed your work today",
+                    style: TextStyle(
+                        color: kEmerald,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600)),
+              ),
+            ]),
+            const SizedBox(height: 2),
+            Text(
+              'In ${fmtHM(completedToday['check_in_at'])} · Out ${fmtHM(completedToday['check_out_at'])}',
+              style: const TextStyle(color: kSubText, fontSize: 12),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'See you tomorrow!',
+              style: TextStyle(color: kSubText, fontSize: 12),
+            ),
+          ]);
+    } else {
+      status = const Text(
+        "You haven't checked in yet.",
+        style: TextStyle(color: kText, fontSize: 14),
+      );
+    }
+
+    // Hide BOTH buttons when the day is already complete — backend
+    // would reject a second check-in anyway and the employee
+    // shouldn't be tempted to try.
+    if (completedToday != null) {
+      return [status];
+    }
+
+    return [
+      status,
+      const SizedBox(height: 14),
+      Row(children: [
+        Expanded(
+          child: ElevatedButton.icon(
+            icon: const Icon(Icons.login),
+            label: Text(_busy ? 'Please wait…' : 'Check in'),
+            onPressed:
+                _busy || isOff || isCurrentlyIn ? null : () => _check('in'),
+            style: ElevatedButton.styleFrom(backgroundColor: kEmerald),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: ElevatedButton.icon(
+            icon: const Icon(Icons.logout),
+            label: const Text('Check out'),
+            onPressed:
+                _busy || isOff || !isCurrentlyIn ? null : () => _check('out'),
+            style: ElevatedButton.styleFrom(backgroundColor: kRose),
+          ),
+        ),
+      ]),
+    ];
+  }
+
   Widget _clockCard(dynamic active) {
     // off_today is set by the backend on Sundays + company holidays.
     // When present, check-in/check-out are disabled and a banner
@@ -1151,101 +1291,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             style: TextStyle(color: kSubText, fontSize: 12),
           ),
         ] else
-          () {
-            // Detect "day already complete today" — active is null
-            // (no open log) AND today's recent log has check_out_at.
-            // Before this branch, the card just said "You haven't
-            // checked in yet" after checkout — misleading because
-            // they HAD worked today, just finished.
-            final recent = (_status?['data']?['recent'] as List?) ?? const [];
-            final todayIso =
-                '${DateTime.now().year.toString().padLeft(4, '0')}-'
-                '${DateTime.now().month.toString().padLeft(2, '0')}-'
-                '${DateTime.now().day.toString().padLeft(2, '0')}';
-            Map<String, dynamic>? completedToday;
-            if (active == null) {
-              for (final l in recent) {
-                final m = l as Map<String, dynamic>;
-                if (m['work_date'] == todayIso && m['check_out_at'] != null) {
-                  completedToday = m;
-                  break;
-                }
-              }
-            }
-
-            String fmtHM(String iso) {
-              final t = DateTime.parse(iso).toLocal();
-              final h12 = t.hour == 0
-                  ? 12
-                  : t.hour > 12
-                      ? t.hour - 12
-                      : t.hour;
-              final mm = t.minute.toString().padLeft(2, '0');
-              final ap = t.hour >= 12 ? 'PM' : 'AM';
-              return '$h12:$mm $ap';
-            }
-
-            if (active != null && active['check_out_at'] == null) {
-              return Text(
-                'Checked in at ${fmtHM(active['check_in_at'])}. Remember to check out at end of day.',
-                style: const TextStyle(color: kText, fontSize: 14),
-              );
-            }
-            if (completedToday != null) {
-              return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: const [
-                      Text('✓ ', style: TextStyle(color: kEmerald, fontSize: 14)),
-                      Expanded(
-                        child: Text("You've completed your work today",
-                            style: TextStyle(
-                                color: kEmerald,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600)),
-                      ),
-                    ]),
-                    const SizedBox(height: 2),
-                    Text(
-                      'In ${fmtHM(completedToday['check_in_at'])} · Out ${fmtHM(completedToday['check_out_at'])}',
-                      style: const TextStyle(color: kSubText, fontSize: 12),
-                    ),
-                  ]);
-            }
-            return const Text(
-              "You haven't checked in yet.",
-              style: TextStyle(color: kText, fontSize: 14),
-            );
-          }(),
-        const SizedBox(height: 14),
-        Row(children: [
-          Expanded(
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.login),
-              label: Text(_busy ? 'Please wait…' : 'Check in'),
-              onPressed: _busy ||
-                      isOff ||
-                      (active != null && active['check_out_at'] == null)
-                  ? null
-                  : () => _check('in'),
-              style: ElevatedButton.styleFrom(backgroundColor: kEmerald),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.logout),
-              label: const Text('Check out'),
-              onPressed: _busy ||
-                      isOff ||
-                      active == null ||
-                      active['check_out_at'] != null
-                  ? null
-                  : () => _check('out'),
-              style: ElevatedButton.styleFrom(backgroundColor: kRose),
-            ),
-          ),
-        ]),
+          ..._buildClockBody(active, isOff),
       ]),
     );
   }

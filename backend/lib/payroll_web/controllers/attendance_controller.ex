@@ -107,6 +107,21 @@ defmodule PayrollWeb.AttendanceController do
           {:error, {:already_checked_in, log}} ->
             conn |> put_status(:conflict) |> json(%{error: "already_checked_in", data: render_log(log)})
 
+          {:error, {:already_completed_today, log}} ->
+            # Employee has already checked in AND out today. We don't
+            # allow a second session — one row per employee per day.
+            # Frontend hides the Check-in button when this state is
+            # visible, so a request hitting this branch came from
+            # someone bypassing the UI (curl, racing on a stale tab).
+            conn
+            |> put_status(:conflict)
+            |> json(%{
+              error: "already_completed_today",
+              data: render_log(log),
+              message:
+                "You've already completed your work today. See you tomorrow!"
+            })
+
           {:error, {:too_early, start_str}} ->
             conn
             |> put_status(:unprocessable_entity)

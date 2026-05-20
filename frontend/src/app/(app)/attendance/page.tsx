@@ -1052,29 +1052,30 @@ function ClockCard({
       </div>
 
       <div className="flex gap-2 shrink-0">
-        {/* When today is already complete, the second-session check-in
-            stays available BUT visually de-emphasised (outline rather
-            than solid green). Most days the employee shouldn't be
-            tapping it after they've already finished. */}
-        <button
-          onClick={onCheckIn}
-          disabled={checkInDisabled}
-          title={offDayActive ? off!.message : completedToday ? "Start a new session for today" : undefined}
-          className={
-            completedToday
-              ? "rounded-lg border border-emerald-400 bg-white px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-30"
-              : "rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-30"
-          }
-        >
-          {completedToday ? "Check in again" : "Check in"}
-        </button>
-        <button
-          onClick={onCheckOut}
-          disabled={checkOutDisabled}
-          className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-30"
-        >
-          Check out
-        </button>
+        {/* One session per day — if today is already complete, hide
+            both buttons entirely. Backend also rejects a second
+            check-in with `already_completed_today`, so the rule is
+            enforced at the API too. If an employee genuinely needs
+            to come back for a second session, admin can adjust. */}
+        {!completedToday && (
+          <>
+            <button
+              onClick={onCheckIn}
+              disabled={checkInDisabled}
+              title={offDayActive ? off!.message : undefined}
+              className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-30"
+            >
+              Check in
+            </button>
+            <button
+              onClick={onCheckOut}
+              disabled={checkOutDisabled}
+              className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-30"
+            >
+              Check out
+            </button>
+          </>
+        )}
       </div>
     </section>
   );

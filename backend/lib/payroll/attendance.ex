@@ -1022,48 +1022,75 @@ defmodule Payroll.Attendance do
         {:error, {:already_checked_in, existing}}
 
       nil ->
-        attrs_str = stringify(attrs)
-        late_reason = attrs_str["late_reason"] |> to_string() |> String.trim()
+        # Block a SECOND check-in on the same operational day. Once
+        # the employee has checked out today, the day is sealed —
+        # they can't start a new session and inflate hours, and the
+        # attendance grid stays one-row-per-day-per-employee. If they
+        # genuinely need to come back, admin can manually adjust.
+        case completed_log_for_today(employee_id) do
+          %AttendanceLog{} = completed ->
+            {:error, {:already_completed_today, completed}}
 
-        case check_attendance_window(employee_id) do
-          :ok ->
-            do_insert_check_in(employee_id, attrs_str, "approved", nil)
-
-          {:error, {:too_early, _}} ->
-            # Per Divya — early check-ins are NOT blocked any more. If
-            # someone scheduled for 09:00 arrives at 08:30 (e.g. kitchen
-            # prep), they can still mark attendance. Counted as a
-            # normal approved day; no reason required.
-            do_insert_check_in(employee_id, attrs_str, "approved", nil)
-
-          {:error, {:window_closed, start_str, _}} ->
-            cond do
-              late_reason == "" ->
-                # Tell client to ask employee for a reason and resubmit.
-                {:error, :needs_reason}
-
-              minutes_after_shift_start(start_str) >= @auto_half_day_threshold_min ->
-                # 3+ hours past shift start → no point asking admin to
-                # decide. Auto-mark as HALF DAY: the employee gets paid
-                # for the half they worked, the late_reason is preserved
-                # for audit, and the row skips the pending review queue.
-                # Divya asked for this — it removes the most common
-                # admin-action backlog (people showing up at 1 PM for a
-                # 9 AM shift were all clogging the queue, every single
-                # one resolved as "half day" anyway).
-                do_insert_check_in(employee_id, attrs_str, "half_day", late_reason)
-
-              true ->
-                # Late check-in WITH reason but within the 3-hour
-                # window → still pending admin review (admin decides
-                # full / half / absent).
-                do_insert_check_in(employee_id, attrs_str, "pending", late_reason)
-            end
-
-          {:error, _} = err ->
-            err
+          nil ->
+            do_check_in_after_window(employee_id, attrs)
         end
     end
+  end
+
+  defp do_check_in_after_window(employee_id, attrs) do
+    attrs_str = stringify(attrs)
+    late_reason = attrs_str["late_reason"] |> to_string() |> String.trim()
+
+    case check_attendance_window(employee_id) do
+      :ok ->
+        do_insert_check_in(employee_id, attrs_str, "approved", nil)
+
+      {:error, {:too_early, _}} ->
+        # Per Divya — early check-ins are NOT blocked any more. If
+        # someone scheduled for 09:00 arrives at 08:30 (e.g. kitchen
+        # prep), they can still mark attendance. Counted as a
+        # normal approved day; no reason required.
+        do_insert_check_in(employee_id, attrs_str, "approved", nil)
+
+      {:error, {:window_closed, start_str, _}} ->
+        cond do
+          late_reason == "" ->
+            # Tell client to ask employee for a reason and resubmit.
+            {:error, :needs_reason}
+
+          minutes_after_shift_start(start_str) >= @auto_half_day_threshold_min ->
+            # 3+ hours past shift start → no point asking admin to
+            # decide. Auto-mark as HALF DAY: the employee gets paid
+            # for the half they worked, the late_reason is preserved
+            # for audit, and the row skips the pending review queue.
+            do_insert_check_in(employee_id, attrs_str, "half_day", late_reason)
+
+          true ->
+            # Late check-in WITH reason but within the 3-hour
+            # window → still pending admin review (admin decides
+            # full / half / absent).
+            do_insert_check_in(employee_id, attrs_str, "pending", late_reason)
+        end
+
+      {:error, _} = err ->
+        err
+    end
+  end
+
+  # Returns the (most recent) attendance log for the employee on
+  # today's operational date that has check_out_at set — i.e. the day
+  # is already closed. Used by check_in/2 to block a SECOND check-in.
+  defp completed_log_for_today(employee_id) do
+    today = operational_today()
+
+    Repo.one(
+      from a in AttendanceLog,
+        where:
+          a.employee_id == ^employee_id and a.work_date == ^today and
+            not is_nil(a.check_out_at),
+        order_by: [desc: a.check_in_at],
+        limit: 1
+    )
   end
 
   defp do_insert_check_in(employee_id, attrs_str, status, reason) do
