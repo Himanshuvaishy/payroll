@@ -9,6 +9,13 @@ defmodule Payroll.Attendance do
   alias Payroll.HR.Employee
   alias Payroll.Attendance.{LeaveType, LeaveRequest, Holiday, AttendanceLog}
 
+  # Threshold (minutes past shift start) above which a late check-in
+  # auto-marks as half day with no admin review. 180 = 3 hours.
+  # Anyone clocking in this late for a normal shift was clearly absent
+  # for the first half — and Divya was approving every single one of
+  # these as "half day" anyway, so we automate it.
+  @auto_half_day_threshold_min 180
+
   # ----- Leave types -----
 
   def list_leave_types(%Scope{} = scope) do
@@ -1029,14 +1036,27 @@ defmodule Payroll.Attendance do
             # normal approved day; no reason required.
             do_insert_check_in(employee_id, attrs_str, "approved", nil)
 
-          {:error, {:window_closed, _, _}} = err ->
+          {:error, {:window_closed, start_str, _}} ->
             cond do
               late_reason == "" ->
                 # Tell client to ask employee for a reason and resubmit.
                 {:error, :needs_reason}
 
+              minutes_after_shift_start(start_str) >= @auto_half_day_threshold_min ->
+                # 3+ hours past shift start → no point asking admin to
+                # decide. Auto-mark as HALF DAY: the employee gets paid
+                # for the half they worked, the late_reason is preserved
+                # for audit, and the row skips the pending review queue.
+                # Divya asked for this — it removes the most common
+                # admin-action backlog (people showing up at 1 PM for a
+                # 9 AM shift were all clogging the queue, every single
+                # one resolved as "half day" anyway).
+                do_insert_check_in(employee_id, attrs_str, "half_day", late_reason)
+
               true ->
-                # Late check-in WITH reason — accept as pending admin review.
+                # Late check-in WITH reason but within the 3-hour
+                # window → still pending admin review (admin decides
+                # full / half / absent).
                 do_insert_check_in(employee_id, attrs_str, "pending", late_reason)
             end
 
@@ -1214,6 +1234,23 @@ defmodule Payroll.Attendance do
     total_min = utc.hour * 60 + utc.minute + 5 * 60 + 30
     rem(total_min, 24 * 60)
   end
+
+  # Minutes from the given shift start time (HH:MM IST) to current
+  # IST clock. Negative numbers (clocking in BEFORE shift) clamp to 0
+  # so the auto-half-day threshold can never be triggered for an
+  # early-bird check-in. Returns 0 if the string is malformed.
+  defp minutes_after_shift_start(start_str) when is_binary(start_str) do
+    case parse_hhmm(start_str) do
+      {:ok, start_min} ->
+        diff = ist_now_minutes() - start_min
+        if diff < 0, do: 0, else: diff
+
+      _ ->
+        0
+    end
+  end
+
+  defp minutes_after_shift_start(_), do: 0
 
   def check_out(employee_id, attrs \\ %{}) do
     case active_log(employee_id) do
