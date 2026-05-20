@@ -59,12 +59,34 @@ defmodule Payroll.AutoCheckout do
   defp overdue?(%AttendanceLog{check_in_at: nil}), do: false
 
   defp overdue?(%AttendanceLog{employee: emp} = log) do
-    case Shifts.get_active_shift(emp && emp.company_id, emp && emp.shift) do
+    # Use the EFFECTIVE shift for the log's work_date — respects any
+    # per-day override. Without this, an employee flipped from morning
+    # → evening would get auto-closed at morning's 3 PM shift_end
+    # even though they're working an evening session that ends at 12
+    # AM. Same fix already applied in check_attendance_window/1 +
+    # dashboard.ex.
+    effective_shift =
+      if emp && log.work_date,
+        do: Payroll.HR.shift_for_date(emp, log.work_date),
+        else: emp && emp.shift
+
+    case Shifts.get_active_shift(emp && emp.company_id, effective_shift) do
       %Payroll.Shifts.Shift{end_time: end_time} when is_binary(end_time) and end_time != "" ->
         case end_time_to_utc(log.work_date, end_time) do
           {:ok, end_utc} ->
             grace_end = DateTime.add(end_utc, @grace_minutes * 60, :second)
-            DateTime.compare(DateTime.utc_now(), grace_end) != :lt
+
+            # Two conditions for overdue:
+            #   1. now is past grace_end (normal forgot-checkout case)
+            #   2. AND grace_end is after check_in_at — otherwise this
+            #      log's check-in is FRESHER than the supposed shift
+            #      window (work_date / shift_end mismatch — usually a
+            #      late-night check-in stored with yesterday's date).
+            #      Treating those as overdue would close them with a
+            #      timestamp BEFORE check_in_at, allowing a duplicate
+            #      check-in for the same morning. See Divya 20 May.
+            DateTime.compare(DateTime.utc_now(), grace_end) != :lt and
+              DateTime.compare(grace_end, log.check_in_at) == :gt
 
           :error ->
             false
@@ -78,8 +100,14 @@ defmodule Payroll.AutoCheckout do
   end
 
   defp do_close!(%AttendanceLog{employee: emp} = log) do
-    check_out_at =
-      case Shifts.get_active_shift(emp && emp.company_id, emp && emp.shift) do
+    # Effective shift for the log's work_date — see overdue/1 comment.
+    effective_shift =
+      if emp && log.work_date,
+        do: Payroll.HR.shift_for_date(emp, log.work_date),
+        else: emp && emp.shift
+
+    candidate_out =
+      case Shifts.get_active_shift(emp && emp.company_id, effective_shift) do
         %Payroll.Shifts.Shift{end_time: end_time} when is_binary(end_time) and end_time != "" ->
           case end_time_to_utc(log.work_date, end_time) do
             {:ok, end_utc} -> DateTime.truncate(end_utc, :second)
@@ -88,6 +116,24 @@ defmodule Payroll.AutoCheckout do
 
         _ ->
           default_check_out_at(log)
+      end
+
+    # Defensive guard — never stamp check_out_at BEFORE check_in_at.
+    # That used to happen when work_date was off by one day (UTC vs
+    # IST date confusion in do_insert_check_in/4): shift_end of the
+    # wrong calendar day landed in the past, the log got "closed"
+    # with a negative-duration session, and the employee could
+    # check in AGAIN. Now if the computed end is earlier than the
+    # check-in, fall back to check_in + default shift length.
+    check_out_at =
+      if log.check_in_at && DateTime.compare(candidate_out, log.check_in_at) == :lt do
+        Logger.warning(
+          "[AutoCheckout] log_id=#{log.id} computed end_utc #{candidate_out} is BEFORE check_in_at #{log.check_in_at} — falling back to check_in + default shift"
+        )
+
+        default_check_out_at(log)
+      else
+        candidate_out
       end
 
     stamp =

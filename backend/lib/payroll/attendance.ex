@@ -841,12 +841,19 @@ defmodule Payroll.Attendance do
   defp do_insert_check_in(employee_id, attrs_str, status, reason) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
+    # work_date follows the OPERATIONAL day (3 AM IST cutoff), not
+    # the calendar date or UTC date. Rationale: kitchen evening shift
+    # runs 3 PM → 12 AM, but staff often check out at 12:15-12:45 AM
+    # — that's still "yesterday's" work day for ops purposes. We
+    # treat anything before 03:00 IST as belonging to the previous
+    # calendar day so payroll, auto-checkout, and snapshots all
+    # reference one coherent "work date" for the same shift session.
     full_attrs =
       attrs_str
       |> Map.merge(%{
         "employee_id" => employee_id,
         "check_in_at" => now,
-        "work_date" => Date.utc_today(),
+        "work_date" => operational_today(),
         "review_status" => status,
         "late_reason" => reason
       })
@@ -922,6 +929,25 @@ defmodule Payroll.Attendance do
   defp ist_today do
     utc = DateTime.utc_now()
     DateTime.add(utc, 5 * 3600 + 30 * 60, :second) |> DateTime.to_date()
+  end
+
+  # Operational day for kitchen ops — same as the IST calendar date
+  # EXCEPT between 00:00 and 03:00 IST, where it returns yesterday.
+  # Why: evening shift (3 PM → 12 AM) sometimes spills past midnight
+  # for check-out, and the auto-checkout cron may close an evening
+  # shift between 12 AM and 3 AM. We want all of these events to
+  # share the same `work_date` as the shift that started yesterday
+  # afternoon, so payroll / reports / snapshots reference one
+  # coherent "work day" per shift session.
+  defp operational_today do
+    utc = DateTime.utc_now()
+    ist = DateTime.add(utc, 5 * 3600 + 30 * 60, :second)
+
+    if ist.hour < 3 do
+      Date.add(DateTime.to_date(ist), -1)
+    else
+      DateTime.to_date(ist)
+    end
   end
 
   # Resolve the {start, late_after} window for a shift code. Primary

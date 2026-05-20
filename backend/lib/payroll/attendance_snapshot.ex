@@ -270,9 +270,14 @@ defmodule Payroll.AttendanceSnapshot do
 
     sections =
       if worked != [] do
+        # Show the check-OUT time (matches the check-in snapshot's
+        # "• Atul — 7:04 AM" pattern). Divya wants the moment they
+        # left, not total hours — hours don't add operational value
+        # at end-of-shift since she can see them on the daily
+        # attendance grid anyway.
         worked_lines =
           Enum.map(worked, fn {emp, log} ->
-            " • #{emp_name(emp)}: #{format_hours(log.check_in_at, log.check_out_at)}"
+            " • #{emp_name(emp)} — #{format_ist_time(log.check_out_at)}"
           end)
 
         sections ++

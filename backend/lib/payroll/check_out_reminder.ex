@@ -68,7 +68,16 @@ defmodule Payroll.CheckOutReminder do
 
   defp should_remind?(%AttendanceLog{employee: emp, work_date: work_date} = log) do
     company_id = emp && emp.company_id
-    shift_code = emp && emp.shift
+
+    # Effective shift for the log's work_date (override-aware). An
+    # employee moved from morning → evening shift for the day must
+    # be reminded against their evening cutoff, not the default
+    # morning cutoff — otherwise we'd ping them at 4 PM while they're
+    # still in the middle of their evening shift.
+    shift_code =
+      if emp && work_date,
+        do: Payroll.HR.shift_for_date(emp, work_date),
+        else: emp && emp.shift
 
     cond do
       # Suppress the "you forgot to check out" ping on the employee's
