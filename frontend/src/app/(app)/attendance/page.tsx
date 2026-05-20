@@ -77,6 +77,13 @@ export default function AttendancePage() {
   const [pendingReviewInfo, setPendingReviewInfo] = useState<{
     admins: { name: string | null; phone: string | null; email: string | null }[];
   } | null>(null);
+  // Set when the backend auto-marks today's check-in as half day
+  // (3+ hours past shift start). Drives the orange info modal that
+  // tells the employee they're already marked half day and no
+  // admin action is needed — just informational.
+  const [autoHalfDayInfo, setAutoHalfDayInfo] = useState<{
+    admins: { name: string | null; phone: string | null; email: string | null }[];
+  } | null>(null);
 
   async function load() {
     const [r, t, h, a, u] = await Promise.all([
@@ -155,14 +162,20 @@ export default function AttendancePage() {
       const res = await api<{
         data: { review_status?: string };
         needs_review?: boolean;
+        auto_half_day?: boolean;
         admins?: { name: string | null; phone: string | null; email: string | null }[];
       }>(path, { method: "POST", body: fd });
       setCheckMode(null);
       setNeedsReason(false);
 
-      // Late check-in → show a popup so the employee knows it's been flagged
-      // for admin review and who to contact about it.
-      if (res?.needs_review && res.admins && res.admins.length > 0) {
+      // Two post-check-in outcomes the backend signals (mutually exclusive):
+      //   auto_half_day: 3+ hours past shift start → auto-marked half day,
+      //                  no admin action needed. Show orange info modal.
+      //   needs_review:  late but within 3 hours → pending admin review.
+      //                  Show the yellow "we'll let admin know" modal.
+      if (res?.auto_half_day && res.admins && res.admins.length > 0) {
+        setAutoHalfDayInfo({ admins: res.admins });
+      } else if (res?.needs_review && res.admins && res.admins.length > 0) {
         setPendingReviewInfo({ admins: res.admins });
       }
 
@@ -212,6 +225,13 @@ export default function AttendancePage() {
         <PendingReviewModal
           admins={pendingReviewInfo.admins}
           onClose={() => setPendingReviewInfo(null)}
+        />
+      )}
+
+      {autoHalfDayInfo && (
+        <AutoHalfDayModal
+          admins={autoHalfDayInfo.admins}
+          onClose={() => setAutoHalfDayInfo(null)}
         />
       )}
 
@@ -512,6 +532,88 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Shown when the backend auto-marks today's check-in as half day
+ * (3+ hours past shift start). Different from the pending-review
+ * modal in tone: this is DEFINITIVE (no admin decision needed),
+ * just informational. Employee can still contact admin to discuss,
+ * but the day is logged.
+ */
+function AutoHalfDayModal({
+  admins,
+  onClose,
+}: {
+  admins: { name: string | null; phone: string | null }[];
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl bg-white shadow-2xl border-2 border-orange-300"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="bg-orange-50 border-b border-orange-200 rounded-t-2xl px-5 py-4">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange-100 text-lg">
+              ⏳
+            </span>
+            <div>
+              <h3 className="text-base font-semibold text-orange-900">
+                Today is half day
+              </h3>
+              <p className="mt-0.5 text-xs text-orange-800">
+                You checked in more than 3 hours after your shift started, so today is logged as half day.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <p className="text-sm text-slate-700 mb-3">
+            No admin approval needed — the day has been recorded. If you want to discuss it, reach out to your admin:
+          </p>
+
+          <ul className="space-y-2">
+            {admins.map((a, i) => (
+              <li
+                key={i}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5"
+              >
+                <div className="text-sm font-medium text-slate-900">
+                  {a.name || "(admin)"}
+                </div>
+                <div className="mt-0.5 flex flex-col gap-0.5 text-xs text-slate-600">
+                  {a.phone ? (
+                    <a
+                      href={`tel:${a.phone}`}
+                      className="inline-flex items-center gap-1 text-indigo-600 hover:underline w-fit"
+                    >
+                      📞 {a.phone}
+                    </a>
+                  ) : (
+                    <span className="text-slate-400">no phone on file</span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-5 w-full rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400"
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

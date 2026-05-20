@@ -63,14 +63,31 @@ defmodule PayrollWeb.AttendanceController do
       {:ok, emp} ->
         with {:ok, attrs} <- attendance_attrs(params, emp.id, :in),
              {:ok, log} <- Attendance.check_in(emp.id, attrs) do
-          # If the check-in was flagged for review (late / outside window) or
-          # carries a late_reason, notify admins so they can act AND surface
-          # admin contact info to the employee so they know who to ping.
-          needs_review? =
-            log.review_status == "pending" or
-              (is_binary(log.late_reason) and log.late_reason != "")
+          # Three possible late-check-in outcomes for the client to handle:
+          #
+          #   needs_review = true   → status "pending", admin must act.
+          #                           Show "we'll let you know" + admin
+          #                           contacts.
+          #
+          #   auto_half_day = true  → 3+ hours late, status "half_day"
+          #                           was AUTO-assigned by the backend.
+          #                           No admin action. Show clear info
+          #                           dialog so employee knows their day
+          #                           was marked half.
+          #
+          #   neither → normal approved check-in, no dialog.
+          auto_half_day? =
+            log.review_status == "half_day" and
+              is_binary(log.late_reason) and log.late_reason != ""
 
-          if needs_review? do
+          needs_review? =
+            log.review_status == "pending" and
+              is_binary(log.late_reason) and log.late_reason != ""
+
+          # Notify admins for BOTH cases — they want to know who came
+          # very late even if no action is required. The notification
+          # body distinguishes the two via the log's review_status.
+          if needs_review? or auto_half_day? do
             spawn_notify_late_checkin(scope, emp, log)
           end
 
@@ -79,7 +96,12 @@ defmodule PayrollWeb.AttendanceController do
           |> json(%{
             data: render_log(log),
             needs_review: needs_review?,
-            admins: if(needs_review?, do: list_admin_contacts(scope), else: nil)
+            auto_half_day: auto_half_day?,
+            admins:
+              if(needs_review? or auto_half_day?,
+                do: list_admin_contacts(scope),
+                else: nil
+              )
           })
         else
           {:error, {:already_checked_in, log}} ->

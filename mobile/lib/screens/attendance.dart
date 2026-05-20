@@ -137,12 +137,21 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         }
       }
 
-      // If the check-in was flagged for admin review, surface a popup
-      // with admin contact info so the employee knows who to ping.
-      if (resp is Map<String, dynamic> && resp['needs_review'] == true) {
-        final admins = (resp['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-        if (mounted) {
-          await _showPendingReviewDialog(admins);
+      // Three post-check-in outcomes the backend signals:
+      //   1. auto_half_day: 3+ hours past shift start, status was
+      //      automatically set to half_day. Show a clear info dialog
+      //      so the employee knows their day was halved.
+      //   2. needs_review: late but within the 3-hour window —
+      //      pending admin decision. Show the existing yellow dialog
+      //      with admin contact info.
+      //   3. Neither: normal approved check-in, no dialog needed.
+      if (resp is Map<String, dynamic>) {
+        final admins =
+            (resp['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+        if (resp['auto_half_day'] == true) {
+          if (mounted) await _showAutoHalfDayDialog(admins);
+        } else if (resp['needs_review'] == true) {
+          if (mounted) await _showPendingReviewDialog(admins);
         }
       }
 
@@ -156,6 +165,119 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Shown when the backend auto-marked today's check-in as half day
+  /// (3+ hours past shift start). Distinct from the pending-review
+  /// dialog in two ways:
+  ///   * Visually amber → orange (more definitive, less "we're
+  ///     waiting on admin")
+  ///   * Copy makes it CLEAR no admin action is needed — the
+  ///     decision is already made. Employee can still contact admin
+  ///     to dispute, but the day is logged as half.
+  Future<void> _showAutoHalfDayDialog(
+      List<Map<String, dynamic>> admins) async {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: kCard,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          titlePadding: EdgeInsets.zero,
+          contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          title: Container(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+            decoration: BoxDecoration(
+              color: kAmber.withValues(alpha: 0.15),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(16)),
+              border: Border(
+                  bottom: BorderSide(color: kAmber.withValues(alpha: 0.45))),
+            ),
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: kAmber.withValues(alpha: 0.3),
+                  shape: BoxShape.circle,
+                ),
+                child:
+                    const Icon(Icons.hourglass_empty, color: kAmberDark, size: 20),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Today is half day',
+                          style: TextStyle(
+                              color: kAmberDark,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600)),
+                      SizedBox(height: 2),
+                      Text(
+                          'You checked in more than 3 hours after your shift started, so today is logged as half day.',
+                          style:
+                              TextStyle(color: kAmberDark, fontSize: 11)),
+                    ]),
+              ),
+            ]),
+          ),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                  'No admin approval needed — the day has been recorded. If you want to discuss it, contact your admin:',
+                  style: TextStyle(color: kSubText, fontSize: 12)),
+            ),
+            const SizedBox(height: 10),
+            ...admins.map((a) {
+              final name = (a['name'] as String?) ?? '(admin)';
+              final phone = a['phone'] as String?;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: kBg,
+                  border: Border.all(color: kBorderSoft),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name,
+                          style: const TextStyle(
+                              color: kText,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 3),
+                      if (phone != null && phone.isNotEmpty)
+                        Text('📞 $phone',
+                            style:
+                                const TextStyle(color: kIndigo, fontSize: 12))
+                      else
+                        const Text('no phone on file',
+                            style: TextStyle(color: kMuted, fontSize: 11)),
+                    ]),
+              );
+            }),
+          ]),
+          actions: [
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Got it'),
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _showPendingReviewDialog(
