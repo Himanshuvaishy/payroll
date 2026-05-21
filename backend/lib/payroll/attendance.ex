@@ -186,7 +186,11 @@ defmodule Payroll.Attendance do
           r.status not in ["pending", "approved"] ->
             {:error, {:invalid_status, r.status}}
 
-          Date.compare(r.start_date, ist_today()) != :gt ->
+          # Employee can withdraw on the start date itself (e.g. they
+          # applied for today but changed their mind and came in).
+          # Once start_date has passed (yesterday or earlier), only
+          # admin can clean up.
+          Date.compare(r.start_date, ist_today()) == :lt ->
             {:error, :already_started}
 
           true ->
@@ -1091,6 +1095,44 @@ defmodule Payroll.Attendance do
     end
   end
 
+  # Silently cancels any PENDING leave_request the employee filed
+  # that covers today's operational date. Called from
+  # do_insert_check_in so showing up = leave auto-resolves.
+  #
+  # Each cancellation gets a note baked into the `reason` field so
+  # admin can see the audit trail later: "[auto-cancelled: employee
+  # checked in on this day]" appended after the original reason.
+  #
+  # Approved leaves are NOT touched — admin already decided those,
+  # and if the employee shows up anyway it's an edge case for admin
+  # to resolve.
+  defp auto_cancel_pending_leaves_for_today(employee_id) do
+    today = operational_today()
+    stamp = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+
+    pending =
+      Repo.all(
+        from r in LeaveRequest,
+          where:
+            r.employee_id == ^employee_id and r.status == "pending" and
+              r.start_date <= ^today and r.end_date >= ^today
+      )
+
+    Enum.each(pending, fn r ->
+      new_reason =
+        case r.reason do
+          nil -> "[auto-cancelled: employee checked in on this day · #{stamp}]"
+          existing -> existing <> "\n[auto-cancelled: employee checked in on this day · #{stamp}]"
+        end
+
+      r
+      |> LeaveRequest.changeset(%{"status" => "cancelled", "reason" => new_reason})
+      |> Repo.update()
+    end)
+
+    :ok
+  end
+
   # Returns the (most recent) attendance log for the employee on
   # today's operational date that has check_out_at set — i.e. the day
   # is already closed. Used by check_in/2 to block a SECOND check-in.
@@ -1109,6 +1151,17 @@ defmodule Payroll.Attendance do
 
   defp do_insert_check_in(employee_id, attrs_str, status, reason) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    # Auto-cancel any PENDING leave the employee filed for today.
+    # Rationale: showing up to work and being on leave are mutually
+    # exclusive. Once the employee physically checks in, the pending
+    # leave is moot — silently cancel it, leave the audit note, and
+    # don't bother the admin with a manual reject step.
+    #
+    # NOTE: We only cancel PENDING leaves. APPROVED leaves stay put
+    # because admin already made a decision — if the employee shows
+    # up anyway, admin can decide what to do (rare edge case).
+    auto_cancel_pending_leaves_for_today(employee_id)
 
     # work_date follows the OPERATIONAL day (3 AM IST cutoff), not
     # the calendar date or UTC date. Rationale: kitchen evening shift

@@ -633,17 +633,20 @@ export default function DashboardPage() {
                 : `${formatIndianDate(l.start_date)} → ${formatIndianDate(l.end_date)}`;
               const days = Number(l.days);
               const approved = l.status === "approved";
-              // Same rule as the attendance-page table: any pending or
-              // approved leave whose start is still in the future can be
-              // withdrawn. Once the leave has started, only an admin can
-              // remove it.
+              // Same rule as the attendance-page table: pending OR
+              // approved leave whose start is today or later can be
+              // withdrawn. Allowing the start date itself means an
+              // employee who applied for "Today — body rest" but
+              // ended up coming in can still self-cancel. Once the
+              // start date has passed (yesterday or earlier), only
+              // admin can remove it.
               const todayIso = (() => {
                 const d = new Date();
                 const m = String(d.getMonth() + 1).padStart(2, "0");
                 const day = String(d.getDate()).padStart(2, "0");
                 return `${d.getFullYear()}-${m}-${day}`;
               })();
-              const canWithdraw = l.start_date > todayIso;
+              const canWithdraw = l.start_date >= todayIso;
               return (
                 <li
                   key={l.id}

@@ -569,11 +569,20 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           final reason = l['reason'] as String?;
           final typeName = (l['leave_type'] as Map?)?['name'] as String?;
 
-          // Can withdraw: pending OR approved AND start_date is in the
-          // future. Backend enforces the actual rule; this is just UX.
+          // Can withdraw: pending OR approved AND start_date is
+          // TODAY or later. Allowing the start date itself means
+          // someone who filed leave for today but ended up coming
+          // in can still self-cancel. Backend enforces the actual
+          // rule; this is just UX.
           final canWithdraw = (status == 'pending' || status == 'approved') &&
               sd != null &&
-              DateTime.tryParse(sd)?.isAfter(today) == true;
+              () {
+                final parsed = DateTime.tryParse(sd);
+                if (parsed == null) return false;
+                final startDate = DateTime(parsed.year, parsed.month, parsed.day);
+                final todayDate = DateTime(today.year, today.month, today.day);
+                return !startDate.isBefore(todayDate);
+              }();
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
