@@ -5,7 +5,14 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
 
-type Status = "present" | "absent" | "half_day" | "pending_review" | "no_record";
+type Status =
+  | "present"
+  | "absent"
+  | "half_day"
+  | "pending_review"
+  | "pending_leave"        // leave applied for this date, status=pending
+  | "pending_half_leave"   // half-day leave applied for this date, status=pending
+  | "no_record";
 type EditStatus = "present" | "absent" | "half_day";
 
 type RollCallEntry = {
@@ -647,11 +654,22 @@ export default function DailyAttendancePage() {
       total: group.length,
       present: group.filter((e) => e.status === "present").length,
       absent: group.filter((e) => e.status === "absent").length,
-      half: group.filter((e) => e.status === "half_day").length,
+      half:
+        group.filter(
+          (e) => e.status === "half_day" || e.status === "pending_half_leave"
+        ).length,
       // Split pending (late check-in awaiting admin) from no_record
       // (no log at all). Both block payroll but they're different
       // problems — admin should see both numbers separately.
       pending: group.filter((e) => e.status === "pending_review").length,
+      // Pending LEAVE (filed in advance, awaiting approval) is shown
+      // separately from pending REVIEW (late check-in awaiting decision)
+      // so admin doesn't confuse the two. A pending leave means the
+      // employee asked to be off — admin needs to approve or reject.
+      pendingLeave: group.filter(
+        (e) =>
+          e.status === "pending_leave" || e.status === "pending_half_leave"
+      ).length,
       notMarked: group.filter((e) => e.status === "no_record").length,
     };
   }
@@ -1151,14 +1169,33 @@ function RowList({
                         marked absent
                       </span>
                     )}
-                    {e.source === "leave" && (
-                      <span className="text-[11px] text-violet-700 whitespace-nowrap">
-                        🌴 leave
+                    {e.source === "leave" &&
+                      e.status !== "pending_leave" &&
+                      e.status !== "pending_half_leave" && (
+                        <span className="text-[11px] text-violet-700 whitespace-nowrap">
+                          🌴 leave
+                        </span>
+                      )}
+                    {/* Pending leave (filed but not yet approved by admin).
+                        Distinct from pending REVIEW (late check-in) — this
+                        is "employee asked for the day off, you haven't
+                        decided yet". Renders amber so admin sees it's
+                        actionable, not a no-show. */}
+                    {(e.status === "pending_leave" ||
+                      e.status === "pending_half_leave") && (
+                      <span
+                        className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700 inline-flex items-center gap-1"
+                        title="Leave applied for this date — awaiting your approval. Employee can still check in if they decide to work."
+                      >
+                        🌴⏳{" "}
+                        {e.status === "pending_half_leave"
+                          ? "pending half-leave"
+                          : "pending leave"}
                       </span>
                     )}
                     {e.status === "pending_review" && (
                       <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
-                        ⚠ pending
+                        ⚠ pending review
                       </span>
                     )}
                     {e.status === "no_record" && isPast && (
@@ -1361,14 +1398,28 @@ function ShiftSection({
                           marked absent
                         </span>
                       )}
-                      {e.source === "leave" && (
-                        <span className="text-[11px] text-violet-700 whitespace-nowrap">
-                          🌴 leave
+                      {e.source === "leave" &&
+                        e.status !== "pending_leave" &&
+                        e.status !== "pending_half_leave" && (
+                          <span className="text-[11px] text-violet-700 whitespace-nowrap">
+                            🌴 leave
+                          </span>
+                        )}
+                      {(e.status === "pending_leave" ||
+                        e.status === "pending_half_leave") && (
+                        <span
+                          className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700"
+                          title="Leave applied — awaiting your approval. Employee can still check in if they decide to work."
+                        >
+                          🌴⏳{" "}
+                          {e.status === "pending_half_leave"
+                            ? "pending half-leave"
+                            : "pending leave"}
                         </span>
                       )}
                       {e.status === "pending_review" && (
                         <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
-                          ⚠ pending
+                          ⚠ pending review
                         </span>
                       )}
                       {e.status === "no_record" && isPast && (

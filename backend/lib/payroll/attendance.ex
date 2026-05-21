@@ -888,7 +888,21 @@ defmodule Payroll.Attendance do
           l && l.review_status == "half_day" -> {"half_day", "log"}
           l && l.review_status == "absent" -> {"absent", "log"}
           l && l.review_status == "pending" -> {"pending_review", "log"}
-          # 2. Leave request
+
+          # 2. Leave request — distinguish PENDING from APPROVED.
+          #    Pending: leave is filed but not yet approved by admin.
+          #    The grid should NOT show "Absent" for these — that
+          #    misled Divya into thinking Atul was a no-show when his
+          #    leave was just waiting on her decision. He could still
+          #    check in for his evening shift; the leave will get
+          #    approved or rejected later.
+          r && r.status == "pending" &&
+              Decimal.compare(r.days || Decimal.new(0), Decimal.new("0.5")) == :eq ->
+            {"pending_half_leave", "leave"}
+
+          r && r.status == "pending" ->
+            {"pending_leave", "leave"}
+
           r && Decimal.compare(r.days || Decimal.new(0), Decimal.new("0.5")) == :eq ->
             {"half_day", "leave"}
 
