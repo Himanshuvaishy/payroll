@@ -142,6 +142,10 @@ type DashboardData = {
       reason: string | null;
       status: "approved" | "pending";
       leave_type: string | null;
+      // Backend-computed: true iff employee can self-withdraw this
+      // leave right now (status, date, and same-day shift-start
+      // checks all pass). Drives the Withdraw button visibility.
+      can_withdraw?: boolean;
     }[];
   };
   holiday?: {
@@ -633,20 +637,11 @@ export default function DashboardPage() {
                 : `${formatIndianDate(l.start_date)} → ${formatIndianDate(l.end_date)}`;
               const days = Number(l.days);
               const approved = l.status === "approved";
-              // Same rule as the attendance-page table: pending OR
-              // approved leave whose start is today or later can be
-              // withdrawn. Allowing the start date itself means an
-              // employee who applied for "Today — body rest" but
-              // ended up coming in can still self-cancel. Once the
-              // start date has passed (yesterday or earlier), only
-              // admin can remove it.
-              const todayIso = (() => {
-                const d = new Date();
-                const m = String(d.getMonth() + 1).padStart(2, "0");
-                const day = String(d.getDate()).padStart(2, "0");
-                return `${d.getFullYear()}-${m}-${day}`;
-              })();
-              const canWithdraw = l.start_date >= todayIso;
+              // Backend computes can_withdraw with full context:
+              // status check + future/today/past comparison + for
+              // today specifically, whether the employee's shift
+              // has already STARTED. Frontend just renders the flag.
+              const canWithdraw = !!l.can_withdraw;
               return (
                 <li
                   key={l.id}

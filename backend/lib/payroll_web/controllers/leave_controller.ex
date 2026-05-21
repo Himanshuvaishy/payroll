@@ -475,6 +475,21 @@ defmodule PayrollWeb.LeaveController do
   defp compute_days(_, _, _), do: Decimal.new(1)
 
   defp render_req(r) do
+    # Surface a `can_withdraw` flag so the frontend Withdraw button
+    # visibility matches the backend rule exactly (shift-start-aware
+    # for same-day leaves). Falls back to false if the employee
+    # struct isn't preloaded — defensive, list_leave_requests
+    # preloads it now but a future caller might not.
+    can_withdraw =
+      case r.employee do
+        %Payroll.HR.Employee{} = emp ->
+          emp = Payroll.Repo.preload(emp, :company)
+          Payroll.Attendance.can_employee_withdraw?(r, emp)
+
+        _ ->
+          false
+      end
+
     %{
       id: r.id,
       start_date: r.start_date,
@@ -483,6 +498,7 @@ defmodule PayrollWeb.LeaveController do
       lop_days: r.lop_days,
       status: r.status,
       reason: r.reason,
+      can_withdraw: can_withdraw,
       leave_type:
         if(Ecto.assoc_loaded?(r.leave_type) and r.leave_type,
           do: %{id: r.leave_type.id, name: r.leave_type.name}

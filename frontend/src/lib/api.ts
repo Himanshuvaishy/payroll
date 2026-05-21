@@ -184,6 +184,10 @@ export type LeaveRequest = {
   lop_days?: string | number | null;
   status: string;
   reason?: string;
+  // Backend-computed: true iff the employee can self-withdraw this
+  // leave right now. Accounts for status + same-day shift-start
+  // cutoff. Drives the Withdraw button visibility on web + mobile.
+  can_withdraw?: boolean;
   leave_type?: { id: number; name: string };
   employee?: { id: number; employee_code: string; name?: string | null };
 };

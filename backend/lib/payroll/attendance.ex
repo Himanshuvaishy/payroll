@@ -174,7 +174,7 @@ defmodule Payroll.Attendance do
         {:error, :not_found}
 
       %LeaveRequest{} = r ->
-        emp = Repo.get(Payroll.HR.Employee, r.employee_id)
+        emp = Repo.get(Payroll.HR.Employee, r.employee_id) |> Repo.preload(:company)
 
         cond do
           emp == nil or emp.company_id != Scope.company_id(scope) ->
@@ -186,17 +186,79 @@ defmodule Payroll.Attendance do
           r.status not in ["pending", "approved"] ->
             {:error, {:invalid_status, r.status}}
 
-          # Employee can withdraw on the start date itself (e.g. they
-          # applied for today but changed their mind and came in).
-          # Once start_date has passed (yesterday or earlier), only
-          # admin can clean up.
-          Date.compare(r.start_date, ist_today()) == :lt ->
-            {:error, :already_started}
+          not can_employee_withdraw?(r, emp) ->
+            {:error, :shift_started}
 
           true ->
             r
             |> LeaveRequest.changeset(%{"status" => "cancelled"})
             |> Repo.update()
+        end
+    end
+  end
+
+  @doc """
+  Returns true iff an employee can self-withdraw the given leave RIGHT
+  NOW. Rules:
+
+    * Status must be pending or approved (rejected / cancelled out)
+    * If start_date is FUTURE → always allowed
+    * If start_date is YESTERDAY or earlier → never allowed (admin only)
+    * If start_date is TODAY:
+        - Allowed UNTIL the employee's effective shift START time for
+          today. After shift start, the leave is mid-consumption and
+          only an admin can undo it.
+        - The check uses the OVERRIDE-aware effective shift, so a
+          morning employee flipped to evening sees the 3 PM cutoff,
+          not the 9 AM one.
+
+  Used both by `cancel_leave_request/3` (enforcement) and by the
+  list/upcoming endpoints (to surface a `can_withdraw` flag for the
+  frontend's Withdraw button visibility).
+  """
+  def can_employee_withdraw?(%LeaveRequest{} = leave, %Payroll.HR.Employee{} = emp) do
+    cond do
+      leave.status not in ["pending", "approved"] ->
+        false
+
+      Date.compare(leave.start_date, ist_today()) == :gt ->
+        # Future leave — always withdrawable up to the day itself.
+        true
+
+      Date.compare(leave.start_date, ist_today()) == :lt ->
+        # Past leave — admin's problem now.
+        false
+
+      true ->
+        # start_date == today. Compare current IST time to shift start.
+        company = emp.company
+        shift_code = Payroll.HR.shift_for_date(emp, ist_today())
+        start_str = shift_start_time(company, shift_code)
+
+        case parse_hhmm(start_str) do
+          {:ok, start_min} -> ist_now_minutes() < start_min
+          _ -> true
+        end
+    end
+  end
+
+  # Resolve the employee's effective shift's `start_time` (HH:MM IST).
+  # Prefers the Shifts table (new source of truth) and falls back to
+  # the legacy Company.*_start_time columns for the four built-in
+  # codes — same fallback chain used in Dashboard.late_after_for_shift.
+  defp shift_start_time(nil, _shift), do: "09:00"
+
+  defp shift_start_time(%Payroll.Accounts.Company{} = company, shift) do
+    case company && Payroll.Shifts.get_active_shift(company.id, shift) do
+      %Payroll.Shifts.Shift{start_time: t} when is_binary(t) and t != "" ->
+        t
+
+      _ ->
+        case shift do
+          "evening" -> company.evening_start_time || "14:00"
+          "tech" -> company.tech_start_time || "09:00"
+          "ops" -> company.ops_start_time || "09:00"
+          _ -> company.morning_start_time || "07:00"
         end
     end
   end

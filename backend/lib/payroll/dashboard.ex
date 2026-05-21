@@ -852,24 +852,41 @@ defmodule Payroll.Dashboard do
   that auto-clears once the leave end date has passed.
   """
   def upcoming_leaves(%Employee{} = emp, %Date{} = today) do
-    from(r in LeaveRequest,
-      left_join: lt in assoc(r, :leave_type),
-      where:
-        r.employee_id == ^emp.id and
-          r.status in ["approved", "pending"] and
-          r.end_date >= ^today,
-      order_by: [asc: r.start_date],
-      select: %{
-        id: r.id,
-        start_date: r.start_date,
-        end_date: r.end_date,
-        days: r.days,
-        reason: r.reason,
-        status: r.status,
-        leave_type: lt.name
-      }
-    )
-    |> Repo.all()
+    rows =
+      from(r in LeaveRequest,
+        left_join: lt in assoc(r, :leave_type),
+        where:
+          r.employee_id == ^emp.id and
+            r.status in ["approved", "pending"] and
+            r.end_date >= ^today,
+        order_by: [asc: r.start_date],
+        select: %{
+          id: r.id,
+          start_date: r.start_date,
+          end_date: r.end_date,
+          days: r.days,
+          reason: r.reason,
+          status: r.status,
+          leave_type: lt.name
+        }
+      )
+      |> Repo.all()
+
+    # Reload full LeaveRequest structs for the withdraw check (so the
+    # function gets a typed struct rather than the projection map).
+    full_by_id =
+      Repo.all(
+        from r in LeaveRequest, where: r.id in ^Enum.map(rows, & &1.id)
+      )
+      |> Map.new(fn r -> {r.id, r} end)
+
+    emp_with_company = Repo.preload(emp, :company)
+
+    Enum.map(rows, fn row ->
+      full = Map.get(full_by_id, row.id)
+      can = full && Payroll.Attendance.can_employee_withdraw?(full, emp_with_company)
+      Map.put(row, :can_withdraw, !!can)
+    end)
   end
 
   @doc """

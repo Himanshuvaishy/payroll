@@ -127,14 +127,13 @@ export function LeaveRequestsTable({
     return `${d.getFullYear()}-${m}-${day}`;
   })();
 
-  // Show the Withdraw button to employees on their own pending /
-  // approved leaves whose start date is TODAY or later. Allowing the
-  // start date itself means someone who filed leave for today but
-  // ended up coming in can still self-cancel. Once start_date has
-  // passed (yesterday or earlier), only admin can remove the leave.
+  // Backend computes can_withdraw with the full rule:
+  //   * status ∈ {pending, approved}
+  //   * start_date today or future
+  //   * if start_date is TODAY, current IST < shift start time
+  // Frontend just renders the flag — keeps web and backend in lock-step.
   function canWithdraw(r: LeaveRequest) {
-    if (r.status !== "pending" && r.status !== "approved") return false;
-    return r.start_date >= todayIso;
+    return !!r.can_withdraw;
   }
 
   const counts = {

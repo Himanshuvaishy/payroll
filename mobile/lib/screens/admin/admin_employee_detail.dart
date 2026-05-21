@@ -299,7 +299,16 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
       // log somehow.
       color = kMuted;
     } else if (onLeave != null) {
-      color = kRose;
+      // Approved leave (planned, kViolet) vs pending leave (waiting
+      // on admin, kAmber). Mirrors the employee-side calendar fix —
+      // before this, pending leaves painted red which made it look
+      // like the leave was already rejected.
+      final leaveStatus = (onLeave as Map)['status'] as String?;
+      if (leaveStatus == 'pending') {
+        color = kAmber;
+      } else {
+        color = kViolet;
+      }
     } else if (log != null) {
       final s = (log as Map)['review_status'];
       if (s == 'approved') {

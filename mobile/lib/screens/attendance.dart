@@ -569,20 +569,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           final reason = l['reason'] as String?;
           final typeName = (l['leave_type'] as Map?)?['name'] as String?;
 
-          // Can withdraw: pending OR approved AND start_date is
-          // TODAY or later. Allowing the start date itself means
-          // someone who filed leave for today but ended up coming
-          // in can still self-cancel. Backend enforces the actual
-          // rule; this is just UX.
-          final canWithdraw = (status == 'pending' || status == 'approved') &&
-              sd != null &&
-              () {
-                final parsed = DateTime.tryParse(sd);
-                if (parsed == null) return false;
-                final startDate = DateTime(parsed.year, parsed.month, parsed.day);
-                final todayDate = DateTime(today.year, today.month, today.day);
-                return !startDate.isBefore(todayDate);
-              }();
+          // Backend computes can_withdraw with the full rule
+          // (status + date + same-day shift-start cutoff). Mobile
+          // just reads the flag, keeps everything in lock-step
+          // with the web client + backend enforcement.
+          final canWithdraw = l['can_withdraw'] == true;
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -1424,7 +1415,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     if (isBeforeJoin) {
       color = kMuted;
     } else if (onLeave != null) {
-      color = kRose;
+      // Distinguish approved leave (planned, kViolet — matches the
+      // "Off" mini-stat badge) from pending leave (waiting on admin,
+      // kAmber). Before this fix, BOTH painted red which made staff
+      // think their leave was auto-rejected before admin had even
+      // looked at it. Now pending leaves clearly read as "waiting".
+      final leaveStatus = (onLeave as Map)['status'] as String?;
+      if (leaveStatus == 'pending') {
+        color = kAmber;
+      } else {
+        color = kViolet;
+      }
     } else if (log != null) {
       switch (log['review_status']) {
         case 'approved':
