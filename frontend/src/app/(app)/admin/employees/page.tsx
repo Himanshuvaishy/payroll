@@ -6,6 +6,24 @@ import { useRouter } from "next/navigation";
 import { api, type Employee } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
 
+type EmployeeFilter = "active" | "kitchen" | "tech" | "ops" | "ex";
+
+function emptyMessageForFilter(f: EmployeeFilter): string {
+  switch (f) {
+    case "kitchen":
+      return "No active Kitchen team members.";
+    case "tech":
+      return "No active Tech team members.";
+    case "ops":
+      return "No active Ops team members.";
+    case "ex":
+      return "No ex-employees.";
+    case "active":
+    default:
+      return "No active employees.";
+  }
+}
+
 function normalizeIndianPhone(raw: string): string {
   const v = (raw || "").trim().replace(/[\s\-()]/g, "");
   if (!v) return v;
@@ -72,7 +90,12 @@ export default function EmployeesAdminPage() {
   const [inviting, setInviting] = useState<InviteFormState | null>(null);
   const [success, setSuccess] = useState<InviteSuccess | null>(null);
   const [busy, setBusy] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
+  // Which slice of employees the list is showing. "active" (default)
+  // is everyone with status=active; team filters narrow further by
+  // shift code; "ex" shows former employees (status != active).
+  const [filter, setFilter] = useState<
+    "active" | "kitchen" | "tech" | "ops" | "ex"
+  >("active");
 
   async function load() {
     const [emps, invs] = await Promise.all([
@@ -103,8 +126,39 @@ export default function EmployeesAdminPage() {
     };
   }, []);
 
-  const visibleItems = showArchived ? items : items.filter((e) => e.status === "active");
+  // Shift code → team mapping. Kept here so the dropdown labels and
+  // the filter predicate can't drift apart.
+  const KITCHEN_SHIFTS = ["morning", "evening", "late_night"];
+  const TECH_SHIFTS = ["tech"];
+  const OPS_SHIFTS = ["ops"];
+
+  const activeOnly = items.filter((e) => e.status === "active");
   const archivedCount = items.filter((e) => e.status !== "active").length;
+  const kitchenCount = activeOnly.filter((e) =>
+    KITCHEN_SHIFTS.includes(e.shift || "")
+  ).length;
+  const techCount = activeOnly.filter((e) =>
+    TECH_SHIFTS.includes(e.shift || "")
+  ).length;
+  const opsCount = activeOnly.filter((e) =>
+    OPS_SHIFTS.includes(e.shift || "")
+  ).length;
+
+  const visibleItems = (() => {
+    switch (filter) {
+      case "ex":
+        return items.filter((e) => e.status !== "active");
+      case "kitchen":
+        return activeOnly.filter((e) => KITCHEN_SHIFTS.includes(e.shift || ""));
+      case "tech":
+        return activeOnly.filter((e) => TECH_SHIFTS.includes(e.shift || ""));
+      case "ops":
+        return activeOnly.filter((e) => OPS_SHIFTS.includes(e.shift || ""));
+      case "active":
+      default:
+        return activeOnly;
+    }
+  })();
 
   function startEdit(e: Employee) {
     setEditing({
@@ -167,7 +221,7 @@ export default function EmployeesAdminPage() {
   async function remove(id: number) {
     if (
       !confirm(
-        "Remove this employee?\n\n• They lose access immediately\n• Records are preserved (Indian payroll law)\n• Restore via 'Show archived'"
+        "Remove this employee?\n\n• They lose access immediately\n• Records are preserved (Indian payroll law)\n• Restore via the 'Ex. Employees' filter"
       )
     )
       return;
@@ -206,17 +260,24 @@ export default function EmployeesAdminPage() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Employees</h1>
         <div className="flex items-center gap-3">
-          {archivedCount > 0 && (
-            <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showArchived}
-                onChange={(e) => setShowArchived(e.target.checked)}
-                className="rounded border-slate-300 bg-slate-100"
-              />
-              Show {archivedCount} archived
-            </label>
-          )}
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            <span className="hidden sm:inline">Show</span>
+            <select
+              value={filter}
+              onChange={(e) =>
+                setFilter(e.target.value as typeof filter)
+              }
+              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="active">All Employees ({activeOnly.length})</option>
+              <option value="kitchen">Kitchen Team ({kitchenCount})</option>
+              <option value="tech">Tech Team ({techCount})</option>
+              <option value="ops">Ops Team ({opsCount})</option>
+              {archivedCount > 0 && (
+                <option value="ex">Ex. Employees ({archivedCount})</option>
+              )}
+            </select>
+          </label>
           <Link
             href="/admin/employees/import"
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
@@ -300,7 +361,15 @@ export default function EmployeesAdminPage() {
       )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="mb-3 text-sm font-semibold">Active employees</h2>
+        <h2 className="mb-3 text-sm font-semibold">
+          {{
+            active: "Active Employees",
+            kitchen: "Kitchen Team",
+            tech: "Tech Team",
+            ops: "Ops Team",
+            ex: "Ex. Employees",
+          }[filter]}
+        </h2>
 
         {/* Mobile cards */}
         <ul className="space-y-2 sm:hidden">
@@ -308,7 +377,7 @@ export default function EmployeesAdminPage() {
             <li className="rounded-xl border border-slate-200 bg-white p-4 text-center text-sm text-slate-500">
               {items.length === 0
                 ? 'No employees yet — tap "+ Invite employee" to get started.'
-                : "No active employees."}
+                : emptyMessageForFilter(filter)}
             </li>
           ) : (
             visibleItems.map((e) => (
@@ -392,7 +461,7 @@ export default function EmployeesAdminPage() {
                 <td colSpan={7} className="py-6 text-center text-sm text-slate-500">
                   {items.length === 0
                     ? 'No employees yet — click "+ Invite employee" to get started.'
-                    : "No active employees."}
+                    : emptyMessageForFilter(filter)}
                 </td>
               </tr>
             )}

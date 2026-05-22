@@ -143,7 +143,11 @@ export type Employee = {
   employee_code: string;
   date_of_joining: string;
   status: string;
-  shift?: "morning" | "evening";
+  // Stable shift code from the shifts table. Used by the employees-list
+  // team filter (morning/evening = Kitchen, tech = Tech, ops = Ops,
+  // late_night = Kitchen cleanup). Widened from the original ("morning"
+  // | "evening") because the company can now create arbitrary shifts.
+  shift?: string;
   pan?: string | null;
   user?: User;
   department?: { id: number; name: string };
