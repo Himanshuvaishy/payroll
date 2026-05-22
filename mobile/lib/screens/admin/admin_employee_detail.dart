@@ -5,7 +5,6 @@ import 'package:table_calendar/table_calendar.dart';
 import '../../api.dart';
 import '../../auth.dart';
 import '../../theme.dart';
-import '../../widgets/attendance_trend_chart.dart';
 
 class AdminEmployeeDetailScreen extends StatefulWidget {
   const AdminEmployeeDetailScreen({
@@ -215,11 +214,6 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
         _miniStat('Pending', stats['pending_review'] ?? 0, kAmber),
         _miniStat('Leave', _decToInt(stats['leave_days']), kViolet),
       ]),
-      const SizedBox(height: 12),
-      // Trend chart — last 6 months attendance % as a line. Lives
-      // above the calendar so the admin reads the trend first, then
-      // drills into the day grid for specifics.
-      AttendanceTrendChart(employeeId: widget.employeeId),
       const SizedBox(height: 12),
       const Text('Tap any date to mark present/absent/leave in advance.',
           style: TextStyle(color: kSubText, fontSize: 11)),

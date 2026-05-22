@@ -12,7 +12,6 @@ import {
   type LeaveUsage,
 } from "@/lib/api";
 import { LeavesSection } from "./leaves-section";
-import { AttendanceTrendChart } from "./attendance-trend";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { type DateRange, rangeForPreset, formatIndianDate } from "@/lib/dates";
 
@@ -517,11 +516,6 @@ export default function EmployeeDetailPage({
           )}
         </section>
       )}
-
-      {/* Attendance trend — last 6 months as a line chart. Sits
-          directly under the lifetime summary so admins get the
-          number → visual sequence top to bottom. */}
-      <AttendanceTrendChart employeeId={emp.id} />
 
       <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6">
         <div className="mb-4 flex items-center justify-between gap-2">
