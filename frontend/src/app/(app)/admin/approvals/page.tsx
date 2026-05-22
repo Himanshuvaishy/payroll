@@ -71,6 +71,48 @@ function formatTime(iso: string) {
   });
 }
 
+/**
+ * "22/05/2026, 10:15 AM" — Indian DD/MM/YYYY plus 12-hour time with
+ * AM/PM (Divya prefers AM/PM over 24-hour for the approvals queue).
+ */
+function formatAppliedDateTime(iso: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  const h24 = d.getHours();
+  const period = h24 < 12 ? "AM" : "PM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const mn = String(d.getMinutes()).padStart(2, "0");
+  return `${dd}/${mm}/${yyyy}, ${h12}:${mn} ${period}`;
+}
+
+/**
+ * Render a duration as "Xm" / "Xh Ym" / "Xd Yh" from raw milliseconds.
+ *
+ * We compute it client-side from `submitted_at` because the backend's
+ * `hours_since` integer-divides by 3600 — so anything under one hour
+ * arrives as `0` and the admin would never see real minute counts.
+ * Doing the math in the browser also means the duration is fresh as
+ * of page load, not stale by however long the row sat in state.
+ */
+function formatPendingMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  const totalMin = Math.max(0, Math.floor(ms / 60000));
+  if (totalMin < 1) return "<1m";
+  if (totalMin < 60) return `${totalMin}m`;
+  if (totalMin < 24 * 60) {
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  }
+  const d = Math.floor(totalMin / (24 * 60));
+  const h = Math.floor((totalMin % (24 * 60)) / 60);
+  return h === 0 ? `${d}d` : `${d}d ${h}h`;
+}
+
 export default function ApprovalsPage() {
   const { me } = useAuth();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
@@ -230,8 +272,8 @@ export default function ApprovalsPage() {
                 {emergencyLeaves.map((l) => (
                   <ApprovalRow
                     key={`emergency-${l.id}`}
-                    overdue={l.hours_pending >= 1}
-                    hoursPending={l.hours_pending}
+                    overdueThresholdHours={1}
+                    submittedAt={l.submitted_at}
                     primary={
                       <>
                         <Badge tone="rose">🚨 URGENT</Badge>
@@ -292,8 +334,8 @@ export default function ApprovalsPage() {
                 {leaves.map((l) => (
                   <ApprovalRow
                     key={`leave-${l.id}`}
-                    overdue={l.hours_pending >= 24}
-                    hoursPending={l.hours_pending}
+                    overdueThresholdHours={24}
+                    submittedAt={l.submitted_at}
                     primary={
                       <>
                         <Badge tone="indigo">Leave</Badge>
@@ -351,8 +393,8 @@ export default function ApprovalsPage() {
                 {lateCheckIns.map((l) => (
                   <ApprovalRow
                     key={`late-${l.id}`}
-                    overdue={l.hours_pending >= 24}
-                    hoursPending={l.hours_pending}
+                    overdueThresholdHours={24}
+                    submittedAt={l.submitted_at}
                     primary={
                       <>
                         <Badge tone="amber">Late check-in</Badge>
@@ -413,8 +455,8 @@ export default function ApprovalsPage() {
                 {reimbursements.map((c) => (
                   <ApprovalRow
                     key={`reimb-${c.id}`}
-                    overdue={c.hours_pending >= 24}
-                    hoursPending={c.hours_pending}
+                    overdueThresholdHours={24}
+                    submittedAt={c.submitted_at}
                     primary={
                       <>
                         <Badge tone="emerald">Reimbursement</Badge>
@@ -556,22 +598,29 @@ function Section({
 }
 
 function ApprovalRow({
-  overdue,
-  hoursPending,
+  overdueThresholdHours,
+  submittedAt,
   primary,
   detail,
   secondary,
   extraLink,
   actions,
 }: {
-  overdue: boolean;
-  hoursPending: number;
+  /** How many hours of waiting flip this row into "overdue" styling.
+   *  24 for normal leaves/reimbursements/late-check-ins; 1 for
+   *  emergency leaves so they go red almost immediately. */
+  overdueThresholdHours: number;
+  submittedAt: string;
   primary: React.ReactNode;
   detail: React.ReactNode;
   secondary?: string | null;
   extraLink?: React.ReactNode;
   actions: React.ReactNode;
 }) {
+  const submittedMs = new Date(submittedAt).getTime();
+  const pendingMs = Number.isFinite(submittedMs) ? Date.now() - submittedMs : 0;
+  const overdue = pendingMs >= overdueThresholdHours * 3600_000;
+
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/40 p-4 text-base sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
@@ -579,7 +628,7 @@ function ApprovalRow({
           {primary}
           {overdue && (
             <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] uppercase tracking-wider text-rose-700">
-              {hoursPending} hrs pending
+              overdue
             </span>
           )}
         </div>
@@ -589,6 +638,17 @@ function ApprovalRow({
         {secondary && (
           <div className="mt-1.5 truncate text-sm text-slate-700">{secondary}</div>
         )}
+        {/* Applied-at + pending duration. Shown on EVERY row so admins
+            see when the request was filed and how long it's been
+            waiting at a glance — not only after the overdue
+            threshold. Per Divya's 2026-05-22 ask. */}
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+          <span>Applied {formatAppliedDateTime(submittedAt)}</span>
+          <span>·</span>
+          <span className={overdue ? "font-semibold text-rose-700" : ""}>
+            pending {formatPendingMs(pendingMs)}
+          </span>
+        </div>
         {extraLink && <div className="mt-1.5">{extraLink}</div>}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>
