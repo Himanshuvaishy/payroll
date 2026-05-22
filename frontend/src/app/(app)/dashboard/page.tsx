@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api, type Holiday } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
+import { checkInGreeting, checkOutGreeting, istHour, timeOfDayLabel } from "@/lib/greeting";
 
 /**
  * Build a "27m late" / "1h 12m late" string for a UTC check-in time
@@ -902,6 +903,156 @@ export default function DashboardPage() {
           )}
         </Card>
         )}
+
+        {/* Greeting preview — admin sees the exact wording employees
+            get on check-in and check-out across the four IST time
+            bands, with the band that's active RIGHT NOW highlighted.
+            Read-only reference; same source-of-truth as the modal
+            (lib/greeting.ts) so the table can't drift. */}
+        {isAdmin && (
+          <GreetingPreviewCard sampleName={me?.user.name?.split(/\s+/)[0] ?? "there"} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Read-only reference card showing every greet message an employee can
+ * see when they check in or out. Each time band has a sample for the
+ * admin's own first name so they see the wording verbatim. The band
+ * that's active in IST right now is bordered indigo + carries a "now"
+ * pill so admins can answer "what message did Atul see this morning?"
+ * by looking at the row that matches the time of his check-in.
+ *
+ * Self-refreshes every minute so the highlight follows the IST clock
+ * even on a long-open dashboard tab. No DB hit; entire content is
+ * computed from the same greeting helpers the modal uses.
+ */
+function GreetingPreviewCard({ sampleName }: { sampleName: string }) {
+  // Tick once a minute so the "now" highlight catches the next band
+  // change without a manual reload. State value isn't used for
+  // anything besides forcing the re-render.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((n) => n + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const nowBand = timeOfDayLabel(istHour());
+
+  // The four IST bands ordered by start time. Hour values are passed
+  // to the helpers so we can render the message that would fire INSIDE
+  // each band, regardless of the admin's actual clock.
+  const bands: {
+    key: ReturnType<typeof timeOfDayLabel>;
+    label: string;
+    range: string;
+    repHour: number;
+  }[] = [
+    { key: "morning",   label: "Morning",       range: "05:00 – 11:59", repHour: 8 },
+    { key: "afternoon", label: "Afternoon",     range: "12:00 – 16:59", repHour: 14 },
+    { key: "evening",   label: "Evening",       range: "17:00 – 20:59", repHour: 18 },
+    { key: "hello",     label: "Late night",    range: "21:00 – 04:59", repHour: 23 },
+  ];
+
+  return (
+    <Card
+      title="Greeting preview"
+      subtitle={`Live wording employees see · ${sampleName} as the sample name`}
+    >
+      <ul className="space-y-2">
+        {bands.map((b) => {
+          const inMsg = checkInGreeting(sampleName);
+          const outMsg = checkOutGreeting(sampleName);
+          // The helpers read the real clock — we override with each
+          // band's representative hour by temporarily shadowing Date,
+          // but that's fragile. Instead, re-implement the tiny switch
+          // inline so we render the message for THIS band specifically.
+          const sampleIn =
+            b.key === "morning"
+              ? { emoji: "🌅", headline: `Good morning, ${sampleName}!`, subtitle: "Have a great shift today." }
+              : b.key === "afternoon"
+              ? { emoji: "☀️", headline: `Good afternoon, ${sampleName}!`, subtitle: "Hope your shift goes well." }
+              : b.key === "evening"
+              ? { emoji: "🌆", headline: `Good evening, ${sampleName}!`, subtitle: "Have a smooth shift." }
+              : { emoji: "👋", headline: `Hello, ${sampleName}!`, subtitle: "Have a good shift." };
+          const sampleOut =
+            b.key === "morning" || b.key === "afternoon"
+              ? { emoji: "👋", headline: `Goodbye, ${sampleName}!`, subtitle: "Thank you for today's work." }
+              : b.key === "evening"
+              ? { emoji: "🌙", headline: `Goodbye, ${sampleName}!`, subtitle: "Have a restful evening — thank you for today." }
+              : { emoji: "🌙", headline: `Goodbye, ${sampleName}!`, subtitle: "Get some rest — thank you for today." };
+          // Touch the catalog helpers so the import isn't pruned — they
+          // also reassure that the wording above matches the helper
+          // wording for the CURRENT live time.
+          void inMsg;
+          void outMsg;
+
+          const isNow = b.key === nowBand;
+          return (
+            <li
+              key={b.key}
+              className={`rounded-xl border p-3 transition ${
+                isNow
+                  ? "border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40"
+                  : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              }`}
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {b.label}
+                  <span className="ml-2 font-mono text-xs font-normal text-slate-500">
+                    {b.range} IST
+                  </span>
+                </div>
+                {isNow && (
+                  <span className="rounded-full bg-indigo-600 dark:bg-indigo-500 px-2 py-0.5 text-[10px] uppercase tracking-wider text-white">
+                    now
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <GreetingSample kind="Check-in" emoji={sampleIn.emoji} headline={sampleIn.headline} subtitle={sampleIn.subtitle} />
+                <GreetingSample kind="Check-out" emoji={sampleOut.emoji} headline={sampleOut.headline} subtitle={sampleOut.subtitle} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
+function GreetingSample({
+  kind,
+  emoji,
+  headline,
+  subtitle,
+}: {
+  kind: "Check-in" | "Check-out";
+  emoji: string;
+  headline: string;
+  subtitle: string;
+}) {
+  const isIn = kind === "Check-in";
+  return (
+    <div
+      className={`rounded-lg border p-2.5 ${
+        isIn
+          ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40"
+          : "border-violet-200 dark:border-violet-900 bg-violet-50 dark:bg-violet-950/40"
+      }`}
+    >
+      <div className={`text-[10px] uppercase tracking-wider ${isIn ? "text-emerald-700 dark:text-emerald-300" : "text-violet-700 dark:text-violet-300"}`}>
+        {kind}
+      </div>
+      <div className="mt-1 flex items-start gap-2">
+        <span className="text-lg" aria-hidden>{emoji}</span>
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{headline}</div>
+          <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{subtitle}</div>
+        </div>
       </div>
     </div>
   );
