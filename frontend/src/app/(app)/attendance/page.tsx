@@ -176,19 +176,20 @@ export default function AttendancePage() {
       setCheckMode(null);
       setNeedsReason(false);
 
-      // Three mutually-exclusive post-check-in outcomes:
-      //   auto_half_day: 3+ hours past shift start → orange modal
-      //   needs_review:  late but within 3 hours → yellow modal
-      //   neither:       normal on-time → green greeting modal
+      // Greeting now shows for EVERY check-in/out (per Divya's
+      // feedback 2026-05-22: she didn't see the greeting when she
+      // was late, and missed it).  For late check-ins we still need
+      // to show the orange / yellow warning modal — we just queue
+      // it to appear ~2.7s after the greeting auto-dismisses, so the
+      // employee always gets the greet first and the warning second.
+      setGreeting({ kind, name: me?.user.name ?? null });
+
       if (res?.auto_half_day && res.admins && res.admins.length > 0) {
-        setAutoHalfDayInfo({ admins: res.admins });
+        const admins = res.admins;
+        window.setTimeout(() => setAutoHalfDayInfo({ admins }), 2700);
       } else if (res?.needs_review && res.admins && res.admins.length > 0) {
-        setPendingReviewInfo({ admins: res.admins });
-      } else {
-        // On-time check-in / normal check-out — show the greeting toast.
-        // Time-of-day text comes from lib/greeting.ts so web + mobile
-        // stay in lock-step.
-        setGreeting({ kind, name: me?.user.name ?? null });
+        const admins = res.admins;
+        window.setTimeout(() => setPendingReviewInfo({ admins }), 2700);
       }
 
       await load();

@@ -162,23 +162,19 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         }
       }
 
-      // Four post-check-in outcomes the backend signals:
-      //   1. auto_half_day: 3+ hours past shift start → orange dialog
-      //   2. needs_review:  late but within 3 hours → yellow dialog
-      //   3. neither (and check-IN):  normal on-time → green greeting
-      //   4. neither (and check-OUT): show goodbye greeting
+      // Greeting now fires for EVERY check-in/out (per Divya's
+      // 2026-05-22 feedback: late employees were missing the green
+      // snack because the orange/yellow dialog took over). The snack
+      // is non-blocking, so we show it first; if the day is also
+      // late / half-day, the warning dialog then overlays on top.
       if (resp is Map<String, dynamic>) {
         final admins =
             (resp['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+        if (mounted) _showGreetingSnack(kind);
         if (resp['auto_half_day'] == true) {
           if (mounted) await _showAutoHalfDayDialog(admins);
         } else if (resp['needs_review'] == true) {
           if (mounted) await _showPendingReviewDialog(admins);
-        } else {
-          // Normal on-time. Show the time-of-day greeting via the
-          // mobile dart helper (same time bands as web/lib/greeting.ts
-          // so the messages stay in lock-step across surfaces).
-          if (mounted) _showGreetingSnack(kind);
         }
       }
 
