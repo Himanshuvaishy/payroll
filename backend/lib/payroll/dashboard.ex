@@ -571,18 +571,53 @@ defmodule Payroll.Dashboard do
         |> Repo.one()
         |> Kernel.||(0)
 
-      leaves_taken_dec =
+      # Approved leaves that touch the [joining .. today] window. We
+      # fetch the whole rows (not sum(r.days)) because a leave that
+      # starts today and ends tomorrow shouldn't contribute its full
+      # days yet — only the past+today portion counts. Without this
+      # clamp, an employee on a 2-day leave starting today would see
+      # days_worked drop by 2 the moment the leave was approved,
+      # while working_days_since_joining only includes today. The
+      # tile then read "20 / 23 worked · 3 leaves" instead of the
+      # internally-consistent "21 / 23 worked · 2 leaves" — and
+      # Anubhav's lifetime card on 2026-05-22 made this visible.
+      future_leaves =
         from(r in LeaveRequest,
           where:
             r.employee_id == ^employee.id and r.status == "approved" and
-              r.start_date >= ^joining and r.start_date <= ^today,
-          select: sum(r.days)
+              r.start_date <= ^today and r.end_date >= ^joining,
+          select: %{start_date: r.start_date, end_date: r.end_date, days: r.days}
         )
-        |> Repo.one()
-        |> Kernel.||(Decimal.new(0))
+        |> Repo.all()
 
-      # Pre-existing rows can come back as a float; normalise.
-      leaves_taken_dec = to_decimal(leaves_taken_dec)
+      leaves_taken_dec =
+        Enum.reduce(future_leaves, Decimal.new(0), fn r, acc ->
+          # Overlap of [r.start_date, r.end_date] with [joining, today]
+          ov_start =
+            if Date.compare(r.start_date, joining) == :lt, do: joining, else: r.start_date
+
+          ov_end =
+            if Date.compare(r.end_date, today) == :gt, do: today, else: r.end_date
+
+          cond do
+            Date.compare(ov_start, ov_end) == :gt ->
+              acc
+
+            true ->
+              total_days = Date.diff(r.end_date, r.start_date) + 1
+              overlap_days = Date.diff(ov_end, ov_start) + 1
+
+              if total_days <= 0 do
+                acc
+              else
+                full_days = to_decimal(r.days)
+                fraction =
+                  Decimal.div(Decimal.new(overlap_days), Decimal.new(total_days))
+
+                Decimal.add(acc, Decimal.mult(full_days, fraction))
+              end
+          end
+        end)
 
       # default-to-worked: working_days minus leaves minus admin-marked
       # absences. If neither leave nor absent record exists, the day

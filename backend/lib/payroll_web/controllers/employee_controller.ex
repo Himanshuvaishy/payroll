@@ -288,12 +288,67 @@ defmodule PayrollWeb.EmployeeController do
           end
         end)
 
+      # Clamp each approved leave to the [joining .. today] window so
+      # the tile stays in lock-step with days_worked from since_joining:
+      # both compute "leave days that have already happened" — a leave
+      # spanning into the future is only counted for the past+today
+      # portion. Without this the lifetime tile would read
+      # "X / Y worked · Z leaves" with X + Z > Y (the future leave
+      # day inflated leaves but not the working_days denominator).
+      # See dashboard.ex `since_joining/3` for the matching logic.
+      today_for_lifetime = Date.utc_today()
+      joining_for_lifetime = emp.date_of_joining
+
       total_leaves_taken =
-        Enum.reduce(real_leaves, Decimal.new(0), fn r, acc ->
-          if r.status == "approved",
-            do: Decimal.add(acc, r.days || Decimal.new(0)),
-            else: acc
-        end)
+        if is_nil(joining_for_lifetime) do
+          Decimal.new(0)
+        else
+          Enum.reduce(real_leaves, Decimal.new(0), fn r, acc ->
+            if r.status != "approved" do
+              acc
+            else
+              s = r.start_date
+              e = r.end_date
+
+              ov_start =
+                if Date.compare(s, joining_for_lifetime) == :lt,
+                  do: joining_for_lifetime,
+                  else: s
+
+              ov_end =
+                if Date.compare(e, today_for_lifetime) == :gt,
+                  do: today_for_lifetime,
+                  else: e
+
+              cond do
+                Date.compare(ov_start, ov_end) == :gt ->
+                  acc
+
+                true ->
+                  total_days = Date.diff(e, s) + 1
+                  overlap_days = Date.diff(ov_end, ov_start) + 1
+
+                  if total_days <= 0 do
+                    acc
+                  else
+                    full_days =
+                      case r.days do
+                        %Decimal{} = d -> d
+                        n when is_integer(n) -> Decimal.new(n)
+                        n when is_float(n) -> Decimal.from_float(n)
+                        n when is_binary(n) -> Decimal.new(n)
+                        _ -> Decimal.new(0)
+                      end
+
+                    fraction =
+                      Decimal.div(Decimal.new(overlap_days), Decimal.new(total_days))
+
+                    Decimal.add(acc, Decimal.mult(full_days, fraction))
+                  end
+              end
+            end
+          end)
+        end
 
       json(conn, %{
         data: %{
