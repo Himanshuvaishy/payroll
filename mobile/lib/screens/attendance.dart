@@ -1351,32 +1351,32 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           ),
           calendarBuilders: CalendarBuilders(
             defaultBuilder: (ctx, day, _) {
-              return _cell(day, logsByDate, leaves, inRange);
+              return _cell(day, logsByDate, leaves, inRange, isToday: false);
             },
             outsideBuilder: (ctx, day, _) {
-              return Center(
-                  child: Text('${day.day}',
-                      style: const TextStyle(color: Color(0xFF334155))));
+              // Adjacent-month days: just a faded number, no chip.
+              return calendarChip(day.day, kMuted, faded: true);
             },
             todayBuilder: (ctx, day, _) {
-              final inner = _cell(day, logsByDate, leaves, inRange);
-              return Container(
-                margin: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  border: Border.all(color: kIndigoSoft, width: 1.5),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: inner,
-              );
+              // No outer wrapper — pass isToday so the ring renders
+              // INSIDE the chip and the cell stays the same size as
+              // its neighbours. Earlier we wrapped today in a
+              // bordered Container with margin: 2 + border: 1.5,
+              // which shrunk today by ~7px and visually misaligned
+              // it against the rest of the row.
+              return _cell(day, logsByDate, leaves, inRange, isToday: true);
             },
           ),
         ),
+        const SizedBox(height: 8),
+        const CalendarLegend(),
       ]),
     );
   }
 
   Widget _cell(DateTime day, Map<String, dynamic> logsByDate, List<dynamic> leaves,
-      bool Function(DateTime, dynamic) inRange) {
+      bool Function(DateTime, dynamic) inRange,
+      {required bool isToday}) {
     final dateKey = DateFormat('yyyy-MM-dd').format(day);
     final log = logsByDate[dateKey];
     final onLeave = leaves.firstWhere(
@@ -1407,9 +1407,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final isSunday = weeklyOff.contains(day.weekday);
 
     Color color = kSubText;
+    bool faded = false;
 
     if (isBeforeJoin) {
       color = kMuted;
+      faded = true;
     } else if (onLeave != null) {
       // Distinguish approved leave (planned, kViolet — matches the
       // "Off" mini-stat badge) from pending leave (waiting on admin,
@@ -1439,8 +1441,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       }
     } else if (isSunday) {
       color = kMuted;
+      faded = true;
     } else if (isFuture) {
       color = kMuted;
+      faded = true;
     } else {
       // Default-to-worked: past weekday (or today) after joining,
       // no leave on file, no admin-marked absent. Trust that the
@@ -1448,10 +1452,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       color = kEmerald;
     }
 
-    return Center(
-      child: Text('${day.day}',
-          style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-    );
+    return calendarChip(day.day, color, faded: faded, isToday: isToday);
   }
 
   Widget _miniStat(String label, dynamic value, Color tone) {

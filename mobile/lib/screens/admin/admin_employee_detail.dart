@@ -243,26 +243,26 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
           ),
           calendarBuilders: CalendarBuilders(
             defaultBuilder: (ctx, day, _) =>
-                _cell(day, logsByDate, leaves, inRange),
-            todayBuilder: (ctx, day, _) {
-              final inner = _cell(day, logsByDate, leaves, inRange);
-              return Container(
-                margin: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  border: Border.all(color: kIndigo, width: 1.5),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: inner,
-              );
-            },
+                _cell(day, logsByDate, leaves, inRange, isToday: false),
+            outsideBuilder: (ctx, day, _) =>
+                calendarChip(day.day, kMuted, faded: true),
+            todayBuilder: (ctx, day, _) =>
+                // Pass isToday so the ring renders inside the chip and
+                // the cell stays the same size as its neighbours. The
+                // previous wrap-in-bordered-Container approach shrunk
+                // today by ~7px and visibly misaligned it.
+                _cell(day, logsByDate, leaves, inRange, isToday: true),
           ),
         ),
       ),
+      const SizedBox(height: 8),
+      const CalendarLegend(),
     ]);
   }
 
   Widget _cell(DateTime day, Map<String, dynamic> logsByDate,
-      List<dynamic> leaves, bool Function(DateTime, dynamic) inRange) {
+      List<dynamic> leaves, bool Function(DateTime, dynamic) inRange,
+      {required bool isToday}) {
     final key = DateFormat('yyyy-MM-dd').format(day);
     final log = logsByDate[key];
     final onLeave = leaves.firstWhere(
@@ -293,11 +293,13 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
     final isSunday = weeklyOff.contains(day.weekday);
 
     Color color = kSubText;
+    bool faded = false;
 
     if (isBeforeJoin) {
       // Not employed yet — leave neutral, even if there's a stale
       // log somehow.
       color = kMuted;
+      faded = true;
     } else if (onLeave != null) {
       // Approved leave (planned, kViolet) vs pending leave (waiting
       // on admin, kAmber). Mirrors the employee-side calendar fix —
@@ -322,8 +324,10 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
       }
     } else if (isSunday) {
       color = kMuted;
+      faded = true;
     } else if (isFuture) {
       color = kMuted;
+      faded = true;
     } else {
       // Past working day (or today) after joining, no leave on file,
       // no admin-marked absent. Match the dashboard's default-to-
@@ -334,10 +338,7 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
       color = kEmerald;
     }
 
-    return Center(
-      child: Text('${day.day}',
-          style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-    );
+    return calendarChip(day.day, color, faded: faded, isToday: isToday);
   }
 
   Widget _leavesTab() {

@@ -185,6 +185,110 @@ ThemeData buildTheme() {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Calendar chip — used by the employee's own attendance calendar and the
+// admin's per-employee detail calendar to render each day as a uniformly-
+// sized colored chip. The fill is a soft tint of the state color so all
+// states (Present / Absent / Leave / Half day / Pending / Off) read at a
+// glance, and today gets a ring INSIDE the chip rather than wrapping the
+// cell (which used to shrink today vs its row neighbours).
+// ─────────────────────────────────────────────────────────────────────────────
+
+Widget calendarChip(int day, Color stateColor,
+    {bool faded = false, bool isToday = false}) {
+  // Sunday / future / before-joining come in as kMuted — we draw those
+  // as plain text without any background tint so they recede into the
+  // grid. Every "real" state (present/absent/leave/etc) gets a fill.
+  final bool isNeutral = stateColor == kMuted;
+  final Color textColor = faded ? stateColor.withValues(alpha: 0.55) : stateColor;
+  final Color fillColor =
+      isNeutral ? Colors.transparent : stateColor.withValues(alpha: 0.16);
+
+  return Center(
+    child: Container(
+      width: 34,
+      height: 34,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: fillColor,
+        shape: BoxShape.circle,
+        border: isToday
+            ? Border.all(color: kIndigo, width: 2)
+            : null,
+      ),
+      child: Text(
+        '$day',
+        style: TextStyle(
+          color: textColor,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Small horizontal strip explaining what each chip color means.
+/// Lives under the calendar so first-time users can decode the grid
+/// without guessing.
+class CalendarLegend extends StatelessWidget {
+  const CalendarLegend();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 6,
+        children: const [
+          LegendDot(color: kEmerald, label: 'Present'),
+          LegendDot(color: kAmber, label: 'Half / Pending'),
+          LegendDot(color: kRose, label: 'Absent'),
+          LegendDot(color: kViolet, label: 'Approved leave'),
+          LegendDot(color: kAmber, label: 'Pending leave'),
+          LegendDot(color: kMuted, label: 'Off / future', plain: true),
+        ],
+      ),
+    );
+  }
+}
+
+class LegendDot extends StatelessWidget {
+  final Color color;
+  final String label;
+  final bool plain;
+  const LegendDot(
+      {required this.color, required this.label, this.plain = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: plain ? Colors.transparent : color.withValues(alpha: 0.20),
+            border: plain ? Border.all(color: color, width: 1) : null,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            color: context.pSubText,
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 ThemeData buildDarkTheme() {
   return ThemeData(
     useMaterial3: true,
