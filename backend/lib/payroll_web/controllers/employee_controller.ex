@@ -343,6 +343,211 @@ defmodule PayrollWeb.EmployeeController do
     {start, Date.new!(today.year, today.month, last)}
   end
 
+  @doc """
+  Per-month attendance trend for the line chart on the admin employee
+  detail page (web + mobile). Returns the last N months (default 6,
+  clamped to 1..24) of working-day totals, "default-to-worked" present
+  counts, and an attendance rate (worked / working_days). For the
+  current month the window ends at today, not month-end, so the rate
+  isn't artificially depressed by future days.
+
+  GET /api/v1/employees/:id/attendance-trend?months=6
+
+  Response:
+    %{data: %{months: [%{
+      month: "2026-05",      # ISO YYYY-MM
+      label: "May 26",       # short human label
+      start_date: "2026-05-01",
+      end_date: "2026-05-31",
+      working_days: 26,
+      absent: 1,
+      leave_days: 2.0,
+      worked: 23.0,          # working_days - absent - leave_days, ≥ 0
+      rate: 0.885            # worked / working_days, 0.0 when wd == 0
+    }, ...]}}
+  """
+  def attendance_trend(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id} = params) do
+    import Ecto.Query
+    alias Payroll.Repo
+    alias Payroll.Attendance.{AttendanceLog, LeaveRequest}
+    alias Payroll.HR.Holiday
+
+    emp = HR.get_employee!(scope, id)
+
+    cond do
+      not Scope.admin?(scope) and emp.user_id != user.id ->
+        conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+
+      true ->
+        n =
+          (params["months"] || "6")
+          |> Integer.parse()
+          |> case do
+            {x, _} -> x |> max(1) |> min(24)
+            :error -> 6
+          end
+
+        today = Date.utc_today()
+        company_id = Scope.company_id(scope)
+        weekly_off = Payroll.Accounts.Company.weekly_off_set(scope.company)
+
+        # First day of the OLDEST month in the window.
+        window_start = shift_month_start(today, -(n - 1))
+
+        holidays =
+          from(h in Holiday,
+            where: h.company_id == ^company_id and h.date >= ^window_start and h.date <= ^today,
+            select: h.date
+          )
+          |> Repo.all()
+          |> MapSet.new()
+
+        absent_logs =
+          from(l in AttendanceLog,
+            where:
+              l.employee_id == ^emp.id and l.work_date >= ^window_start and
+                l.work_date <= ^today and l.review_status == "absent",
+            select: l.work_date
+          )
+          |> Repo.all()
+          |> MapSet.new()
+
+        # Approved leaves whose [start_date, end_date] range intersects
+        # the window — used to slice leave days into per-month buckets.
+        leaves_in_window =
+          from(r in LeaveRequest,
+            where:
+              r.employee_id == ^emp.id and r.status == "approved" and
+                r.start_date <= ^today and r.end_date >= ^window_start,
+            select: %{start_date: r.start_date, end_date: r.end_date, days: r.days}
+          )
+          |> Repo.all()
+
+        months =
+          for i <- (n - 1)..0//-1 do
+            start_d = shift_month_start(today, -i)
+            last_dom = :calendar.last_day_of_the_month(start_d.year, start_d.month)
+            end_d_raw = Date.new!(start_d.year, start_d.month, last_dom)
+            # Don't count future days for the current month.
+            end_d = if Date.compare(end_d_raw, today) == :gt, do: today, else: end_d_raw
+
+            # Also clamp the start to the employee's joining date — pre-
+            # hire months should report zeros, not "1 absent" for some
+            # leftover log.
+            effective_start =
+              cond do
+                is_nil(emp.date_of_joining) -> start_d
+                Date.compare(emp.date_of_joining, start_d) == :gt -> emp.date_of_joining
+                true -> start_d
+              end
+
+            working_days =
+              if Date.compare(effective_start, end_d) == :gt do
+                0
+              else
+                count_working_days(effective_start, end_d, holidays, weekly_off)
+              end
+
+            absent_count =
+              absent_logs
+              |> Enum.count(fn d ->
+                Date.compare(d, effective_start) != :lt and Date.compare(d, end_d) != :gt
+              end)
+
+            # Leaves overlapping THIS month, in calendar days (we don't
+            # have per-leave per-day breakdown for partial overlaps, so
+            # we count the overlap in working days only — matches the
+            # since-joining formula).
+            leave_days_dec =
+              Enum.reduce(leaves_in_window, Decimal.new(0), fn r, acc ->
+                ov_start =
+                  if Date.compare(r.start_date, effective_start) == :lt,
+                    do: effective_start,
+                    else: r.start_date
+
+                ov_end =
+                  if Date.compare(r.end_date, end_d) == :gt,
+                    do: end_d,
+                    else: r.end_date
+
+                if Date.compare(ov_start, ov_end) == :gt do
+                  acc
+                else
+                  full_days = (r.days || Decimal.new(0)) |> to_decimal_local()
+                  total_days = Date.diff(r.end_date, r.start_date) + 1
+                  overlap_days = Date.diff(ov_end, ov_start) + 1
+                  fraction = Decimal.div(Decimal.new(overlap_days), Decimal.new(total_days))
+                  Decimal.add(acc, Decimal.mult(full_days, fraction))
+                end
+              end)
+
+            worked_dec =
+              Decimal.new(working_days)
+              |> Decimal.sub(leave_days_dec)
+              |> Decimal.sub(Decimal.new(absent_count))
+              |> Decimal.max(Decimal.new(0))
+
+            rate =
+              if working_days == 0 do
+                0.0
+              else
+                Decimal.div(worked_dec, Decimal.new(working_days))
+                |> Decimal.to_float()
+              end
+
+            %{
+              month: Date.to_iso8601(start_d) |> String.slice(0, 7),
+              label: short_month_label(start_d),
+              start_date: start_d,
+              end_date: end_d,
+              working_days: working_days,
+              absent: absent_count,
+              leave_days: decimal_to_number_local(leave_days_dec),
+              worked: decimal_to_number_local(worked_dec),
+              rate: Float.round(rate, 4)
+            }
+          end
+
+        json(conn, %{data: %{months: months}})
+    end
+  end
+
+  # Returns the first-of-month Date `delta` months from `from_date`.
+  # delta=-1 → previous month, 0 → current month, +1 → next month.
+  defp shift_month_start(%Date{year: y, month: m}, delta) do
+    total = y * 12 + (m - 1) + delta
+    new_y = div(total, 12)
+    new_m = rem(total, 12) + 1
+    Date.new!(new_y, new_m, 1)
+  end
+
+  defp short_month_label(%Date{} = d) do
+    names = ~w(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
+    "#{Enum.at(names, d.month - 1)} #{d.year |> Integer.to_string() |> String.slice(2, 2)}"
+  end
+
+  defp to_decimal_local(%Decimal{} = d), do: d
+  defp to_decimal_local(n) when is_integer(n), do: Decimal.new(n)
+  defp to_decimal_local(n) when is_float(n), do: Decimal.from_float(n)
+  defp to_decimal_local(n) when is_binary(n), do: Decimal.new(n)
+  defp to_decimal_local(_), do: Decimal.new(0)
+
+  defp decimal_to_number_local(%Decimal{} = d) do
+    if Decimal.equal?(d, Decimal.round(d, 0)) do
+      Decimal.to_integer(Decimal.round(d, 0))
+    else
+      d |> Decimal.round(2) |> Decimal.to_float()
+    end
+  end
+
+  defp count_working_days(%Date{} = from_date, %Date{} = to_date, %MapSet{} = holidays, %MapSet{} = weekly_off) do
+    Date.range(from_date, to_date)
+    |> Enum.count(fn d ->
+      not MapSet.member?(weekly_off, Date.day_of_week(d)) and
+        not MapSet.member?(holidays, d)
+    end)
+  end
+
   defp render_log(l) do
     %{
       id: l.id,

@@ -113,6 +113,7 @@ defmodule PayrollWeb.Router do
     post "/employees", EmployeeController, :create
     get "/employees/me", EmployeeController, :me
     get "/employees/:id/profile", EmployeeController, :profile
+    get "/employees/:id/attendance-trend", EmployeeController, :attendance_trend
     get "/employees/:id", EmployeeController, :show
     patch "/employees/:id", EmployeeController, :update
     put "/employees/:id", EmployeeController, :update
