@@ -689,7 +689,7 @@ export default function DailyAttendancePage() {
             {date === todayIso() && (
               <span
                 title="Auto-refreshes every 10 seconds — no need to F5"
-                className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-700"
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-700 dark:text-emerald-300"
               >
                 <span className="relative flex h-2 w-2">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
@@ -699,29 +699,29 @@ export default function DailyAttendancePage() {
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             Bird&rsquo;s-eye view of your teams.
           </p>
         </div>
         <div className="flex items-end gap-2 flex-wrap">
           <label className="block">
-            <span className="text-xs text-slate-600">Date</span>
+            <span className="text-xs text-slate-600 dark:text-slate-400">Date</span>
             <input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="mt-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </label>
           <button
             onClick={() => setDate(todayIso())}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-400 hover:bg-slate-100"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             Today
           </button>
           <Link
             href="/admin/holidays"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             🏖 Holidays
           </Link>
@@ -731,8 +731,8 @@ export default function DailyAttendancePage() {
 
       {/* Pending late check-in reviews */}
       {pending.length > 0 && (
-        <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
-          <h2 className="text-base font-semibold text-amber-700">
+        <section className="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 p-5">
+          <h2 className="text-base font-semibold text-amber-700 dark:text-amber-300">
             ⚠ Late check-ins — needs your decision ({pending.length})
           </h2>
           <p className="mt-1 text-xs text-amber-800/70">
@@ -744,7 +744,7 @@ export default function DailyAttendancePage() {
             {pending.map((p) => (
               <div
                 key={p.id}
-                className="rounded-xl border border-slate-200 bg-white p-3"
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3"
               >
                 <div className="flex gap-3">
                   {p.selfie_url ? (
@@ -755,11 +755,11 @@ export default function DailyAttendancePage() {
                       className="h-20 w-20 shrink-0 rounded-lg object-cover"
                     />
                   ) : (
-                    <div className="h-20 w-20 shrink-0 rounded-lg bg-slate-100" />
+                    <div className="h-20 w-20 shrink-0 rounded-lg bg-slate-100 dark:bg-slate-800" />
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2 flex-wrap">
-                      <span className="truncate text-sm font-medium text-slate-900">
+                      <span className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
                         {p.employee_name || p.employee_code}
                       </span>
                       <span className="text-[10px] uppercase tracking-wider text-slate-500">
@@ -768,11 +768,11 @@ export default function DailyAttendancePage() {
                       {/* How late the employee was — calculated against the
                           shift's official cutoff. Helps admin decide:
                           a 5-min delay is different from a 2-hour one. */}
-                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                      <span className="rounded-full bg-rose-100 dark:bg-rose-950 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
                         ⏱ {lateBy(p.check_in_at, p.shift, shifts)} late
                       </span>
                     </div>
-                    <div className="mt-1 text-sm text-slate-700">
+                    <div className="mt-1 text-sm text-slate-700 dark:text-slate-300">
                       Checked in at{" "}
                       <span className="font-semibold">
                         {new Date(p.check_in_at).toLocaleTimeString("en-IN", {
@@ -784,7 +784,7 @@ export default function DailyAttendancePage() {
                         · {formatIndianDate(p.work_date)}
                       </span>
                     </div>
-                    <div className="mt-1 text-sm text-slate-700">
+                    <div className="mt-1 text-sm text-slate-700 dark:text-slate-300">
                       <span className="text-slate-500">Reason: </span>
                       <span className="font-medium">{p.late_reason || "—"}</span>
                     </div>
@@ -793,7 +793,7 @@ export default function DailyAttendancePage() {
                         href={`https://www.google.com/maps?q=${p.latitude},${p.longitude}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-1 inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline"
+                        className="mt-1 inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
                       >
                         📍 View location on map
                       </a>
@@ -805,21 +805,21 @@ export default function DailyAttendancePage() {
                   <button
                     onClick={() => decide(p.id, "approved")}
                     disabled={reviewing === p.id}
-                    className="rounded-lg bg-emerald-100 px-2 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+                    className="rounded-lg bg-emerald-100 dark:bg-emerald-950 px-2 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-50"
                   >
                     ✓ Full day
                   </button>
                   <button
                     onClick={() => decide(p.id, "half_day")}
                     disabled={reviewing === p.id}
-                    className="rounded-lg bg-amber-100 px-2 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100 disabled:opacity-50"
+                    className="rounded-lg bg-amber-100 dark:bg-amber-950 px-2 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-100 disabled:opacity-50"
                   >
                     ½ Half day
                   </button>
                   <button
                     onClick={() => decide(p.id, "absent")}
                     disabled={reviewing === p.id}
-                    className="rounded-lg bg-rose-100 px-2 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                    className="rounded-lg bg-rose-100 dark:bg-rose-950 px-2 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50"
                   >
                     ✗ Absent
                   </button>
@@ -834,28 +834,28 @@ export default function DailyAttendancePage() {
           column. On desktop they sit side-by-side in 4 columns. */}
 
       {info && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
           {info}
         </div>
       )}
       {err && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
 
       {loading ? (
-        <div className="text-sm text-slate-600">Loading…</div>
+        <div className="text-sm text-slate-600 dark:text-slate-400">Loading…</div>
       ) : (
         <>
           {/* Shift management moved to its own page (2026-05-18) to
               avoid the "team" terminology collision with /admin/teams
               (which are organisational departments, not timings).
               Keep this page focused on the daily roll-call. */}
-          <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3">
+          <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-5 py-3">
             <div className="flex items-center gap-2">
               <span className="text-base">⚙</span>
-              <span className="text-sm font-medium text-slate-800">
+              <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
                 {shifts.length} shift{shifts.length === 1 ? "" : "s"} configured
               </span>
               <span className="text-[11px] text-slate-500">
@@ -864,7 +864,7 @@ export default function DailyAttendancePage() {
             </div>
             <Link
               href="/admin/shifts"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               Manage shifts →
             </Link>
@@ -945,13 +945,13 @@ function TimeInput({
   onChange: (v: string) => void;
 }) {
   return (
-    <label className="flex items-center gap-2 text-xs text-slate-600">
+    <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
       {label}
       <input
         type="time"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
+        className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-sm text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
         step={60}
       />
     </label>
@@ -993,59 +993,59 @@ function ShiftColumn(props: {
   const endTime = shiftRow ? formatHHMM(shiftRow.end_time) : "—";
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
       {/* Static header — just a summary, not clickable */}
-      <div className="w-full px-4 py-3 border-b border-slate-200 bg-slate-50/60">
-        <div className="text-xs uppercase tracking-wider text-slate-600 font-medium">
+      <div className="w-full px-4 py-3 border-b border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60">
+        <div className="text-xs uppercase tracking-wider text-slate-600 dark:text-slate-400 font-medium">
           {title}
         </div>
-        <div className="mt-1 text-2xl font-semibold text-slate-900">
+        <div className="mt-1 text-2xl font-semibold text-slate-900 dark:text-slate-100">
           {count.present}/{count.total}
         </div>
         {/* Shift cutoffs — quick reference so admin sees "what counts
             as late for this team today" without opening the settings
             panel. Edit values via the panel at the top of the page. */}
         <div className="mt-0.5 text-[11px] text-slate-500">
-          <span className="font-medium text-slate-700">{startTime}</span>
+          <span className="font-medium text-slate-700 dark:text-slate-300">{startTime}</span>
           {" → "}
-          <span className="font-medium text-slate-700">{endTime}</span>
+          <span className="font-medium text-slate-700 dark:text-slate-300">{endTime}</span>
           {" · late after "}
-          <span className="font-medium text-slate-700">{lateAfterTime}</span>
+          <span className="font-medium text-slate-700 dark:text-slate-300">{lateAfterTime}</span>
         </div>
         {/* Breakdown reflects DB state. Pending = late check-in awaiting
             admin review; not marked = no log at all. They block payroll
             for different reasons so they're shown separately. Zeros are
             hidden so the header stays clean. */}
-        <div className="mt-1 text-sm text-slate-600 flex flex-wrap gap-x-2 gap-y-0.5">
+        <div className="mt-1 text-sm text-slate-600 dark:text-slate-400 flex flex-wrap gap-x-2 gap-y-0.5">
           {count.absent > 0 && (
             <span>
-              <span className="font-medium text-rose-700">{count.absent}</span> absent
+              <span className="font-medium text-rose-700 dark:text-rose-300">{count.absent}</span> absent
             </span>
           )}
           {count.half > 0 && (
             <span>
-              · <span className="font-medium text-amber-700">{count.half}</span> half
+              · <span className="font-medium text-amber-700 dark:text-amber-300">{count.half}</span> half
             </span>
           )}
           {count.pending > 0 && (
             <span>
-              · <span className="font-medium text-amber-700">{count.pending}</span> pending
+              · <span className="font-medium text-amber-700 dark:text-amber-300">{count.pending}</span> pending
             </span>
           )}
           {count.notMarked > 0 && (
             <span>
-              · <span className="font-medium text-slate-700">{count.notMarked}</span> not marked
+              · <span className="font-medium text-slate-700 dark:text-slate-300">{count.notMarked}</span> not marked
             </span>
           )}
           {count.absent === 0 && count.half === 0 && count.pending === 0 && count.notMarked === 0 && (
-            <span className="text-emerald-700 font-medium">All present</span>
+            <span className="text-emerald-700 dark:text-emerald-300 font-medium">All present</span>
           )}
         </div>
       </div>
 
       {/* Rows live inside the same card, directly below the header */}
       {props.entries.length === 0 ? (
-        <div className="px-4 py-6 text-center text-xs text-slate-400">
+        <div className="px-4 py-6 text-center text-xs text-slate-400 dark:text-slate-500">
           No one on this shift.
         </div>
       ) : (
@@ -1096,8 +1096,8 @@ function RowList({
             key={e.employee_id}
             className={`rounded-xl border p-3 transition ${
               isTouched
-                ? "border-indigo-300 bg-indigo-50"
-                : "border-slate-200 bg-slate-50/40"
+                ? "border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40"
+                : "border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40"
             }`}
           >
             <div className="flex flex-col gap-2.5">
@@ -1110,7 +1110,7 @@ function RowList({
                   <div className="flex items-baseline gap-2 flex-wrap min-w-0">
                     <Link
                       href={`/admin/employees/${e.employee_id}`}
-                      className="font-bold text-slate-900 hover:text-indigo-700 truncate text-sm"
+                      className="font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-700 truncate text-sm"
                     >
                       {firstName(e.name) || e.employee_code}
                     </Link>
@@ -1123,7 +1123,7 @@ function RowList({
                         lost. */}
                     {e.source === "log" && e.check_in_at && e.status !== "absent" && (
                       e.check_in_selfie_url ? (
-                        <span className="text-[11px] text-emerald-700 whitespace-nowrap inline-flex items-center gap-1">
+                        <span className="text-[11px] text-emerald-700 dark:text-emerald-300 whitespace-nowrap inline-flex items-center gap-1">
                           ✓{" "}
                           {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
                             hour: "numeric",
@@ -1135,7 +1135,7 @@ function RowList({
                               target="_blank"
                               rel="noreferrer"
                               title="See check-in location on Google Maps"
-                              className="text-indigo-600 hover:text-indigo-800"
+                              className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
                               onClick={(ev) => ev.stopPropagation()}
                             >
                               📍
@@ -1148,7 +1148,7 @@ function RowList({
                         // sync_attendance_log! — not a real time. Instead
                         // show when admin actually clicked Present, using
                         // log_inserted_at.
-                        <span className="text-[11px] whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                        <span className="text-[11px] whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-slate-600 dark:text-slate-400">
                           <span className="uppercase tracking-wider font-semibold">
                             admin-marked
                           </span>
@@ -1165,14 +1165,14 @@ function RowList({
                       )
                     )}
                     {e.source === "log" && e.status === "absent" && (
-                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">
+                      <span className="rounded-full bg-rose-100 dark:bg-rose-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-300">
                         marked absent
                       </span>
                     )}
                     {e.source === "leave" &&
                       e.status !== "pending_leave" &&
                       e.status !== "pending_half_leave" && (
-                        <span className="text-[11px] text-violet-700 whitespace-nowrap">
+                        <span className="text-[11px] text-violet-700 dark:text-violet-300 whitespace-nowrap">
                           🌴 leave
                         </span>
                       )}
@@ -1184,7 +1184,7 @@ function RowList({
                     {(e.status === "pending_leave" ||
                       e.status === "pending_half_leave") && (
                       <span
-                        className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700 inline-flex items-center gap-1"
+                        className="rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300 inline-flex items-center gap-1"
                         title="Leave applied for this date — awaiting your approval. Employee can still check in if they decide to work."
                       >
                         🌴⏳{" "}
@@ -1194,12 +1194,12 @@ function RowList({
                       </span>
                     )}
                     {e.status === "pending_review" && (
-                      <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+                      <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
                         ⚠ pending review
                       </span>
                     )}
                     {e.status === "no_record" && isPast && (
-                      <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                      <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400">
                         ❓ no record
                       </span>
                     )}
@@ -1229,7 +1229,7 @@ function RowList({
                         admin doesn't think the change was permanent. */}
                     {e.shift_overridden && e.default_shift && (
                       <span
-                        className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700"
+                        className="rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300"
                         title={`Default shift is ${shiftLabel(e.default_shift)} — override applies only to ${formatIndianDate(date)}`}
                       >
                         today only · default {e.default_shift === "morning" ? "AM" : "PM"}
@@ -1240,7 +1240,7 @@ function RowList({
                         type="button"
                         onClick={() => onClearShiftOverride?.(e.employee_id)}
                         disabled={savingId === e.employee_id}
-                        className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[9px] text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                        className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[9px] text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
                         title={`Remove the override — ${firstName(e.name) || e.employee_code} goes back to ${shiftLabel(e.default_shift || e.shift)} on ${formatIndianDate(date)}`}
                       >
                         ✕ revert
@@ -1285,7 +1285,7 @@ function RowList({
                       if (ev.key === "Enter") onSaveOne(e.employee_id);
                     }}
                     placeholder="Reason (optional) — e.g. Sick, Personal"
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
                   />
                 )}
 
@@ -1329,7 +1329,7 @@ function ShiftSection({
   // Header (title + count pills) lives in the top tile row now, so this
   // section is just the employee cards stacked vertically.
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:p-5">
 
       <ul className="space-y-2">
         {entries.map((e) => {
@@ -1340,8 +1340,8 @@ function ShiftSection({
               key={e.employee_id}
               className={`rounded-xl border p-3 transition ${
                 isTouched
-                  ? "border-indigo-300 bg-indigo-50"
-                  : "border-slate-200 bg-slate-50/40"
+                  ? "border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40"
+                  : "border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40"
               }`}
             >
               <div className="flex flex-col gap-2.5">
@@ -1357,7 +1357,7 @@ function ShiftSection({
                     <div className="flex items-baseline gap-2 flex-wrap min-w-0">
                       <Link
                         href={`/admin/employees/${e.employee_id}`}
-                        className="font-bold text-slate-900 hover:text-indigo-700 truncate text-sm"
+                        className="font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-700 truncate text-sm"
                       >
                         {firstName(e.name) || e.employee_code}
                       </Link>
@@ -1369,7 +1369,7 @@ function ShiftSection({
                           a real check-in). */}
                       {e.source === "log" && e.check_in_at && e.status !== "absent" && (
                         e.check_in_selfie_url ? (
-                          <span className="text-[11px] text-emerald-700 whitespace-nowrap">
+                          <span className="text-[11px] text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
                             ✓{" "}
                             {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
                               hour: "numeric",
@@ -1377,7 +1377,7 @@ function ShiftSection({
                             })}
                           </span>
                         ) : (
-                          <span className="text-[11px] whitespace-nowrap rounded-full bg-slate-100 px-1.5 py-0.5 text-slate-600">
+                          <span className="text-[11px] whitespace-nowrap rounded-full bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-slate-600 dark:text-slate-400">
                             <span className="uppercase tracking-wider font-semibold">
                               admin-marked
                             </span>
@@ -1394,21 +1394,21 @@ function ShiftSection({
                         )
                       )}
                       {e.source === "log" && e.status === "absent" && (
-                        <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-rose-700">
+                        <span className="rounded-full bg-rose-100 dark:bg-rose-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-300">
                           marked absent
                         </span>
                       )}
                       {e.source === "leave" &&
                         e.status !== "pending_leave" &&
                         e.status !== "pending_half_leave" && (
-                          <span className="text-[11px] text-violet-700 whitespace-nowrap">
+                          <span className="text-[11px] text-violet-700 dark:text-violet-300 whitespace-nowrap">
                             🌴 leave
                           </span>
                         )}
                       {(e.status === "pending_leave" ||
                         e.status === "pending_half_leave") && (
                         <span
-                          className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700"
+                          className="rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300"
                           title="Leave applied — awaiting your approval. Employee can still check in if they decide to work."
                         >
                           🌴⏳{" "}
@@ -1418,12 +1418,12 @@ function ShiftSection({
                         </span>
                       )}
                       {e.status === "pending_review" && (
-                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+                        <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
                           ⚠ pending review
                         </span>
                       )}
                       {e.status === "no_record" && isPast && (
-                        <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                        <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400">
                           ❓ no record
                         </span>
                       )}
@@ -1463,7 +1463,7 @@ function ShiftSection({
                     value={ed.reason}
                     onChange={(ev) => onReason(e.employee_id, ev.target.value)}
                     placeholder="Reason (optional) — e.g. Sick, Personal, Half day morning"
-                    className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="mt-2 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
                   />
                 )}
 
@@ -1499,7 +1499,7 @@ function Avatar({
       <img
         src={selfieUrl}
         alt={name}
-        className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+        className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700"
       />
     );
   }
@@ -1514,12 +1514,12 @@ function Avatar({
     .slice(0, 2);
 
   const palettes = [
-    "bg-indigo-100 text-indigo-700",
-    "bg-emerald-100 text-emerald-700",
-    "bg-amber-100 text-amber-700",
-    "bg-rose-100 text-rose-700",
-    "bg-violet-100 text-violet-700",
-    "bg-sky-100 text-sky-700",
+    "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
+    "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
+    "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
+    "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300",
+    "bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300",
+    "bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300",
   ];
   // Stable hash → palette index
   let hash = 0;
@@ -1530,7 +1530,7 @@ function Avatar({
 
   return (
     <div
-      className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center text-[12px] font-semibold ring-1 ring-slate-200 ${palette}`}
+      className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center text-[12px] font-semibold ring-1 ring-slate-200 dark:ring-slate-700 ${palette}`}
       title={name}
     >
       {initials || "?"}
@@ -1551,7 +1551,7 @@ function CountPill({
 }) {
   if (n === 0)
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-slate-400">
+      <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 dark:bg-slate-900 px-2 py-0.5 text-slate-400 dark:text-slate-500">
         {emoji} 0
       </span>
     );
@@ -1578,13 +1578,13 @@ function StatusBtn({
   const palette = {
     emerald: active
       ? "bg-emerald-500 text-white border-emerald-500"
-      : "border-slate-300 text-slate-400 hover:border-emerald-700 hover:text-emerald-700",
+      : "border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500 hover:border-emerald-700 hover:text-emerald-700",
     amber: active
       ? "bg-amber-500 text-white border-amber-500"
-      : "border-slate-300 text-slate-400 hover:border-amber-700 hover:text-amber-700",
+      : "border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500 hover:border-amber-700 hover:text-amber-700",
     rose: active
       ? "bg-rose-500 text-white border-rose-500"
-      : "border-slate-300 text-slate-400 hover:border-rose-700 hover:text-rose-700",
+      : "border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500 hover:border-rose-700 hover:text-rose-700",
   }[color];
   return (
     <button
@@ -1613,10 +1613,10 @@ function Tile({
   active?: boolean;
 }) {
   const palette = active
-    ? "border-indigo-500 bg-indigo-50 text-indigo-800 ring-2 ring-indigo-300"
+    ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 ring-2 ring-indigo-300"
     : tone === "amber"
-      ? "border-amber-200 bg-amber-50 text-amber-700"
-      : "border-slate-200 bg-white text-slate-800";
+      ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+      : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200";
 
   const interactive = onClick
     ? "cursor-pointer hover:shadow-sm hover:border-indigo-300 transition relative"
@@ -1665,15 +1665,15 @@ function RangeBlock({
   onDownload: (from: string, to: string, flavor: "detail" | "summary") => void;
 }) {
   return (
-    <div className="border-t border-slate-200 first:border-t-0 px-4 py-2">
-      <div className="text-sm font-medium text-slate-800">{label}</div>
+    <div className="border-t border-slate-200 dark:border-slate-700 first:border-t-0 px-4 py-2">
+      <div className="text-sm font-medium text-slate-800 dark:text-slate-200">{label}</div>
       <div className="text-[11px] text-slate-500">{from} → {to}</div>
       <div className="mt-1.5 grid grid-cols-2 gap-1.5">
         <button
           type="button"
           onClick={() => onDownload(from, to, "summary")}
           title="One row per employee with totals — Save as PDF"
-          className="rounded-md bg-emerald-100 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-200"
+          className="rounded-md bg-emerald-100 dark:bg-emerald-950 px-2 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200"
         >
           📄 Summary PDF
         </button>
@@ -1681,7 +1681,7 @@ function RangeBlock({
           type="button"
           onClick={() => onDownload(from, to, "detail")}
           title="One row per employee per day — Save as PDF"
-          className="rounded-md bg-indigo-100 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-200"
+          className="rounded-md bg-indigo-100 dark:bg-indigo-950 px-2 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200"
         >
           📄 Daily detail PDF
         </button>
@@ -1797,30 +1797,30 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+        <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg">
           {/* Custom range comes FIRST per Divya — most monthly reviews
               use specific from/to dates, not a preset range. */}
-          <div className="bg-indigo-50 px-4 py-2 text-[10px] uppercase tracking-wider text-indigo-700 font-semibold">
+          <div className="bg-indigo-50 dark:bg-indigo-950/40 px-4 py-2 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300 font-semibold">
             ★ Custom range
           </div>
           <div className="px-4 py-3 space-y-2">
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-[11px] text-slate-600">
+              <label className="block text-[11px] text-slate-600 dark:text-slate-400">
                 From
                 <input
                   type="date"
                   value={customFrom}
                   onChange={(e) => setCustomFrom(e.target.value)}
-                  className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  className="mt-0.5 w-full rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
                 />
               </label>
-              <label className="block text-[11px] text-slate-600">
+              <label className="block text-[11px] text-slate-600 dark:text-slate-400">
                 To
                 <input
                   type="date"
                   value={customTo}
                   onChange={(e) => setCustomTo(e.target.value)}
-                  className="mt-0.5 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  className="mt-0.5 w-full rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
                 />
               </label>
             </div>
@@ -1848,7 +1848,7 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
             </div>
           </div>
 
-          <div className="border-t border-slate-200 px-4 py-2 text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="border-t border-slate-200 dark:border-slate-700 px-4 py-2 text-[10px] uppercase tracking-wider text-slate-500">
             Or pick a preset range
           </div>
 
@@ -1950,10 +1950,10 @@ function ShiftChangeButton({
         disabled={disabled}
         onClick={() => setOpen(true)}
         title={`Change shift for ${employeeName}`}
-        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+        className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
       >
         {shiftWord(currentShift)}
-        <span aria-hidden className="text-slate-400">▾</span>
+        <span aria-hidden className="text-slate-400 dark:text-slate-500">▾</span>
       </button>
 
       {open && (
@@ -1962,13 +1962,13 @@ function ShiftChangeButton({
           onClick={() => setOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:max-w-xl"
+            className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-5 shadow-2xl sm:max-w-xl"
             onClick={(ev) => ev.stopPropagation()}
           >
-            <h3 className="text-base font-semibold text-slate-900">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Change {employeeName}&apos;s shift
             </h3>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
               Current: <b>{shiftWord(currentShift)}</b>
               {defaultShift && defaultShift !== currentShift && (
                 <span className="ml-1 text-slate-500">
@@ -1987,8 +1987,8 @@ function ShiftChangeButton({
                   onClick={() => setPicked("morning")}
                   className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium ${
                     picked === "morning"
-                      ? "border-indigo-500 bg-indigo-50 text-indigo-700"
-                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                      ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
+                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   ☀️ Morning
@@ -1998,8 +1998,8 @@ function ShiftChangeButton({
                   onClick={() => setPicked("evening")}
                   className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium ${
                     picked === "evening"
-                      ? "border-indigo-500 bg-indigo-50 text-indigo-700"
-                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                      ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
+                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   🌙 Evening
@@ -2020,8 +2020,8 @@ function ShiftChangeButton({
                 <label
                   className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
                     mode === "today"
-                      ? "border-indigo-500 bg-indigo-50"
-                      : "border-slate-300 bg-white hover:bg-slate-50"
+                      ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40"
+                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   <input
@@ -2031,10 +2031,10 @@ function ShiftChangeButton({
                     className="mt-1"
                   />
                   <div className="flex-1 min-w-0 break-words">
-                    <div className="text-sm font-medium text-slate-900">
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
                       Today only ({formatIndianDate(date)})
                     </div>
-                    <div className="mt-0.5 text-xs text-slate-600">
+                    <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                       Back to default tomorrow.
                     </div>
                   </div>
@@ -2043,8 +2043,8 @@ function ShiftChangeButton({
                 <label
                   className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
                     mode === "range"
-                      ? "border-indigo-500 bg-indigo-50"
-                      : "border-slate-300 bg-white hover:bg-slate-50"
+                      ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40"
+                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   <input
@@ -2054,10 +2054,10 @@ function ShiftChangeButton({
                     className="mt-1"
                   />
                   <div className="flex-1 min-w-0 break-words">
-                    <div className="text-sm font-medium text-slate-900">
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
                       Custom date range
                     </div>
-                    <div className="mt-0.5 text-xs text-slate-600">
+                    <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                       Cover shift for multiple days.
                     </div>
                     {mode === "range" && (
@@ -2066,7 +2066,7 @@ function ShiftChangeButton({
                           type="date"
                           value={rangeFrom}
                           onChange={(ev) => setRangeFrom(ev.target.value)}
-                          className="rounded border border-slate-300 px-2 py-1"
+                          className="rounded border border-slate-300 dark:border-slate-600 px-2 py-1"
                         />
                         <span className="text-slate-500">→</span>
                         <input
@@ -2074,7 +2074,7 @@ function ShiftChangeButton({
                           value={rangeTo}
                           min={rangeFrom}
                           onChange={(ev) => setRangeTo(ev.target.value)}
-                          className="rounded border border-slate-300 px-2 py-1"
+                          className="rounded border border-slate-300 dark:border-slate-600 px-2 py-1"
                         />
                       </div>
                     )}
@@ -2084,8 +2084,8 @@ function ShiftChangeButton({
                 <label
                   className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
                     mode === "permanent"
-                      ? "border-indigo-500 bg-indigo-50"
-                      : "border-slate-300 bg-white hover:bg-slate-50"
+                      ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40"
+                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   <input
@@ -2095,10 +2095,10 @@ function ShiftChangeButton({
                     className="mt-1"
                   />
                   <div className="flex-1 min-w-0 break-words">
-                    <div className="text-sm font-medium text-slate-900">
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
                       Permanently
                     </div>
-                    <div className="mt-0.5 text-xs text-slate-600">
+                    <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                       Changes default shift from today.
                     </div>
                   </div>
@@ -2111,7 +2111,7 @@ function ShiftChangeButton({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100"
+                className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>

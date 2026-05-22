@@ -28,30 +28,30 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl">
-        <Link href="/login" className="text-xs text-slate-600 hover:text-slate-800">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 shadow-xl">
+        <Link href="/login" className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
           ← Back to sign in
         </Link>
 
         <div className="mt-6 mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 text-2xl font-bold text-indigo-600">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
             ₹
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">Forgot your password?</h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             Enter your email or phone — we&apos;ll text a one-hour reset link to the phone on file.
           </p>
         </div>
 
         {done ? (
           <div className="space-y-4">
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+            <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-4 text-sm text-emerald-700 dark:text-emerald-300">
               ✓ {done}
             </div>
             <Link
               href="/login"
-              className="block w-full rounded-lg border border-slate-300 px-4 py-2 text-center text-sm text-slate-800 hover:bg-slate-100"
+              className="block w-full rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-center text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               Back to sign in
             </Link>
@@ -59,7 +59,7 @@ export default function ForgotPasswordPage() {
         ) : (
           <form onSubmit={onSubmit} className="space-y-4">
             <label className="block">
-              <span className="text-xs font-medium text-slate-600">Email or phone</span>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Email or phone</span>
               <input
                 type="text"
                 autoComplete="username"
@@ -68,12 +68,12 @@ export default function ForgotPasswordPage() {
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="you@company.com or +91 98XXXXXXXX"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
               />
             </label>
 
             {err && (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                 {err}
               </div>
             )}

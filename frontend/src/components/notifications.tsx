@@ -106,7 +106,7 @@ export function NotificationBell() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Notifications"
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-900"
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -120,14 +120,14 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-300 bg-white shadow-2xl">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
-            <span className="text-sm font-semibold text-slate-900">Notifications</span>
+        <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-2xl">
+          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 px-4 py-2">
+            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">Notifications</span>
             {unread > 0 && (
               <button
                 onClick={markAllRead}
                 disabled={loading}
-                className="text-[11px] text-indigo-600 hover:underline disabled:opacity-50"
+                className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
               >
                 Mark all read
               </button>
@@ -146,7 +146,7 @@ export function NotificationBell() {
                 const inner = (
                   <div
                     className={`block border-b border-slate-200/60 px-4 py-3 last:border-0 ${
-                      isUnread ? "bg-indigo-50" : ""
+                      isUnread ? "bg-indigo-50 dark:bg-indigo-950/40" : ""
                     }`}
                   >
                     <div className="flex items-start gap-2">
@@ -154,9 +154,9 @@ export function NotificationBell() {
                         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-400" />
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium text-slate-900">{n.title}</div>
+                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100">{n.title}</div>
                         {n.body && (
-                          <div className="mt-0.5 text-xs text-slate-600 line-clamp-3">{n.body}</div>
+                          <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400 line-clamp-3">{n.body}</div>
                         )}
                         <div className="mt-1 text-[10px] uppercase tracking-wider text-slate-500">
                           {timeAgo(n.inserted_at)}
@@ -206,19 +206,19 @@ function toastNotification(n: Notif) {
 
   const card = document.createElement("div");
   card.className =
-    "pointer-events-auto w-80 max-w-[90vw] overflow-hidden rounded-xl border border-indigo-700 bg-white shadow-2xl";
+    "pointer-events-auto w-80 max-w-[90vw] overflow-hidden rounded-xl border border-indigo-700 bg-white dark:bg-slate-900 shadow-2xl";
   card.style.opacity = "0";
   card.style.transform = "translateY(8px)";
   card.style.transition = "opacity 200ms ease, transform 200ms ease";
 
   const html = `
     <div class="flex items-start gap-2 border-b border-slate-200/60 px-4 py-3">
-      <span class="mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-base">🔔</span>
+      <span class="mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 text-base">🔔</span>
       <div class="min-w-0 flex-1">
-        <div class="text-sm font-semibold text-slate-900">${escapeHtml(n.title)}</div>
-        ${n.body ? `<div class="mt-0.5 text-xs text-slate-600 line-clamp-3">${escapeHtml(n.body)}</div>` : ""}
+        <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">${escapeHtml(n.title)}</div>
+        ${n.body ? `<div class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 line-clamp-3">${escapeHtml(n.body)}</div>` : ""}
       </div>
-      <button type="button" class="text-slate-500 hover:text-slate-800" aria-label="Dismiss">✕</button>
+      <button type="button" class="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200" aria-label="Dismiss">✕</button>
     </div>
   `;
   card.innerHTML = html;

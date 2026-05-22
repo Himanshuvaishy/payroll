@@ -119,7 +119,7 @@ export default function TaxPage() {
 
   if (err) {
     return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
+      <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-5 text-sm text-rose-700 dark:text-rose-300">
         {err}
       </div>
     );
@@ -132,14 +132,14 @@ export default function TaxPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Tax Deductions</h1>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               FY 2025-26 / AY 2026-27 — projected tax for every employee in this company.
             </p>
           </div>
           {/* Owners don't have a personal tax projection — hide the "My tax"
               tab for them so they don't see a broken state. */}
           {!isOwner && (
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs">
               <Tab active onClick={() => setView("all")}>
                 All employees
               </Tab>
@@ -157,9 +157,9 @@ export default function TaxPage() {
         </div>
 
         {!adminRows ? (
-          <div className="text-sm text-slate-600">Loading…</div>
+          <div className="text-sm text-slate-600 dark:text-slate-400">Loading…</div>
         ) : adminRows.length === 0 ? (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-700">
+          <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm text-amber-700 dark:text-amber-300">
             No employees yet. Invite your team from the Employees page.
           </div>
         ) : (
@@ -176,14 +176,14 @@ export default function TaxPage() {
   }
 
   if (!proj) {
-    return <div className="text-sm text-slate-600">Loading…</div>;
+    return <div className="text-sm text-slate-600 dark:text-slate-400">Loading…</div>;
   }
 
   if (proj.annual_gross === 0) {
     return (
       <div className="space-y-6">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Tax Deductions</h1>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-700">
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm text-amber-700 dark:text-amber-300">
           {isAdmin
             ? "This employee doesn't have a salary structure set yet. Set their salary first from Admin → Employees → click their row → Set salary."
             : "Your salary structure isn't set yet — once your admin defines your CTC and pay components, this page will show a full breakdown of your annual tax under both the new and old regimes."}
@@ -194,7 +194,7 @@ export default function TaxPage() {
               setDrilldown(null);
               setView("all");
             }}
-            className="text-xs text-indigo-600 hover:underline"
+            className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
           >
             ← Back to all employees
           </button>
@@ -219,7 +219,7 @@ export default function TaxPage() {
             setDrilldown(null);
             setView("all");
           }}
-          className="text-xs text-indigo-600 hover:underline"
+          className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
         >
           ← Back to all employees
         </button>
@@ -230,18 +230,18 @@ export default function TaxPage() {
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
             Tax Deductions
             {isAdmin && drilldown && proj.employee && (
-              <span className="ml-2 text-base font-normal text-slate-600">
+              <span className="ml-2 text-base font-normal text-slate-600 dark:text-slate-400">
                 · {proj.employee.employee_code}
               </span>
             )}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             Indian income tax projection for FY 2025-26 / AY 2026-27.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {isAdmin && !drilldown && (
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs">
               <Tab active={view === "all"} onClick={() => setView("all")}>
                 All employees
               </Tab>
@@ -250,7 +250,7 @@ export default function TaxPage() {
               </Tab>
             </div>
           )}
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
+          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs">
             <Tab active={active === "new"} onClick={() => setActive("new")}>
               New regime{cheaper === "new" && " ✦"}
             </Tab>
@@ -293,8 +293,8 @@ export default function TaxPage() {
       <div
         className={`rounded-2xl border px-5 py-4 ${
           active === cheaper
-            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-            : "border-amber-200 bg-amber-50 text-amber-700"
+            ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+            : "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
         }`}
       >
         {active === cheaper ? (
@@ -320,7 +320,7 @@ export default function TaxPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Computation steps */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
           <h2 className="mb-4 text-sm font-semibold tracking-tight">How we got there</h2>
           <dl className="space-y-2 text-sm">
             <Row label="Annual gross" amount={r.annual_gross} />
@@ -346,11 +346,11 @@ export default function TaxPage() {
         </section>
 
         {/* Slab breakup */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
           <h2 className="mb-4 text-sm font-semibold tracking-tight">Slab-wise calculation</h2>
           <div className="overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm min-w-[420px]">
-              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="pb-2">Slab</th>
                   <th className="pb-2 text-right">Rate</th>
@@ -363,7 +363,7 @@ export default function TaxPage() {
                   <tr
                     key={i}
                     className={`border-b border-slate-200/50 ${
-                      s.taxable_in_slab > 0 ? "" : "text-slate-600"
+                      s.taxable_in_slab > 0 ? "" : "text-slate-600 dark:text-slate-400"
                     }`}
                   >
                     <td className="py-2">
@@ -385,13 +385,13 @@ export default function TaxPage() {
 
       {/* Chapter VI-A details (old regime only) */}
       {active === "old" && r.chapter_via.items.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
           <h2 className="mb-4 text-sm font-semibold tracking-tight">
             Chapter VI-A deductions
           </h2>
           <div className="overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm min-w-[480px]">
-              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="pb-2">Section</th>
                   <th className="pb-2">Label</th>
@@ -404,7 +404,7 @@ export default function TaxPage() {
                 {r.chapter_via.items.map((it, i) => (
                   <tr key={i} className="border-b border-slate-200/50">
                     <td className="py-2 font-mono text-xs">{it.section}</td>
-                    <td className="py-2 text-slate-400">{it.label}</td>
+                    <td className="py-2 text-slate-400 dark:text-slate-500">{it.label}</td>
                     <td className="py-2 text-right">
                       ₹{it.claimed.toLocaleString("en-IN")}
                     </td>
@@ -423,7 +423,7 @@ export default function TaxPage() {
       )}
 
       {active === "new" && proj.declarations.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 text-sm text-slate-600 dark:text-slate-400">
           You&apos;ve declared {proj.declarations.length} item(s) under Chapter VI-A. The new
           regime ignores those — switch to the old regime to see them applied.
         </div>
@@ -458,7 +458,7 @@ function Tab({
       type="button"
       onClick={onClick}
       className={`rounded-md px-3 py-1.5 transition ${
-        active ? "bg-indigo-100 text-indigo-700" : "text-slate-600 hover:text-slate-800"
+        active ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300" : "text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
       }`}
     >
       {children}
@@ -481,12 +481,12 @@ function SummaryCard({
 }) {
   const palette =
     tone === "rose"
-      ? "border-rose-200 bg-rose-50 text-rose-700"
+      ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
       : tone === "amber"
-        ? "border-amber-200 bg-amber-50 text-amber-700"
+        ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
         : tone === "emerald"
-          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-          : "border-slate-200 bg-white text-slate-800";
+          ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200";
   return (
     <div className={`rounded-2xl border p-4 ${palette}`}>
       <div className="text-[11px] uppercase tracking-wider opacity-80">{label}</div>
@@ -546,11 +546,11 @@ function AdminProjectionTable({
         />
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
         <h2 className="mb-3 text-sm font-semibold tracking-tight">Per-employee projection</h2>
         <div className="overflow-x-auto -mx-5 px-5">
           <table className="w-full text-sm min-w-[820px]">
-            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+            <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="pb-2">Employee</th>
                 <th className="pb-2 text-right">Annual gross</th>
@@ -580,7 +580,7 @@ function AdminProjectionTable({
                 return (
                   <tr
                     key={r.employee.id}
-                    className="border-b border-slate-200/50 hover:bg-slate-50 cursor-pointer transition"
+                    className="border-b border-slate-200/50 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition"
                     onClick={handleRowClick}
                   >
                     <td className="py-2">
@@ -604,14 +604,14 @@ function AdminProjectionTable({
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
                             r.recommendation === "new"
-                              ? "bg-indigo-100 text-indigo-700"
-                              : "bg-emerald-100 text-emerald-700"
+                              ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300"
+                              : "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
                           }`}
                         >
                           {r.recommendation}
                         </span>
                       ) : (
-                        <span className="text-[11px] text-slate-400">—</span>
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500">—</span>
                       )}
                     </td>
                     <td className="py-2 text-right">
@@ -620,7 +620,7 @@ function AdminProjectionTable({
                     <td className="py-2 text-right">
                       {r.has_salary ? `₹${chosen.monthly_tds.toLocaleString("en-IN")}` : "—"}
                     </td>
-                    <td className="py-2 text-right font-medium text-emerald-700">
+                    <td className="py-2 text-right font-medium text-emerald-700 dark:text-emerald-300">
                       {r.has_salary
                         ? `₹${chosen.net_in_hand_monthly.toLocaleString("en-IN")}`
                         : "—"}
@@ -640,7 +640,7 @@ function AdminProjectionTable({
                             e.stopPropagation();
                             onDrillDown(r.employee.id);
                           }}
-                          className="text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline"
+                          className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 hover:underline"
                         >
                           View →
                         </button>
@@ -648,7 +648,7 @@ function AdminProjectionTable({
                         <Link
                           href={employeeHref}
                           onClick={(e) => e.stopPropagation()}
-                          className="text-xs font-medium text-amber-700 hover:text-amber-800 hover:underline"
+                          className="text-xs font-medium text-amber-700 dark:text-amber-300 hover:text-amber-800 hover:underline"
                         >
                           Set salary →
                         </Link>
@@ -678,7 +678,7 @@ function Row({
   tone?: "rose";
   hint?: string;
 }) {
-  const colorClass = tone === "rose" ? "text-rose-700" : "text-slate-900";
+  const colorClass = tone === "rose" ? "text-rose-700 dark:text-rose-300" : "text-slate-900 dark:text-slate-100";
   return (
     <div
       className={`flex items-baseline justify-between gap-3 border-b border-slate-200/60 pb-2 last:border-0 ${
@@ -686,12 +686,12 @@ function Row({
       }`}
     >
       <div>
-        <dt className={bold ? `font-semibold ${colorClass}` : "text-slate-400"}>{label}</dt>
+        <dt className={bold ? `font-semibold ${colorClass}` : "text-slate-400 dark:text-slate-500"}>{label}</dt>
         {hint && <span className="text-[11px] text-slate-500">{hint}</span>}
       </div>
       <dd
-        className={`font-mono ${bold ? `font-semibold ${colorClass}` : "text-slate-400"} ${
-          amount < 0 ? "text-emerald-700" : ""
+        className={`font-mono ${bold ? `font-semibold ${colorClass}` : "text-slate-400 dark:text-slate-500"} ${
+          amount < 0 ? "text-emerald-700 dark:text-emerald-300" : ""
         }`}
       >
         {amount < 0 ? "−" : ""}₹{Math.abs(amount).toLocaleString("en-IN")}

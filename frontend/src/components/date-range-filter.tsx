@@ -60,7 +60,7 @@ export function DateRangeFilter({
 
   return (
     <div className={`space-y-2 ${className || ""}`}>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/40 p-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-3">
         <span className="mr-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
           Show
         </span>
@@ -79,7 +79,7 @@ export function DateRangeFilter({
             type="date"
             value={fromValue}
             onChange={(e) => setCustomFrom(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs focus:border-indigo-500 focus:outline-none"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs focus:border-indigo-500 focus:outline-none"
           />
           <span aria-hidden className="text-xs text-slate-500">
             →
@@ -88,14 +88,14 @@ export function DateRangeFilter({
             type="date"
             value={toValue}
             onChange={(e) => setCustomTo(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs focus:border-indigo-500 focus:outline-none"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs focus:border-indigo-500 focus:outline-none"
           />
         </div>
       </div>
 
       {summary !== undefined && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-          <span className="font-medium text-slate-700">{rangeLabel(range)}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+          <span className="font-medium text-slate-700 dark:text-slate-300">{rangeLabel(range)}</span>
           <span>{summary}</span>
         </div>
       )}
@@ -118,8 +118,8 @@ function Pill({
       onClick={onClick}
       className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
         active
-          ? "bg-indigo-100 text-indigo-700 ring-1 ring-indigo-300"
-          : "bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"
+          ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-300"
+          : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 ring-1 ring-slate-300 dark:ring-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800"
       }`}
     >
       {children}

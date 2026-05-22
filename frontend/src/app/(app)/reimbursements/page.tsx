@@ -148,11 +148,11 @@ function Pill({
   children: React.ReactNode;
 }) {
   const palette = {
-    slate: "bg-slate-100 text-slate-700",
-    indigo: "bg-indigo-100 text-indigo-700",
-    emerald: "bg-emerald-100 text-emerald-700",
-    amber: "bg-amber-100 text-amber-700",
-    rose: "bg-rose-100 text-rose-700",
+    slate: "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300",
+    indigo: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
+    emerald: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
+    amber: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
+    rose: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300",
   }[tone];
   return (
     <span
@@ -167,7 +167,7 @@ function Pill({
 // everything on a single line on desktop and wraps gracefully on mobile.
 function MetaLine({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
       {children}
     </div>
   );
@@ -191,15 +191,15 @@ function renderDetailsInline(
       return (
         <MetaLine>
           {has("from") && (
-            <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
+            <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
               {String(details.from)}
             </span>
           )}
           {has("from") && has("to") && (
-            <span aria-hidden className="text-slate-400">→</span>
+            <span aria-hidden className="text-slate-400 dark:text-slate-500">→</span>
           )}
           {has("to") && (
-            <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
+            <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
               {String(details.to)}
             </span>
           )}
@@ -221,7 +221,7 @@ function renderDetailsInline(
           {has("meal_type") && <Pill tone="indigo">🍽 {String(details.meal_type)}</Pill>}
           {has("people") && <Pill>👥 {String(details.people)} people</Pill>}
           {has("restaurant") && (
-            <span className="text-slate-600">@ {String(details.restaurant)}</span>
+            <span className="text-slate-600 dark:text-slate-400">@ {String(details.restaurant)}</span>
           )}
         </MetaLine>
       );
@@ -253,7 +253,7 @@ function renderDetailsInline(
         <MetaLine>
           {has("nature") && <Pill tone="indigo">🩺 {String(details.nature)}</Pill>}
           {has("provider") && (
-            <span className="text-slate-600">@ {String(details.provider)}</span>
+            <span className="text-slate-600 dark:text-slate-400">@ {String(details.provider)}</span>
           )}
         </MetaLine>
       );
@@ -271,7 +271,7 @@ function renderDetailsInline(
 
     case "other":
       return has("purpose") ? (
-        <div className="mt-1.5 rounded-md border-l-2 border-slate-300 bg-slate-50 px-3 py-1.5 text-xs italic text-slate-600">
+        <div className="mt-1.5 rounded-md border-l-2 border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs italic text-slate-600 dark:text-slate-400">
           “{String(details.purpose)}”
         </div>
       ) : null;
@@ -284,7 +284,7 @@ function renderDetailsInline(
         <MetaLine>
           {entries.map(([k, v]) => (
             <span key={k}>
-              <span className="font-medium text-slate-700">{SUB_FIELD_LABEL[k] || k}:</span>{" "}
+              <span className="font-medium text-slate-700 dark:text-slate-300">{SUB_FIELD_LABEL[k] || k}:</span>{" "}
               {formatDetailValue(k, v)}
             </span>
           ))}
@@ -490,7 +490,7 @@ export default function ReimbursementsPage() {
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
             Reimbursements
           </h1>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             {isAdmin
               ? "Review and act on reimbursement claims submitted by employees."
               : "Submit organisational expenses you paid out of pocket. Attach receipts and we'll route them for approval."}
@@ -500,7 +500,7 @@ export default function ReimbursementsPage() {
           {isAdmin && (
             <Link
               href="/admin/finance-contacts"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               Finance contacts
             </Link>
@@ -508,7 +508,7 @@ export default function ReimbursementsPage() {
           {isAdmin && (
             <Link
               href="/admin/reimbursement-types"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               Manage types
             </Link>
@@ -530,7 +530,7 @@ export default function ReimbursementsPage() {
       </div>
 
       {isAdmin && financeContactsCount === 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-sm text-amber-800">
           <div className="font-medium">No finance contacts set up yet</div>
           <div className="mt-1 text-xs">
             When you approve a reimbursement we&apos;d auto-message your finance team on WhatsApp / SMS — but no contacts are configured.{" "}
@@ -556,7 +556,7 @@ export default function ReimbursementsPage() {
                 .getElementById("past-requests")
                 ?.scrollIntoView({ behavior: "smooth" });
             }}
-            className="text-indigo-600 hover:text-indigo-700 underline"
+            className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 underline"
           >
             View past requests
           </a>
@@ -635,10 +635,10 @@ function StatCard({
   tone: "amber" | "emerald" | "indigo" | "rose";
 }) {
   const palette = {
-    amber: "border-amber-200 bg-amber-50 text-amber-700",
-    emerald: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    indigo: "border-indigo-200 bg-indigo-50 text-indigo-700",
-    rose: "border-rose-200 bg-rose-50 text-rose-700",
+    amber: "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
+    emerald: "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
+    indigo: "border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300",
+    rose: "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300",
   }[tone];
   return (
     <div className={`rounded-xl border ${palette} p-4`}>
@@ -663,7 +663,7 @@ function ViewTab({
       type="button"
       onClick={onClick}
       className={`rounded-md px-3 py-1.5 transition ${
-        active ? "bg-indigo-100 text-indigo-700" : "text-slate-600 hover:text-slate-800"
+        active ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300" : "text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
       }`}
     >
       {children}
@@ -674,12 +674,12 @@ function ViewTab({
 function StatusPill({ status }: { status: string }) {
   const cls =
     status === "approved"
-      ? "bg-emerald-100 text-emerald-700"
+      ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
       : status === "rejected"
-        ? "bg-rose-100 text-rose-700"
+        ? "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300"
         : status === "paid"
-          ? "bg-indigo-100 text-indigo-700"
-          : "bg-amber-100 text-amber-700";
+          ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300"
+          : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300";
   return (
     <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${cls}`}>
       {status}
@@ -694,7 +694,7 @@ function ForwardedToFinanceStamp({ claim }: { claim: Claim }) {
   if (!claim.shared_with_finance_at) return null;
   const n = claim.shared_with_finance_phones?.length || 0;
   return (
-    <div className="mt-1 text-[11px] text-emerald-700">
+    <div className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-300">
       📤 Forwarded to finance{n > 1 ? ` (${n} contacts)` : ""} ·{" "}
       {formatDate(claim.shared_with_finance_at)}
     </div>
@@ -703,7 +703,7 @@ function ForwardedToFinanceStamp({ claim }: { claim: Claim }) {
 
 function AttachmentChips({ atts }: { atts?: Claim["attachments"] }) {
   if (!atts || atts.length === 0)
-    return <span className="text-xs text-slate-400">—</span>;
+    return <span className="text-xs text-slate-400 dark:text-slate-500">—</span>;
   return (
     <div className="flex flex-wrap gap-1">
       {atts.map((a) => (
@@ -712,7 +712,7 @@ function AttachmentChips({ atts }: { atts?: Claim["attachments"] }) {
           href={attachmentUrl(a.path)}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-100"
+          className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-0.5 text-[11px] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           title={a.title}
         >
           <span aria-hidden>📎</span>
@@ -749,19 +749,19 @@ function EmployeeRollupTable({
   onReject: (id: number, reason: string) => void;
 }) {
   return (
-    <section id={id} className="rounded-2xl border border-slate-200 bg-white p-5">
+    <section id={id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-800">By employee</h2>
+        <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">By employee</h2>
         <span className="text-xs text-slate-500">{rollups.length} employee(s)</span>
       </div>
       {rollups.length === 0 ? (
-        <p className="text-sm text-slate-600">No claims submitted yet.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-400">No claims submitted yet.</p>
       ) : (
         <>
           {/* Desktop ≥md: table layout */}
           <div className="hidden md:block overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="pb-2 w-6"></th>
                   <th className="pb-2">Employee</th>
@@ -788,7 +788,7 @@ function EmployeeRollupTable({
                         </td>
                         <td className="py-2">
                           <div className="font-semibold text-base">{r.employee_name || "—"}</div>
-                          <div className="text-sm text-slate-600 font-mono">
+                          <div className="text-sm text-slate-600 dark:text-slate-400 font-mono">
                             {r.employee_code}
                           </div>
                         </td>
@@ -804,9 +804,9 @@ function EmployeeRollupTable({
                         </td>
                       </tr>
                       {isOpen && (
-                        <tr className="bg-slate-50">
+                        <tr className="bg-slate-50 dark:bg-slate-900">
                           <td colSpan={6} className="p-0">
-                            <div className="border-l-2 border-indigo-200 px-5 py-4">
+                            <div className="border-l-2 border-indigo-200 dark:border-indigo-900 px-5 py-4">
                               {claims === "loading" ? (
                                 <p className="text-xs text-slate-500">Loading claims…</p>
                               ) : !claims || claims.length === 0 ? (
@@ -845,7 +845,7 @@ function EmployeeRollupTable({
               return (
                 <li
                   key={r.employee_id}
-                  className="rounded-xl border border-slate-200 bg-white"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                 >
                   <button
                     type="button"
@@ -864,7 +864,7 @@ function EmployeeRollupTable({
                             {r.employee_name || "—"}
                           </span>
                         </div>
-                        <div className="ml-5 text-[11px] text-slate-600 font-mono">
+                        <div className="ml-5 text-[11px] text-slate-600 dark:text-slate-400 font-mono">
                           {r.employee_code}
                         </div>
                       </div>
@@ -885,7 +885,7 @@ function EmployeeRollupTable({
                     </div>
                   </button>
                   {isOpen && (
-                    <div className="border-t border-slate-200 bg-slate-50 px-3 py-3">
+                    <div className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-3">
                       {claims === "loading" ? (
                         <p className="text-xs text-slate-500">Loading claims…</p>
                       ) : !claims || claims.length === 0 ? (
@@ -922,10 +922,10 @@ function RollupChips({ r }: { r: EmployeeRollup }) {
     { label: "rejected", count: r.rejected_count, amount: r.rejected_amount, tone: "rose" },
   ];
   const palette: Record<string, string> = {
-    amber: "bg-amber-100 text-amber-700",
-    emerald: "bg-emerald-100 text-emerald-700",
-    indigo: "bg-indigo-100 text-indigo-700",
-    rose: "bg-rose-100 text-rose-700",
+    amber: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
+    emerald: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
+    indigo: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
+    rose: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300",
   };
   return (
     <div className="flex flex-wrap gap-1">
@@ -940,7 +940,7 @@ function RollupChips({ r }: { r: EmployeeRollup }) {
           </span>
         ))}
       {chips.every((c) => c.count === 0) && (
-        <span className="text-xs text-slate-400">—</span>
+        <span className="text-xs text-slate-400 dark:text-slate-500">—</span>
       )}
     </div>
   );
@@ -970,12 +970,12 @@ function ExpandedClaimsList({
       {claims.map((c) => (
         <li
           key={c.id}
-          className="rounded-lg border border-slate-200 bg-white p-3"
+          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-slate-800">
+                <span className="font-medium text-slate-800 dark:text-slate-200">
                   {c.reimbursement_type?.name || c.category || "—"}
                 </span>
                 <StatusPill status={c.status} />
@@ -984,11 +984,11 @@ function ExpandedClaimsList({
                 </span>
               </div>
               {c.description && (
-                <div className="mt-1 text-xs text-slate-600">{c.description}</div>
+                <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">{c.description}</div>
               )}
               {renderDetailsInline(c.details, c.reimbursement_type?.code)}
               {c.status === "rejected" && c.reject_reason && (
-                <div className="mt-1 text-xs text-rose-600">
+                <div className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                   Rejected: {c.reject_reason}
                 </div>
               )}
@@ -1069,9 +1069,9 @@ function ClaimsTable({
   );
 
   return (
-    <section id={id} className="rounded-2xl border border-slate-200 bg-white p-5">
+    <section id={id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-800">Past requests</h2>
+        <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Past requests</h2>
         <span className="text-xs text-slate-500">{items.length} record(s) total</span>
       </div>
 
@@ -1083,7 +1083,7 @@ function ClaimsTable({
       />
 
       {dateFiltered.length === 0 ? (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-600 dark:text-slate-400">
           {items.length === 0
             ? `No claims ${view === "mine" ? "from you yet" : "submitted yet"}.`
             : 'No claims in this range. Pick a wider range or click "All".'}
@@ -1093,7 +1093,7 @@ function ClaimsTable({
           {/* Desktop ≥md: table */}
           <div className="hidden md:block overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="pb-2">Expense date</th>
                   {showAdminCols && <th className="pb-2">Employee</th>}
@@ -1108,19 +1108,19 @@ function ClaimsTable({
               <tbody>
                 {dateFiltered.map((c) => (
                   <tr key={c.id} className="border-b border-slate-200/50 align-top">
-                    <td className="py-2 text-sm text-slate-700">{formatDate(c.expense_date || c.inserted_at)}</td>
+                    <td className="py-2 text-sm text-slate-700 dark:text-slate-300">{formatDate(c.expense_date || c.inserted_at)}</td>
                     {showAdminCols && (
                       <td className="py-2">
                         <div className="font-semibold text-base">{c.employee?.name || "—"}</div>
-                        <div className="text-sm text-slate-600 font-mono">{c.employee?.employee_code}</div>
+                        <div className="text-sm text-slate-600 dark:text-slate-400 font-mono">{c.employee?.employee_code}</div>
                       </td>
                     )}
                     <td className="py-2">{c.reimbursement_type?.name || c.category || "—"}</td>
-                    <td className="py-2 text-slate-600">
+                    <td className="py-2 text-slate-600 dark:text-slate-400">
                       {c.description || (c.details && Object.keys(c.details).length > 0 ? "" : "—")}
                       {renderDetailsInline(c.details, c.reimbursement_type?.code)}
                       {c.status === "rejected" && c.reject_reason && (
-                        <div className="mt-1 text-xs text-rose-600">
+                        <div className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                           Rejected: {c.reject_reason}
                         </div>
                       )}
@@ -1159,12 +1159,12 @@ function ClaimsTable({
             {dateFiltered.map((c) => (
               <li
                 key={c.id}
-                className="rounded-xl border border-slate-200 bg-white p-3"
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-slate-800">
+                      <span className="font-medium text-slate-800 dark:text-slate-200">
                         {c.reimbursement_type?.name || c.category || "—"}
                       </span>
                       <StatusPill status={c.status} />
@@ -1179,19 +1179,19 @@ function ClaimsTable({
                 </div>
 
                 {showAdminCols && c.employee && (
-                  <div className="mt-2 text-[11px] text-slate-600">
+                  <div className="mt-2 text-[11px] text-slate-600 dark:text-slate-400">
                     {c.employee.name}{" "}
                     <span className="font-mono">· {c.employee.employee_code}</span>
                   </div>
                 )}
 
                 {c.description && (
-                  <div className="mt-1.5 text-xs text-slate-700">{c.description}</div>
+                  <div className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">{c.description}</div>
                 )}
                 {renderDetailsInline(c.details, c.reimbursement_type?.code)}
 
                 {c.status === "rejected" && c.reject_reason && (
-                  <div className="mt-1.5 text-xs text-rose-600">
+                  <div className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">
                     Rejected: {c.reject_reason}
                   </div>
                 )}
@@ -1205,7 +1205,7 @@ function ClaimsTable({
                 )}
 
                 {showAdminCols && (
-                  <div className="mt-3 border-t border-slate-100 pt-2">
+                  <div className="mt-3 border-t border-slate-100 dark:border-slate-800 pt-2">
                     {rejectingId === c.id ? (
                       <InlineReject
                         busy={busyId === c.id}
@@ -1253,14 +1253,14 @@ function ActionButtons({
         <button
           disabled={busy}
           onClick={onApprove}
-          className="mr-3 text-xs font-medium text-emerald-700 hover:text-emerald-800 disabled:opacity-50"
+          className="mr-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 disabled:opacity-50"
         >
           Approve
         </button>
         <button
           disabled={busy}
           onClick={onReject}
-          className="text-xs font-medium text-rose-700 hover:text-rose-800 disabled:opacity-50"
+          className="text-xs font-medium text-rose-700 dark:text-rose-300 hover:text-rose-800 disabled:opacity-50"
         >
           Reject
         </button>
@@ -1272,13 +1272,13 @@ function ActionButtons({
       <button
         disabled={busy}
         onClick={onPay}
-        className="text-xs font-medium text-indigo-600 hover:text-indigo-700 disabled:opacity-50"
+        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 disabled:opacity-50"
       >
         Mark paid
       </button>
     );
   }
-  return <span className="text-xs text-slate-400">—</span>;
+  return <span className="text-xs text-slate-400 dark:text-slate-500">—</span>;
 }
 
 function InlineReject({
@@ -1297,7 +1297,7 @@ function InlineReject({
         value={reason}
         onChange={(e) => setReason(e.target.value)}
         placeholder="Reason"
-        className="w-40 rounded border border-slate-300 px-2 py-1 text-xs focus:border-rose-500 focus:outline-none"
+        className="w-40 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs focus:border-rose-500 focus:outline-none"
         autoFocus
       />
       <button
@@ -1328,17 +1328,17 @@ function SubFieldsSection({
   onChange: (key: string, val: unknown) => void;
 }) {
   return (
-    <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
-      <div className="mb-2 text-xs font-medium text-indigo-700">
+    <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 p-4">
+      <div className="mb-2 text-xs font-medium text-indigo-700 dark:text-indigo-300">
         Tell us more about this expense
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {fields.map((f) => {
           const required = "required" in f && f.required;
           const labelEl = (
-            <span className="text-xs text-slate-600">
+            <span className="text-xs text-slate-600 dark:text-slate-400">
               {f.label}
-              {required && <span className="text-rose-600"> *</span>}
+              {required && <span className="text-rose-600 dark:text-rose-400"> *</span>}
             </span>
           );
 
@@ -1349,7 +1349,7 @@ function SubFieldsSection({
                 <select
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="">Select…</option>
                   {f.options.map((opt) => (
@@ -1370,7 +1370,7 @@ function SubFieldsSection({
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
                   placeholder={f.placeholder}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1385,7 +1385,7 @@ function SubFieldsSection({
                   min={f.min}
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1398,7 +1398,7 @@ function SubFieldsSection({
                   type="date"
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1411,7 +1411,7 @@ function SubFieldsSection({
                   type="month"
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1423,9 +1423,9 @@ function SubFieldsSection({
                   type="checkbox"
                   checked={Boolean(values[f.key])}
                   onChange={(e) => onChange(f.key, e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 focus:ring-indigo-500"
                 />
-                <span className="text-xs text-slate-700">{f.label}</span>
+                <span className="text-xs text-slate-700 dark:text-slate-300">{f.label}</span>
               </label>
             );
           }
@@ -1438,7 +1438,7 @@ function SubFieldsSection({
                   onChange={(e) => onChange(f.key, e.target.value)}
                   rows={3}
                   placeholder={f.placeholder}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1544,19 +1544,19 @@ function NewClaimForm({
   return (
     <form
       onSubmit={submit}
-      className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5"
+      className="space-y-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5"
     >
-      <h2 className="text-base font-semibold text-slate-800">Claim a reimbursement</h2>
+      <h2 className="text-base font-semibold text-slate-800 dark:text-slate-200">Claim a reimbursement</h2>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <label className="block">
-          <span className="text-xs text-slate-600">
-            Type of reimbursement <span className="text-rose-600">*</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            Type of reimbursement <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <select
             value={typeId}
             onChange={(e) => setTypeId(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           >
             <option value="">Please pick a type</option>
             {types.map((t) => (
@@ -1567,8 +1567,8 @@ function NewClaimForm({
           </select>
         </label>
         <label className="block">
-          <span className="text-xs text-slate-600">
-            Expense date <span className="text-rose-600">*</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            Expense date <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <input
             type="date"
@@ -1576,7 +1576,7 @@ function NewClaimForm({
             onChange={(e) => setExpenseDate(e.target.value)}
             max={todayIso()}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </label>
       </div>
@@ -1594,19 +1594,19 @@ function NewClaimForm({
           to it would be redundant. */}
       {selectedType?.code !== "other" && (
         <label className="block">
-          <span className="text-xs text-slate-600">Description (optional)</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">Description (optional)</span>
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </label>
       )}
 
       <label className="block">
-        <span className="text-xs text-slate-600">
-          Amount (₹) <span className="text-rose-600">*</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">
+          Amount (₹) <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
         <input
           type="number"
@@ -1616,16 +1616,16 @@ function NewClaimForm({
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           required
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
 
       <div>
-        <span className="text-xs text-slate-600">
+        <span className="text-xs text-slate-600 dark:text-slate-400">
           Supporting images or documents (maximum 5 MB each){" "}
-          <span className="text-rose-600">*</span>
+          <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
-        <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-indigo-300 bg-indigo-50/40 px-4 py-3 text-sm text-indigo-700 hover:bg-indigo-50">
+        <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-indigo-300 bg-indigo-50/40 px-4 py-3 text-sm text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50">
           <span aria-hidden>📤</span>
           <span>Choose file(s)…</span>
           <input
@@ -1637,13 +1637,13 @@ function NewClaimForm({
           />
         </label>
         {files.length > 0 && (
-          <ul className="mt-2 space-y-1 text-xs text-slate-700">
+          <ul className="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-300">
             {files.map((f, i) => (
-              <li key={i} className="flex items-center justify-between rounded bg-slate-50 px-2 py-1">
+              <li key={i} className="flex items-center justify-between rounded bg-slate-50 dark:bg-slate-900 px-2 py-1">
                 <span className="truncate">{f.name}</span>
                 <span
                   className={`ml-2 shrink-0 ${
-                    f.size > 5 * 1024 * 1024 ? "text-rose-600" : "text-slate-500"
+                    f.size > 5 * 1024 * 1024 ? "text-rose-600 dark:text-rose-400" : "text-slate-500"
                   }`}
                 >
                   {(f.size / 1024).toFixed(0)} KB
@@ -1658,7 +1658,7 @@ function NewClaimForm({
       </div>
 
       {err && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}

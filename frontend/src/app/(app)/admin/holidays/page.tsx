@@ -42,7 +42,7 @@ export default function HolidaysAdminPage() {
   if (!me) return null;
   if (!isAdmin) {
     return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
+      <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-5 text-sm text-rose-700 dark:text-rose-300">
         Admin access only.
       </div>
     );
@@ -64,14 +64,14 @@ export default function HolidaysAdminPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Holidays</h1>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             Days marked here are treated exactly like Sundays — check-in / check-out is disabled, leave-day counts skip these dates, and the day is paid (no salary deduction).
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Link
             href="/admin/attendance"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             ← Daily attendance
           </Link>
@@ -99,12 +99,12 @@ export default function HolidaysAdminPage() {
       <WeeklyOffSection />
 
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="mb-3 text-sm font-semibold text-slate-800">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+        <h2 className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
           Upcoming ({upcoming.length})
         </h2>
         {upcoming.length === 0 ? (
-          <p className="text-sm text-slate-600">No upcoming holidays.</p>
+          <p className="text-sm text-slate-600 dark:text-slate-400">No upcoming holidays.</p>
         ) : (
           <ul className="space-y-2">
             {upcoming.map((h) =>
@@ -134,8 +134,8 @@ export default function HolidaysAdminPage() {
       </section>
 
       {past.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h2 className="mb-3 text-sm font-semibold text-slate-800">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+          <h2 className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
             Past ({past.length})
           </h2>
           <ul className="space-y-2">
@@ -171,26 +171,26 @@ function HolidayRow({
 }) {
   return (
     <li
-      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 ${
-        muted ? "bg-slate-50 opacity-80" : "bg-white"
+      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 ${
+        muted ? "bg-slate-50 dark:bg-slate-900 opacity-80" : "bg-white dark:bg-slate-900"
       }`}
     >
       <div>
-        <div className="font-semibold text-base text-slate-800">{h.name}</div>
-        <div className="text-sm text-slate-600 font-mono">{formatIndianDate(h.date)}</div>
+        <div className="font-semibold text-base text-slate-800 dark:text-slate-200">{h.name}</div>
+        <div className="text-sm text-slate-600 dark:text-slate-400 font-mono">{formatIndianDate(h.date)}</div>
       </div>
       <div className="flex items-center gap-3 text-xs">
         <button
           disabled={busy}
           onClick={onEdit}
-          className="text-slate-700 hover:text-slate-900 disabled:opacity-50"
+          className="text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-50"
         >
           Edit
         </button>
         <button
           disabled={busy}
           onClick={onRemove}
-          className="text-rose-700 hover:text-rose-800 disabled:opacity-50"
+          className="text-rose-700 dark:text-rose-300 hover:text-rose-800 disabled:opacity-50"
         >
           Remove
         </button>
@@ -222,30 +222,30 @@ function NewHolidayForm({ onCreated }: { onCreated: () => void }) {
   return (
     <form
       onSubmit={submit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 md:grid-cols-3"
     >
       <label className="block md:col-span-2">
-        <span className="text-xs text-slate-600">
-          Name <span className="text-rose-600">*</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">
+          Name <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           required
           placeholder="e.g. Diwali / Republic Day / Annual closure"
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <label className="block">
-        <span className="text-xs text-slate-600">
-          Date <span className="text-rose-600">*</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">
+          Date <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
         <input
           value={date}
           onChange={(e) => setDate(e.target.value)}
           required
           type="date"
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <div className="md:col-span-3 flex items-center justify-end gap-2">
@@ -257,7 +257,7 @@ function NewHolidayForm({ onCreated }: { onCreated: () => void }) {
         </button>
       </div>
       {err && (
-        <div className="md:col-span-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="md:col-span-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
@@ -296,25 +296,25 @@ function EditCard({
   }
 
   return (
-    <li className="rounded-lg border border-indigo-200 bg-indigo-50/30 p-3">
+    <li className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/30 p-3">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="sm:col-span-2 rounded border border-slate-300 bg-white px-2 py-1 text-sm"
+          className="sm:col-span-2 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-sm"
         />
         <input
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          className="rounded border border-slate-300 bg-white px-2 py-1 text-sm font-mono"
+          className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-sm font-mono"
         />
       </div>
       <div className="mt-2 flex justify-end gap-3 text-xs">
         <button
           disabled={saving || busy}
           onClick={onCancel}
-          className="text-slate-600 hover:text-slate-800 disabled:opacity-50"
+          className="text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
         >
           Cancel
         </button>
@@ -404,18 +404,18 @@ function WeeklyOffSection() {
 
   if (selected === null) {
     return (
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="text-sm font-semibold text-slate-800">Weekly off days</h2>
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+        <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Weekly off days</h2>
         <p className="mt-2 text-xs text-slate-500">Loading…</p>
       </section>
     );
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
       <div className="mb-3">
-        <h2 className="text-sm font-semibold text-slate-800">Weekly off days</h2>
-        <p className="mt-1 text-xs text-slate-600">
+        <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Weekly off days</h2>
+        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
           Days of the week that are non-working for the entire company. These are treated
           exactly like a declared holiday — no check-in expected, no SMS, no absent
           mark, no salary deduction. Default is Sunday only.
@@ -432,8 +432,8 @@ function WeeklyOffSection() {
               onClick={() => toggle(day.iso)}
               className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
                 on
-                  ? "border-indigo-400 bg-indigo-50 text-indigo-700"
-                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  ? "border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
+                  : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               }`}
               title={day.long}
             >
@@ -463,12 +463,12 @@ function WeeklyOffSection() {
       </div>
 
       {err && (
-        <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
       {savedMsg && (
-        <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+        <div className="mt-3 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
           {savedMsg}
         </div>
       )}

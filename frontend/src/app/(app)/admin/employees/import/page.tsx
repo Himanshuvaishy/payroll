@@ -176,7 +176,7 @@ export default function ImportPage() {
       <div className="flex items-center justify-between">
         <Link
           href="/admin/employees"
-          className="text-sm text-indigo-600 hover:underline"
+          className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
         >
           ← Back to employees
         </Link>
@@ -186,7 +186,7 @@ export default function ImportPage() {
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
           Import employees from Excel
         </h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
           Upload a <code>.xlsx</code> or <code>.csv</code> file with one row per
           employee. We'll preview the rows below — nothing is sent until you
           click <b>Import</b>.
@@ -194,11 +194,11 @@ export default function ImportPage() {
       </div>
 
       {/* Spec card */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5">
-        <div className="text-sm font-semibold text-slate-900 mb-2">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
           📋 Required columns
         </div>
-        <p className="text-xs text-slate-600 mb-3">
+        <p className="text-xs text-slate-600 dark:text-slate-400 mb-3">
           Column headers are case-insensitive. Common variations like "Mobile",
           "Phone Number", "Joining Date" all work.
         </p>
@@ -210,7 +210,7 @@ export default function ImportPage() {
               <th className="text-left pb-1.5 font-medium">Notes</th>
             </tr>
           </thead>
-          <tbody className="text-slate-700">
+          <tbody className="text-slate-700 dark:text-slate-300">
             <tr>
               <td className="py-1 font-mono">Phone</td>
               <td>✓ Required</td>
@@ -251,7 +251,7 @@ export default function ImportPage() {
       </div>
 
       {/* Picker */}
-      <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-8 text-center">
+      <div className="rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 p-8 text-center">
         <input
           type="file"
           accept=".xlsx,.xls,.csv"
@@ -266,27 +266,27 @@ export default function ImportPage() {
           📁 Choose Excel / CSV file
         </label>
         {fileName && (
-          <div className="mt-3 text-sm text-slate-700">
+          <div className="mt-3 text-sm text-slate-700 dark:text-slate-300">
             Selected: <span className="font-mono">{fileName}</span> · {rows.length} row(s)
           </div>
         )}
       </div>
 
       {err && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
 
       {/* Preview */}
       {rows.length > 0 && !results && (
-        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-          <div className="flex items-center justify-between gap-3 p-4 border-b border-slate-200">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+          <div className="flex items-center justify-between gap-3 p-4 border-b border-slate-200 dark:border-slate-700">
             <div>
-              <div className="text-sm font-semibold text-slate-900">
+              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Preview — {rows.length} row(s)
               </div>
-              <div className="text-xs text-slate-600 mt-0.5">
+              <div className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 Spot-check the parsed data. Any duplicates by phone will be
                 skipped automatically.
               </div>
@@ -301,7 +301,7 @@ export default function ImportPage() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs min-w-[640px]">
-              <thead className="bg-slate-50 text-slate-500">
+              <thead className="bg-slate-50 dark:bg-slate-900 text-slate-500">
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Phone</th>
                   <th className="px-3 py-2 text-left font-medium">Name</th>
@@ -317,28 +317,28 @@ export default function ImportPage() {
                   const phoneOk = /^\+\d{10,15}$/.test(r.phone);
                   const nameOk = !!r.name;
                   return (
-                    <tr key={i} className="border-t border-slate-100">
+                    <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
                       <td
                         className={`px-3 py-1.5 font-mono ${
-                          phoneOk ? "text-slate-900" : "text-rose-700"
+                          phoneOk ? "text-slate-900 dark:text-slate-100" : "text-rose-700 dark:text-rose-300"
                         }`}
                       >
                         {r.phone || "—"}
                       </td>
                       <td
                         className={`px-3 py-1.5 ${
-                          nameOk ? "text-slate-900" : "text-rose-700"
+                          nameOk ? "text-slate-900 dark:text-slate-100" : "text-rose-700 dark:text-rose-300"
                         }`}
                       >
                         {r.name || "—"}
                       </td>
-                      <td className="px-3 py-1.5 text-slate-600">{r.email || "—"}</td>
-                      <td className="px-3 py-1.5 text-slate-600">{r.role || "employee"}</td>
-                      <td className="px-3 py-1.5 text-slate-600">{r.shift || "morning"}</td>
-                      <td className="px-3 py-1.5 text-slate-600 font-mono">
+                      <td className="px-3 py-1.5 text-slate-600 dark:text-slate-400">{r.email || "—"}</td>
+                      <td className="px-3 py-1.5 text-slate-600 dark:text-slate-400">{r.role || "employee"}</td>
+                      <td className="px-3 py-1.5 text-slate-600 dark:text-slate-400">{r.shift || "morning"}</td>
+                      <td className="px-3 py-1.5 text-slate-600 dark:text-slate-400 font-mono">
                         {r.employee_code || "auto"}
                       </td>
-                      <td className="px-3 py-1.5 text-slate-600">
+                      <td className="px-3 py-1.5 text-slate-600 dark:text-slate-400">
                         {r.date_of_joining || "today"}
                       </td>
                     </tr>
@@ -359,13 +359,13 @@ export default function ImportPage() {
             <ResultStat label="Failed" value={summary.failed} tone="rose" />
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-            <div className="p-4 border-b border-slate-200 text-sm font-semibold">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-700 text-sm font-semibold">
               Per-row result
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs min-w-[480px]">
-                <thead className="bg-slate-50 text-slate-500">
+                <thead className="bg-slate-50 dark:bg-slate-900 text-slate-500">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">Status</th>
                     <th className="px-3 py-2 text-left font-medium">Phone</th>
@@ -375,23 +375,23 @@ export default function ImportPage() {
                 </thead>
                 <tbody>
                   {results.map((r, i) => (
-                    <tr key={i} className="border-t border-slate-100">
+                    <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
                       <td className="px-3 py-1.5">
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
                             r.status === "created"
-                              ? "bg-emerald-100 text-emerald-700"
+                              ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
                               : r.status === "skipped"
-                                ? "bg-amber-100 text-amber-700"
-                                : "bg-rose-100 text-rose-700"
+                                ? "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
+                                : "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300"
                           }`}
                         >
                           {r.status}
                         </span>
                       </td>
-                      <td className="px-3 py-1.5 font-mono text-slate-700">{r.row.phone}</td>
-                      <td className="px-3 py-1.5 text-slate-700">{r.row.name || "—"}</td>
-                      <td className="px-3 py-1.5 text-slate-600">
+                      <td className="px-3 py-1.5 font-mono text-slate-700 dark:text-slate-300">{r.row.phone}</td>
+                      <td className="px-3 py-1.5 text-slate-700 dark:text-slate-300">{r.row.name || "—"}</td>
+                      <td className="px-3 py-1.5 text-slate-600 dark:text-slate-400">
                         {r.invite_id ? `invite #${r.invite_id}` : r.reason || "—"}
                       </td>
                     </tr>
@@ -425,9 +425,9 @@ function ResultStat({
   tone: "emerald" | "amber" | "rose";
 }) {
   const tones: Record<string, string> = {
-    emerald: "bg-emerald-50 border-emerald-200 text-emerald-700",
-    amber: "bg-amber-50 border-amber-200 text-amber-700",
-    rose: "bg-rose-50 border-rose-200 text-rose-700",
+    emerald: "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300",
+    amber: "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300",
+    rose: "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300",
   };
   return (
     <div className={`rounded-xl border p-4 text-center ${tones[tone]}`}>

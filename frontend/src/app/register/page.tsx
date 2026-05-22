@@ -186,7 +186,7 @@ export default function RegisterPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 text-sm text-slate-500">
         Loading…
       </div>
     );
@@ -194,40 +194,40 @@ export default function RegisterPage() {
 
   if (me) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 text-sm text-slate-500">
         Redirecting…
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 dark:bg-slate-900">
       {/* LEFT pitch */}
       <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
         <div className="relative">
-          <Link href="/" className="inline-flex items-center gap-2 text-indigo-700/80 hover:text-slate-900">
+          <Link href="/" className="inline-flex items-center gap-2 text-indigo-700/80 hover:text-slate-900 dark:hover:text-slate-100">
             <span className="text-lg">←</span>
             <span className="text-sm">Back to home</span>
           </Link>
 
-          <h1 className="mt-10 text-4xl font-semibold tracking-tight text-slate-900 sm:text-5xl">
+          <h1 className="mt-10 text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 sm:text-5xl">
             Run payroll like a calm Monday morning.
           </h1>
 
-          <p className="mt-5 max-w-xl text-base text-indigo-700">
+          <p className="mt-5 max-w-xl text-base text-indigo-700 dark:text-indigo-300">
             Create your Amigo&apos;s PayRoll account in under a minute. You&apos;ll be the
             company admin — invite your team afterwards from the dashboard.
           </p>
         </div>
 
-        <ul className="relative mt-10 space-y-3 text-sm text-indigo-700">
+        <ul className="relative mt-10 space-y-3 text-sm text-indigo-700 dark:text-indigo-300">
           {[
             "Free to start — no card required",
             "Built around Indian payroll (PF, ESI, TDS, HRA)",
             "Add employees later with a single invite link",
           ].map((line) => (
             <li key={line} className="flex items-start gap-3">
-              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700">
+              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
                 ✓
               </span>
               {line}
@@ -241,10 +241,10 @@ export default function RegisterPage() {
         <div className="w-full max-w-md">
           <div className="mb-6 flex items-center justify-between">
             <Link href="/" className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 text-lg font-bold text-indigo-600">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 text-lg font-bold text-indigo-600 dark:text-indigo-400">
                 ₹
               </div>
-              <span className="text-lg font-semibold tracking-tight text-slate-900">
+              <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 Amigo&apos;s PayRoll
               </span>
             </Link>
@@ -253,10 +253,10 @@ export default function RegisterPage() {
           {/* STEP 1: phone */}
           {step === "phone" && (
             <>
-              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 Sign up or sign in
               </h2>
-              <p className="mt-2 text-sm text-slate-600">
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
                 Just enter your phone — we&apos;ll send a one-time code. If you already
                 have an account you go straight to the dashboard. New here? We&apos;ll
                 ask for your company in one more step.
@@ -290,16 +290,16 @@ export default function RegisterPage() {
           {/* STEP 2: code */}
           {step === "code" && (
             <>
-              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 Enter your code
               </h2>
-              <p className="mt-2 text-sm text-slate-600">
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
                 Code sent to{" "}
-                <span className="font-medium text-slate-900">{normalizePhone(phone)}</span>{" "}
+                <span className="font-medium text-slate-900 dark:text-slate-100">{normalizePhone(phone)}</span>{" "}
                 <button
                   type="button"
                   onClick={changePhone}
-                  className="ml-1 text-indigo-600 hover:underline"
+                  className="ml-1 text-indigo-600 dark:text-indigo-400 hover:underline"
                 >
                   change number
                 </button>
@@ -307,7 +307,7 @@ export default function RegisterPage() {
 
               <form onSubmit={verifyCode} className="mt-6 space-y-4">
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-600">6-digit code</span>
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400">6-digit code</span>
                   <input
                     autoFocus
                     inputMode="numeric"
@@ -317,13 +317,13 @@ export default function RegisterPage() {
                     required
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-center text-2xl tracking-[0.5em] font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-center text-2xl tracking-[0.5em] font-mono text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                     placeholder="------"
                   />
                 </label>
 
                 {info && !err && (
-                  <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+                  <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-2 text-xs text-indigo-700 dark:text-indigo-300">
                     {info}
                   </div>
                 )}
@@ -338,7 +338,7 @@ export default function RegisterPage() {
                   type="button"
                   onClick={() => sendCode()}
                   disabled={busy || cooldown > 0}
-                  className="w-full text-center text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
+                  className="w-full text-center text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
                 >
                   {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
                 </button>
@@ -349,12 +349,12 @@ export default function RegisterPage() {
           {/* STEP 3: details (only if account is new) */}
           {step === "details" && (
             <>
-              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 Last step
               </h2>
-              <p className="mt-2 text-sm text-slate-600">
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
                 Phone{" "}
-                <span className="font-medium text-slate-900">
+                <span className="font-medium text-slate-900 dark:text-slate-100">
                   {normalizePhone(phone)}
                 </span>{" "}
                 verified ✓ — tell us who you are.
@@ -392,7 +392,7 @@ export default function RegisterPage() {
                 <button
                   type="button"
                   onClick={changePhone}
-                  className="w-full text-center text-xs text-slate-600 hover:text-slate-800"
+                  className="w-full text-center text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                 >
                   Use a different phone
                 </button>
@@ -402,7 +402,7 @@ export default function RegisterPage() {
 
           <p className="mt-6 text-center text-xs text-slate-500">
             Already have an account?{" "}
-            <Link href="/login" className="text-indigo-600 hover:underline">
+            <Link href="/login" className="text-indigo-600 dark:text-indigo-400 hover:underline">
               Sign in
             </Link>
           </p>
@@ -433,14 +433,14 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="text-xs font-medium text-slate-600">{label}</span>
+      <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{label}</span>
       <input
         type={type}
         value={value}
         autoFocus={autoFocus}
         onChange={(e) => onChange(e.target.value)}
         required={required}
-        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
       />
       {hint && <span className="mt-1 block text-[11px] text-slate-500">{hint}</span>}
     </label>
@@ -467,7 +467,7 @@ function PrimaryButton({
 
 function ErrorBanner({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+    <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
       {children}
     </div>
   );

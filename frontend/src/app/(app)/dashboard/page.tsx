@@ -240,7 +240,7 @@ export default function DashboardPage() {
   }
 
   if (!data) {
-    return <div className="text-sm text-slate-600">Loading…</div>;
+    return <div className="text-sm text-slate-600 dark:text-slate-400">Loading…</div>;
   }
 
   const latest = data.pay.latest_payslip;
@@ -252,7 +252,7 @@ export default function DashboardPage() {
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
           {isOwner ? "Owner dashboard" : "Home"}
         </h1>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-600 dark:text-slate-400">
           {isOwner
             ? `Welcome back, ${me?.user.name.split(" ")[0]}. You run payroll for your team.`
             : `Hi ${me?.user.name.split(" ")[0]} — here is your work info.`}
@@ -273,21 +273,21 @@ export default function DashboardPage() {
       {isAdmin && (data.approvals_summary?.emergency_leaves ?? 0) > 0 && (
         <Link
           href="/admin/approvals"
-          className="block rounded-2xl border-2 border-rose-300 bg-rose-50 px-4 py-3 sm:px-5 sm:py-4 hover:bg-rose-100 transition"
+          className="block rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 sm:px-5 sm:py-4 hover:bg-rose-100 transition"
         >
           <div className="flex items-start gap-3">
             <div className="text-2xl" aria-hidden>🚨</div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm sm:text-base font-semibold text-rose-900">
+              <p className="text-sm sm:text-base font-semibold text-rose-900 dark:text-rose-200">
                 {data.approvals_summary?.emergency_leaves === 1
                   ? "1 emergency leave needs your attention"
                   : `${data.approvals_summary?.emergency_leaves} emergency leaves need your attention`}
               </p>
-              <p className="mt-0.5 text-xs sm:text-sm text-rose-700">
+              <p className="mt-0.5 text-xs sm:text-sm text-rose-700 dark:text-rose-300">
                 Filed by employee after check-in. Tap to review.
               </p>
             </div>
-            <div className="text-rose-700 text-sm font-medium shrink-0">→</div>
+            <div className="text-rose-700 dark:text-rose-300 text-sm font-medium shrink-0">→</div>
           </div>
         </Link>
       )}
@@ -297,11 +297,11 @@ export default function DashboardPage() {
           dashboard payload (Dashboard.for_employee/2) so it stays
           in sync with whatever the admin declared on /admin/holidays. */}
       {data.holiday?.today && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 sm:px-5 sm:py-4">
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 sm:px-5 sm:py-4">
           <div className="flex items-start gap-3">
             <div className="text-2xl" aria-hidden>🎉</div>
             <div className="min-w-0">
-              <p className="text-sm sm:text-base font-semibold text-amber-900">
+              <p className="text-sm sm:text-base font-semibold text-amber-900 dark:text-amber-200">
                 Today is a holiday — {data.holiday.today.name}
               </p>
               <p className="mt-0.5 text-xs sm:text-sm text-amber-800">
@@ -316,16 +316,16 @@ export default function DashboardPage() {
           there are any in the next 30 days, doesn't clutter
           dashboards for companies with no upcoming days off. */}
       {data.holiday?.upcoming && data.holiday.upcoming.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 sm:px-5 sm:py-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-3 sm:px-5 sm:py-4">
           <p className="text-xs uppercase tracking-wide text-slate-500">Upcoming holidays</p>
           <ul className="mt-2 flex flex-wrap gap-2">
             {data.holiday.upcoming.slice(0, 5).map((h) => (
               <li
                 key={h.id}
-                className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-900"
+                className="rounded-full border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-1 text-xs text-amber-900 dark:text-amber-200"
               >
                 <span className="font-medium">{h.name}</span>
-                <span className="ml-1.5 text-amber-700">· {formatIndianDate(h.date)}</span>
+                <span className="ml-1.5 text-amber-700 dark:text-amber-300">· {formatIndianDate(h.date)}</span>
               </li>
             ))}
           </ul>
@@ -519,35 +519,35 @@ export default function DashboardPage() {
               return (
               <li
                 key={l.id}
-                className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-2 last:border-0"
+                className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-2 last:border-0"
               >
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-slate-900">
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
                     {formatIndianDate(l.work_date)}
                   </div>
-                  <div className="text-xs text-slate-600">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">
                     {isAdmin ? "Checked in at" : "You came at"}{" "}
                     {new Date(l.check_in_at).toLocaleTimeString("en-IN", {
                       hour: "numeric",
                       minute: "2-digit",
                     })}
                     {lateByText && (
-                      <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                      <span className="ml-2 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
                         {lateByText}
                       </span>
                     )}
                     {l.review_status === "pending" && (
-                      <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700">
+                      <span className="ml-2 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
                         {isAdmin ? "pending review" : "waiting for manager"}
                       </span>
                     )}
                   </div>
                   <div className="mt-0.5 text-xs text-slate-500">
                     <span className="text-slate-500">{isAdmin ? "Reason: " : "Why: "}</span>
-                    {l.late_reason || <span className="italic text-slate-400">—</span>}
+                    {l.late_reason || <span className="italic text-slate-400 dark:text-slate-500">—</span>}
                   </div>
                 </div>
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-amber-700">
+                <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
                   Late
                 </span>
               </li>
@@ -575,10 +575,10 @@ export default function DashboardPage() {
             data.attendance.absent_history.map((a) => (
               <li
                 key={a.id}
-                className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-2 last:border-0"
+                className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-2 last:border-0"
               >
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-slate-900">
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
                     {formatIndianDate(a.start_date)}
                     {a.end_date && a.end_date !== a.start_date && (
                       <> → {formatIndianDate(a.end_date)}</>
@@ -587,24 +587,24 @@ export default function DashboardPage() {
                       {a.days} day{Number(a.days) > 1 ? "s" : ""}
                     </span>
                   </div>
-                  <div className="text-xs text-slate-600">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">
                     {a.leave_type || "Leave"}
                     {a.status === "pending" && (
-                      <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] text-amber-700">
+                      <span className="ml-2 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
                         {isAdmin ? "pending approval" : "waiting for manager"}
                       </span>
                     )}
                   </div>
                   <div className="mt-0.5 text-xs text-slate-500">
                     <span className="text-slate-500">{isAdmin ? "Reason: " : "Why: "}</span>
-                    {a.reason || <span className="italic text-slate-400">—</span>}
+                    {a.reason || <span className="italic text-slate-400 dark:text-slate-500">—</span>}
                   </div>
                 </div>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
                     a.status === "approved"
-                      ? "bg-rose-100 text-rose-700"
-                      : "bg-slate-200 text-slate-700"
+                      ? "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300"
+                      : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
                   }`}
                 >
                   {a.status}
@@ -622,7 +622,7 @@ export default function DashboardPage() {
           so it auto-disappears once the leave ends. Hidden for owners
           (they're not on payroll). */}
       {!isOwner && data.leave.upcoming && data.leave.upcoming.length > 0 && (
-        <section className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5">
+        <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 p-5">
           <div className="mb-3 flex items-center gap-2">
             <span aria-hidden className="text-lg">🌴</span>
             <h2 className="text-sm font-semibold tracking-tight text-indigo-800">
@@ -645,13 +645,13 @@ export default function DashboardPage() {
               return (
                 <li
                   key={l.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 px-3 py-2"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-slate-900">
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
                       {(l.leave_type || "Leave") + " · " + dateLabel}
                     </div>
-                    <div className="text-xs text-slate-600">
+                    <div className="text-xs text-slate-600 dark:text-slate-400">
                       {days} day{days > 1 ? "s" : ""}
                       {l.reason && <span className="ml-2 text-slate-500">· {l.reason}</span>}
                     </div>
@@ -660,8 +660,8 @@ export default function DashboardPage() {
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
                         approved
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-amber-100 text-amber-700"
+                          ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                          : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
                       }`}
                     >
                       {approved ? "Approved" : "Waiting"}
@@ -677,7 +677,7 @@ export default function DashboardPage() {
                             l.leave_type || "leave",
                           )
                         }
-                        className="rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        className="rounded-md border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 disabled:opacity-50"
                       >
                         {withdrawingLeaveId === l.id ? "Withdrawing…" : "Withdraw"}
                       </button>
@@ -695,7 +695,7 @@ export default function DashboardPage() {
         {!isOwner && (
         <Card title="Today" subtitle={data.today.date}>
           <div className="mb-3 flex items-center gap-2 text-[11px]">
-            <span className="rounded-full border border-slate-300 px-2 py-0.5 uppercase tracking-wider text-slate-400">
+            <span className="rounded-full border border-slate-300 dark:border-slate-600 px-2 py-0.5 uppercase tracking-wider text-slate-400 dark:text-slate-500">
               {shiftLabel(data.today.shift ?? "morning")}
             </span>
             {/* Cutoff time intentionally hidden from employees — Divya
@@ -709,14 +709,14 @@ export default function DashboardPage() {
                 {isAdmin ? "Checked in at" : "You started at"}{" "}
                 <span
                   className={`font-semibold ${
-                    data.today.is_late_today ? "text-amber-600" : "text-emerald-700"
+                    data.today.is_late_today ? "text-amber-600" : "text-emerald-700 dark:text-emerald-300"
                   }`}
                 >
                   {new Date(data.today.active_check_in.check_in_at).toLocaleTimeString()}
                 </span>
               </div>
               {data.today.is_late_today && (
-                <div className="rounded-lg border border-amber-700 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                <div className="rounded-lg border border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
                   {isAdmin
                     ? "⚠ Late check-in — counted as a late mark this week and month."
                     : "You came late today."}
@@ -725,10 +725,10 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="space-y-2">
-              <div className="text-sm text-slate-600">
+              <div className="text-sm text-slate-600 dark:text-slate-400">
                 {isAdmin ? "Not checked in yet." : "You have not started work yet."}
               </div>
-              <Link href="/attendance" className="text-xs text-indigo-600 hover:underline">
+              <Link href="/attendance" className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline">
                 {isAdmin ? "Go to Attendance →" : "Open attendance →"}
               </Link>
             </div>
@@ -743,14 +743,14 @@ export default function DashboardPage() {
         <Card title="Latest payslip" subtitle="Most recent pay period">
           {latest ? (
             <div className="space-y-3">
-              <div className="text-xs text-slate-600">
+              <div className="text-xs text-slate-600 dark:text-slate-400">
                 {formatIndianDate(latest.period_start)} → {formatIndianDate(latest.period_end)}
               </div>
               <div className="flex items-baseline gap-2 flex-wrap">
                 <span className="text-2xl sm:text-3xl font-semibold break-all">
                   ₹{Number(latest.net).toLocaleString("en-IN")}
                 </span>
-                <span className="text-xs text-slate-600">net</span>
+                <span className="text-xs text-slate-600 dark:text-slate-400">net</span>
               </div>
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <Stat label="Gross" value={`₹${Number(latest.gross).toLocaleString("en-IN")}`} />
@@ -761,14 +761,14 @@ export default function DashboardPage() {
               </div>
               <Link
                 href="/my-pay"
-                className="inline-flex text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                className="inline-flex text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700"
               >
                 View all payslips →
               </Link>
             </div>
           ) : (
             <div className="space-y-2">
-              <div className="text-sm text-slate-600">
+              <div className="text-sm text-slate-600 dark:text-slate-400">
                 {data.pay.has_salary_structure
                   ? "No payslip generated yet."
                   : "Salary structure not set yet."}
@@ -776,7 +776,7 @@ export default function DashboardPage() {
               {!data.pay.has_salary_structure && isAdmin && (
                 <Link
                   href="/admin/employees"
-                  className="text-xs text-indigo-600 hover:underline"
+                  className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
                 >
                   Set my salary →
                 </Link>
@@ -792,27 +792,27 @@ export default function DashboardPage() {
         <Card title="Quick links" subtitle="Common destinations">
           <ul className="space-y-2 text-sm">
             <li>
-              <Link href="/attendance" className="text-indigo-600 hover:underline">
+              <Link href="/attendance" className="text-indigo-600 dark:text-indigo-400 hover:underline">
                 Attendance & leave →
               </Link>
             </li>
             <li>
-              <Link href="/my-pay" className="text-indigo-600 hover:underline">
+              <Link href="/my-pay" className="text-indigo-600 dark:text-indigo-400 hover:underline">
                 Personal payslips →
               </Link>
             </li>
             <li>
-              <Link href="/tax" className="text-indigo-600 hover:underline">
+              <Link href="/tax" className="text-indigo-600 dark:text-indigo-400 hover:underline">
                 Tax projection →
               </Link>
             </li>
             <li>
-              <Link href="/reimbursements" className="text-indigo-600 hover:underline">
+              <Link href="/reimbursements" className="text-indigo-600 dark:text-indigo-400 hover:underline">
                 Reimbursements →
               </Link>
             </li>
             <li>
-              <Link href="/compliance" className="text-indigo-600 hover:underline">
+              <Link href="/compliance" className="text-indigo-600 dark:text-indigo-400 hover:underline">
                 Labour-law compliance →
               </Link>
             </li>
@@ -839,7 +839,7 @@ export default function DashboardPage() {
                   <li key={u.id} className="space-y-2">
                     <div className="flex items-baseline justify-between">
                       <span className="font-medium">{u.name}</span>
-                      <span className="text-[11px] text-slate-600">
+                      <span className="text-[11px] text-slate-600 dark:text-slate-400">
                         Month {usedM}/{quotaM ?? "∞"} · Year {usedY}/{quotaY ?? "∞"}
                       </span>
                     </div>
@@ -873,7 +873,7 @@ export default function DashboardPage() {
           >
             <ul className="space-y-1 text-sm">
               {data.attendance.late_dates.slice(0, 10).map((d) => (
-                <li key={d} className="flex justify-between border-b border-slate-200 pb-1 last:border-0">
+                <li key={d} className="flex justify-between border-b border-slate-200 dark:border-slate-700 pb-1 last:border-0">
                   <span>{d}</span>
                   <span className="text-amber-600 text-xs uppercase tracking-wider">Late</span>
                 </li>
@@ -886,16 +886,16 @@ export default function DashboardPage() {
         {isAdmin && (
         <Card title="Upcoming holidays" subtitle="Company-wide">
           {holidays.length === 0 ? (
-            <div className="text-sm text-slate-600">No holidays configured.</div>
+            <div className="text-sm text-slate-600 dark:text-slate-400">No holidays configured.</div>
           ) : (
             <ul className="space-y-2 text-sm">
               {holidays.slice(0, 5).map((h) => (
                 <li
                   key={h.id}
-                  className="flex items-center justify-between border-b border-slate-200 pb-2 last:border-0 last:pb-0"
+                  className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2 last:border-0 last:pb-0"
                 >
                   <span>{h.name}</span>
-                  <span className="text-slate-600">{formatIndianDate(h.date)}</span>
+                  <span className="text-slate-600 dark:text-slate-400">{formatIndianDate(h.date)}</span>
                 </li>
               ))}
             </ul>
@@ -930,7 +930,7 @@ function NetPayTile({ value }: { value: string }) {
   }
 
   return (
-    <div className="relative rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-700">
+    <div className="relative rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-4 text-emerald-700 dark:text-emerald-300">
       <div className="flex items-start justify-between gap-2">
         <div className="text-[11px] uppercase tracking-wider opacity-80">Net pay</div>
         <button
@@ -1001,14 +1001,14 @@ function StatTile({
 }) {
   const basePalette =
     tone === "amber"
-      ? "border-amber-200 bg-amber-50 text-amber-700"
+      ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
       : tone === "rose"
-        ? "border-rose-200 bg-rose-50 text-rose-700"
+        ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
         : tone === "emerald"
-          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-          : "border-slate-200 bg-white text-slate-800";
+          ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200";
   const palette = active
-    ? "border-indigo-500 bg-indigo-50 text-indigo-800 ring-2 ring-indigo-300"
+    ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 ring-2 ring-indigo-300"
     : basePalette;
   const interactive = onClick
     ? "cursor-pointer hover:shadow-sm hover:border-indigo-300 transition w-full text-left"
@@ -1056,11 +1056,11 @@ function DetailPanel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-indigo-200 bg-white p-4 sm:p-5">
+    <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-4 sm:p-5">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-          {subtitle && <p className="text-xs text-slate-600">{subtitle}</p>}
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+          {subtitle && <p className="text-xs text-slate-600 dark:text-slate-400">{subtitle}</p>}
         </div>
         {/* Round close-icon button — feels like a real control instead
             of plain "Close ✕" text. Matches the mobile detail panel. */}
@@ -1068,7 +1068,7 @@ function DetailPanel({
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-800"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 transition hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-slate-200"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -1129,7 +1129,7 @@ function Card({
 }) {
   return (
     <section
-      className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${className}`}
+      className={`rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-sm ${className}`}
     >
       <div className="mb-3">
         <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
@@ -1143,7 +1143,7 @@ function Card({
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-xs text-slate-600">{label}</div>
+      <div className="text-xs text-slate-600 dark:text-slate-400">{label}</div>
       <div className="font-medium">{value}</div>
     </div>
   );
@@ -1171,7 +1171,7 @@ function Bar({
       <span className="w-12 shrink-0 text-[10px] uppercase tracking-wider text-slate-500">
         {label}
       </span>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
         <div
           className={`h-full transition-all ${color}`}
           style={{ width: `${pct}%` }}

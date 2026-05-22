@@ -138,9 +138,9 @@ export default function PayRunsAdminPage() {
         <NewRun onCreated={() => { setShowForm(false); void load(); }} />
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
         <div className="overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[560px]">
-          <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+          <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
             <tr>
               <th className="pb-2">Period</th>
               <th className="pb-2">Status</th>
@@ -153,10 +153,10 @@ export default function PayRunsAdminPage() {
               <tr key={r.id} className="border-b border-slate-200/50">
                 <td className="py-2 font-semibold text-base">{formatIndianDate(r.period_start)} → {formatIndianDate(r.period_end)}</td>
                 <td className="py-2 uppercase text-xs tracking-wider">{r.status}</td>
-                <td className="py-2 text-sm text-slate-600">{r.locked_at ? formatIndianDate(r.locked_at) : "—"}</td>
+                <td className="py-2 text-sm text-slate-600 dark:text-slate-400">{r.locked_at ? formatIndianDate(r.locked_at) : "—"}</td>
                 <td className="py-2 text-right">
                   <button
-                    className="text-xs text-indigo-600 hover:text-indigo-700 mr-3 disabled:opacity-50"
+                    className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 mr-3 disabled:opacity-50"
                     onClick={() => generate(r)}
                     disabled={r.status !== "draft" || generating === r.id}
                   >
@@ -213,13 +213,13 @@ function PendingReviewBlocker({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-      <div className="max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="border-b border-slate-200 bg-amber-50 px-5 py-4">
+      <div className="max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-2xl bg-white dark:bg-slate-900 shadow-2xl">
+        <div className="border-b border-slate-200 dark:border-slate-700 bg-amber-50 dark:bg-amber-950/40 px-5 py-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-lg">⛔</span>
-                <h2 className="text-lg font-semibold text-amber-900">
+                <h2 className="text-lg font-semibold text-amber-900 dark:text-amber-200">
                   Cannot generate payroll yet
                 </h2>
               </div>
@@ -250,11 +250,11 @@ function PendingReviewBlocker({
               {pending.map((p) => (
                 <li
                   key={p.id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/50 p-3"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 p-3"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                         {p.employee_name || p.employee_code || `Employee #${p.employee_id}`}
                         {p.employee_code && (
                           <span className="ml-2 font-mono text-[10px] text-slate-500">
@@ -262,7 +262,7 @@ function PendingReviewBlocker({
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 text-xs text-slate-600">
+                      <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                         <span className="font-mono">{formatIndianDate(p.work_date)}</span>
                         {" · checked in at "}
                         <span className="font-mono">
@@ -273,7 +273,7 @@ function PendingReviewBlocker({
                           })}
                         </span>
                         {p.hours_pending != null && (
-                          <span className="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-700">
+                          <span className="ml-2 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
                             {Math.round(p.hours_pending)}h pending
                           </span>
                         )}
@@ -288,21 +288,21 @@ function PendingReviewBlocker({
                       <button
                         disabled={busyRow === p.id || busyRow === -1}
                         onClick={() => onDecide(p.id, "approved")}
-                        className="rounded-md bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-200 disabled:opacity-40"
+                        className="rounded-md bg-emerald-100 dark:bg-emerald-950 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 disabled:opacity-40"
                       >
                         Approve
                       </button>
                       <button
                         disabled={busyRow === p.id || busyRow === -1}
                         onClick={() => onDecide(p.id, "half_day")}
-                        className="rounded-md bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-200 disabled:opacity-40"
+                        className="rounded-md bg-amber-100 dark:bg-amber-950 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-200 disabled:opacity-40"
                       >
                         Half-day
                       </button>
                       <button
                         disabled={busyRow === p.id || busyRow === -1}
                         onClick={() => onDecide(p.id, "absent")}
-                        className="rounded-md bg-rose-100 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-200 disabled:opacity-40"
+                        className="rounded-md bg-rose-100 dark:bg-rose-950 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-200 disabled:opacity-40"
                       >
                         Absent
                       </button>
@@ -315,10 +315,10 @@ function PendingReviewBlocker({
         </div>
 
         {pending.length > 0 && (
-          <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="flex items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-5 py-3">
             <button
               onClick={onClose}
-              className="text-xs text-slate-600 hover:text-slate-800"
+              className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
             >
               Cancel
             </button>
@@ -358,26 +358,26 @@ function NewRun({ onCreated }: { onCreated: () => void }) {
   return (
     <form
       onSubmit={submit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 md:grid-cols-3"
     >
       <label className="block">
-        <span className="text-xs text-slate-600">Period start</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">Period start</span>
         <input
           type="date"
           value={start}
           onChange={(e) => setStart(e.target.value)}
           required
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <label className="block">
-        <span className="text-xs text-slate-600">Period end</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">Period end</span>
         <input
           type="date"
           value={end}
           onChange={(e) => setEnd(e.target.value)}
           required
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <div className="flex items-end">

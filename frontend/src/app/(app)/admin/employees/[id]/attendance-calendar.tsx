@@ -201,11 +201,11 @@ export function AttendanceCalendar({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:p-5">
       <div className="flex items-center justify-between gap-3 mb-3">
         <button
           onClick={() => shift(-1)}
-          className="rounded-lg border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
           aria-label="Previous month"
         >
           ←
@@ -215,7 +215,7 @@ export function AttendanceCalendar({
         </h3>
         <button
           onClick={() => shift(1)}
-          className="rounded-lg border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
           aria-label="Next month"
         >
           →
@@ -238,19 +238,19 @@ export function AttendanceCalendar({
             />
           </div>
 
-          <div className="grid grid-cols-7 text-center text-[11px] text-slate-500 border border-slate-200 rounded-t-lg overflow-hidden">
+          <div className="grid grid-cols-7 text-center text-[11px] text-slate-500 border border-slate-200 dark:border-slate-700 rounded-t-lg overflow-hidden">
             {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d, i) => (
-              <div key={i} className="py-2 border-r border-slate-200 last:border-r-0 bg-white">
+              <div key={i} className="py-2 border-r border-slate-200 dark:border-slate-700 last:border-r-0 bg-white dark:bg-slate-900">
                 {d}
               </div>
             ))}
           </div>
 
-          <div className="grid grid-cols-7 border-x border-b border-slate-200 rounded-b-lg overflow-hidden">
+          <div className="grid grid-cols-7 border-x border-b border-slate-200 dark:border-slate-700 rounded-b-lg overflow-hidden">
             {padding.map((_, i) => (
               <div
                 key={`pad-${i}`}
-                className="aspect-square border-r border-b border-slate-200 last:border-r-0 bg-slate-50"
+                className="aspect-square border-r border-b border-slate-200 dark:border-slate-700 last:border-r-0 bg-slate-50 dark:bg-slate-900"
               />
             ))}
             {cells.map((c, i) => (
@@ -310,31 +310,31 @@ function MarkPopover({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/70 p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-xs text-slate-600">Marking attendance</div>
-            <div className="mt-0.5 text-base font-semibold text-slate-900">
+            <div className="text-xs text-slate-600 dark:text-slate-400">Marking attendance</div>
+            <div className="mt-0.5 text-base font-semibold text-slate-900 dark:text-slate-100">
               {pretty}
             </div>
           </div>
           <button
             onClick={onCancel}
-            className="text-sm text-slate-600 hover:text-slate-800"
+            className="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
           >
             ✕
           </button>
         </div>
 
         <label className="mt-4 block">
-          <span className="text-xs font-medium text-slate-600">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
             Reason (optional)
           </span>
           <input
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="e.g. On leave, family wedding, sick"
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
           />
         </label>
 
@@ -382,9 +382,9 @@ function ActionRow({
   disabled?: boolean;
 }) {
   const palette: Record<string, string> = {
-    emerald: "border-emerald-300 hover:bg-emerald-100 text-emerald-700",
-    amber: "border-amber-300 hover:bg-amber-100 text-amber-700",
-    rose: "border-rose-300 hover:bg-rose-100 text-rose-700",
+    emerald: "border-emerald-300 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300",
+    amber: "border-amber-300 hover:bg-amber-100 text-amber-700 dark:text-amber-300",
+    rose: "border-rose-300 dark:border-rose-800 hover:bg-rose-100 text-rose-700 dark:text-rose-300",
   };
   return (
     <button
@@ -414,24 +414,24 @@ function CellBox({
   const todayStr = ymd(new Date());
   const isToday = cell.date === todayStr;
 
-  let textColor = "text-slate-600";
+  let textColor = "text-slate-600 dark:text-slate-400";
   let bg = "";
   let title = "";
 
   switch (cell.kind) {
     case "before-joining":
-      textColor = "text-slate-400";
-      bg = "bg-slate-50";
+      textColor = "text-slate-400 dark:text-slate-500";
+      bg = "bg-slate-50 dark:bg-slate-900";
       title = "Before joining date";
       break;
     case "future":
-      textColor = "text-slate-600";
-      bg = "bg-slate-50";
+      textColor = "text-slate-600 dark:text-slate-400";
+      bg = "bg-slate-50 dark:bg-slate-900";
       title = "Future";
       break;
     case "weekend":
       textColor = "text-slate-500";
-      bg = "bg-white";
+      bg = "bg-white dark:bg-slate-900";
       title = "Sunday — off day";
       break;
     case "no-record":
@@ -440,7 +440,7 @@ function CellBox({
       // and lifetime tile. Calendar tints emerald to agree visually.
       // Today still gets a darker tint so the day stands out vs the
       // confirmed-past stretch behind it.
-      textColor = isToday ? "text-emerald-800" : "text-emerald-700";
+      textColor = isToday ? "text-emerald-800" : "text-emerald-700 dark:text-emerald-300";
       title = isToday
         ? "Today (assumed present unless a leave is filed)"
         : "Assumed present — no leave on file";
@@ -448,22 +448,22 @@ function CellBox({
     case "log": {
       const s = cell.log.review_status;
       if (s === "approved") {
-        textColor = "text-emerald-700";
+        textColor = "text-emerald-700 dark:text-emerald-300";
         title = `Present · checked in ${new Date(cell.log.check_in_at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`;
       } else if (s === "half_day") {
         textColor = "text-amber-600";
         title = "Half day";
       } else if (s === "absent") {
-        textColor = "text-rose-700";
+        textColor = "text-rose-700 dark:text-rose-300";
         title = "Marked absent (admin override)";
       } else {
-        textColor = "text-amber-700";
+        textColor = "text-amber-700 dark:text-amber-300";
         title = `Pending review — reason: ${cell.log.late_reason || "—"}`;
       }
       break;
     }
     case "leave":
-      textColor = "text-rose-700";
+      textColor = "text-rose-700 dark:text-rose-300";
       title = `Leave: ${cell.leave.reason || cell.leave.leave_type?.name || "approved"}`;
       break;
   }
@@ -475,8 +475,8 @@ function CellBox({
 
   // Admin can click any cell that's not before-joining to mark / change status.
   const canEdit = editable && cell.kind !== "before-joining";
-  const cls = `aspect-square flex items-center justify-center text-sm font-semibold border-b border-slate-200 ${
-    isLastCol ? "" : "border-r border-slate-200"
+  const cls = `aspect-square flex items-center justify-center text-sm font-semibold border-b border-slate-200 dark:border-slate-700 ${
+    isLastCol ? "" : "border-r border-slate-200 dark:border-slate-700"
   } ${bg} ${textColor} ${todayBox} ${canEdit ? "cursor-pointer hover:bg-indigo-50" : ""}`;
 
   if (canEdit) {
@@ -504,10 +504,10 @@ function Stat({
   tone: "emerald" | "amber" | "rose" | "violet";
 }) {
   const map: Record<string, string> = {
-    emerald: "bg-emerald-100 text-emerald-700",
-    amber: "bg-amber-100 text-amber-700",
-    rose: "bg-rose-100 text-rose-700",
-    violet: "bg-violet-100 text-violet-700",
+    emerald: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
+    amber: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
+    rose: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300",
+    violet: "bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300",
   };
   return (
     <span className={`rounded-full px-2 py-1 ${map[tone]}`}>
@@ -518,11 +518,11 @@ function Stat({
 
 function Legend() {
   const items: { color: string; label: string }[] = [
-    { color: "text-emerald-700", label: "Present" },
+    { color: "text-emerald-700 dark:text-emerald-300", label: "Present" },
     { color: "text-amber-600", label: "Half / Pending" },
-    { color: "text-rose-700", label: "Absent / Leave" },
+    { color: "text-rose-700 dark:text-rose-300", label: "Absent / Leave" },
     { color: "text-slate-500", label: "Sunday / No record" },
-    { color: "text-slate-400", label: "Before joining / future" },
+    { color: "text-slate-400 dark:text-slate-500", label: "Before joining / future" },
   ];
   return (
     <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-slate-500">

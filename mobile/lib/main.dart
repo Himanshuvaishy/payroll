@@ -17,6 +17,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Auth.instance.bootstrap();
   await I18n.instance.load();
+  await ThemeNotifier.instance.bootstrap();
   runApp(const PayrollApp());
 }
 
@@ -67,12 +68,20 @@ class PayrollApp extends StatelessWidget {
           ],
         );
 
-        return I18nScope(
-          child: MaterialApp.router(
-            title: "Amigo's PayRoll",
-            theme: buildTheme(),
-            debugShowCheckedModeBanner: false,
-            routerConfig: router,
+        // Wrap in AnimatedBuilder against ThemeNotifier so toggling
+        // light/dark/system rebuilds MaterialApp with the new themeMode
+        // without us having to plumb a ChangeNotifierProvider package.
+        return AnimatedBuilder(
+          animation: ThemeNotifier.instance,
+          builder: (_, __) => I18nScope(
+            child: MaterialApp.router(
+              title: "Amigo's PayRoll",
+              theme: buildTheme(),
+              darkTheme: buildDarkTheme(),
+              themeMode: ThemeNotifier.instance.mode,
+              debugShowCheckedModeBanner: false,
+              routerConfig: router,
+            ),
           ),
         );
       },

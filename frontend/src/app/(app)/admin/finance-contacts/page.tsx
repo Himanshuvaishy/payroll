@@ -56,7 +56,7 @@ export default function FinanceContactsPage() {
   if (!me) return null;
   if (!isAdmin) {
     return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
+      <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-5 text-sm text-rose-700 dark:text-rose-300">
         Admin access only.
       </div>
     );
@@ -69,14 +69,14 @@ export default function FinanceContactsPage() {
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
             Finance contacts
           </h1>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             People on your accounts team. Whenever you approve a reimbursement, every active contact here gets a WhatsApp / SMS with the claim details so they can pay externally and reply once done.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Link
             href="/reimbursements"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             ← Back to claims
           </Link>
@@ -98,9 +98,9 @@ export default function FinanceContactsPage() {
         />
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
         {contacts.length === 0 ? (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             No finance contacts yet. Add at least one so approved claims auto-forward.
           </p>
         ) : (
@@ -108,7 +108,7 @@ export default function FinanceContactsPage() {
             {/* Desktop ≥md: table */}
             <div className="hidden md:block overflow-x-auto -mx-5 px-5">
               <table className="w-full text-sm">
-                <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+                <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="pb-2">Name</th>
                     <th className="pb-2">Phone</th>
@@ -132,15 +132,15 @@ export default function FinanceContactsPage() {
                     ) : (
                       <tr key={c.id} className="border-b border-slate-200/50">
                         <td className="py-2 font-medium">{c.name}</td>
-                        <td className="py-2 font-mono text-xs text-slate-700">
+                        <td className="py-2 font-mono text-xs text-slate-700 dark:text-slate-300">
                           {c.phone}
                         </td>
                         <td className="py-2">
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
                               c.active
-                                ? "bg-emerald-100 text-emerald-700"
-                                : "bg-slate-200 text-slate-700"
+                                ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                                : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
                             }`}
                           >
                             {c.active ? "active" : "disabled"}
@@ -150,21 +150,21 @@ export default function FinanceContactsPage() {
                           <button
                             disabled={busyId === c.id}
                             onClick={() => setEditing(c.id)}
-                            className="mr-3 text-xs text-slate-700 hover:text-slate-900 disabled:opacity-50"
+                            className="mr-3 text-xs text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-50"
                           >
                             Edit
                           </button>
                           <button
                             disabled={busyId === c.id}
                             onClick={() => toggleActive(c)}
-                            className="mr-3 text-xs text-indigo-600 hover:text-indigo-700 disabled:opacity-50"
+                            className="mr-3 text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 disabled:opacity-50"
                           >
                             {c.active ? "Disable" : "Enable"}
                           </button>
                           <button
                             disabled={busyId === c.id}
                             onClick={() => remove(c)}
-                            className="text-xs text-rose-700 hover:text-rose-800 disabled:opacity-50"
+                            className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-800 disabled:opacity-50"
                           >
                             Delete
                           </button>
@@ -181,7 +181,7 @@ export default function FinanceContactsPage() {
               {contacts.map((c) => (
                 <li
                   key={c.id}
-                  className="rounded-xl border border-slate-200 bg-white p-3"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3"
                 >
                   {editing === c.id ? (
                     <EditCard
@@ -198,15 +198,15 @@ export default function FinanceContactsPage() {
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
                           <div className="font-medium">{c.name}</div>
-                          <div className="text-xs font-mono text-slate-700">
+                          <div className="text-xs font-mono text-slate-700 dark:text-slate-300">
                             {c.phone}
                           </div>
                         </div>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
                             c.active
-                              ? "bg-emerald-100 text-emerald-700"
-                              : "bg-slate-200 text-slate-700"
+                              ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                              : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
                           }`}
                         >
                           {c.active ? "active" : "disabled"}
@@ -216,21 +216,21 @@ export default function FinanceContactsPage() {
                         <button
                           disabled={busyId === c.id}
                           onClick={() => setEditing(c.id)}
-                          className="text-slate-700 hover:text-slate-900 disabled:opacity-50"
+                          className="text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-50"
                         >
                           Edit
                         </button>
                         <button
                           disabled={busyId === c.id}
                           onClick={() => toggleActive(c)}
-                          className="text-indigo-600 hover:text-indigo-700 disabled:opacity-50"
+                          className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 disabled:opacity-50"
                         >
                           {c.active ? "Disable" : "Enable"}
                         </button>
                         <button
                           disabled={busyId === c.id}
                           onClick={() => remove(c)}
-                          className="text-rose-700 hover:text-rose-800 disabled:opacity-50"
+                          className="text-rose-700 dark:text-rose-300 hover:text-rose-800 disabled:opacity-50"
                         >
                           Delete
                         </button>
@@ -273,30 +273,30 @@ function NewContactForm({ onCreated }: { onCreated: () => void }) {
   return (
     <form
       onSubmit={submit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 md:grid-cols-3"
     >
       <label className="block">
-        <span className="text-xs text-slate-600">
-          Name <span className="text-rose-600">*</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">
+          Name <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           required
           placeholder="e.g. Arbaz Sheikh"
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <label className="block">
-        <span className="text-xs text-slate-600">
-          WhatsApp / SMS number <span className="text-rose-600">*</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">
+          WhatsApp / SMS number <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
         <input
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           required
           placeholder="+91 98765 43210"
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <div className="md:col-span-3 flex items-center justify-between">
@@ -311,7 +311,7 @@ function NewContactForm({ onCreated }: { onCreated: () => void }) {
         </button>
       </div>
       {err && (
-        <div className="md:col-span-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="md:col-span-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
@@ -355,14 +355,14 @@ function EditRow({
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="w-full rounded border border-slate-300 px-2 py-1 text-sm"
+          className="w-full rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm"
         />
       </td>
       <td className="py-2 pr-2">
         <input
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
-          className="w-full rounded border border-slate-300 px-2 py-1 text-sm font-mono"
+          className="w-full rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm font-mono"
         />
       </td>
       <td className="py-2 text-xs text-slate-500">—</td>
@@ -377,7 +377,7 @@ function EditRow({
         <button
           disabled={saving || busy}
           onClick={onCancel}
-          className="text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
+          className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
         >
           Cancel
         </button>
@@ -421,20 +421,20 @@ function EditCard({
       <input
         value={name}
         onChange={(e) => setName(e.target.value)}
-        className="w-full rounded border border-slate-300 px-2 py-1 text-sm"
+        className="w-full rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm"
         placeholder="Name"
       />
       <input
         value={phone}
         onChange={(e) => setPhone(e.target.value)}
-        className="w-full rounded border border-slate-300 px-2 py-1 text-sm font-mono"
+        className="w-full rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-sm font-mono"
         placeholder="Phone"
       />
       <div className="flex justify-end gap-3 text-xs">
         <button
           disabled={saving || busy}
           onClick={onCancel}
-          className="text-slate-600 hover:text-slate-800 disabled:opacity-50"
+          className="text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
         >
           Cancel
         </button>

@@ -73,7 +73,7 @@ export default function HomePage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 text-sm text-slate-500">
         Loading…
       </div>
     );
@@ -82,11 +82,11 @@ export default function HomePage() {
   // Already signed-in flash protection
   if (me) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 px-6 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 text-2xl font-bold text-indigo-600">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-slate-900 px-6 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
           ₹
         </div>
-        <div className="text-lg font-semibold text-slate-900">
+        <div className="text-lg font-semibold text-slate-900 dark:text-slate-100">
           {t("welcomeBack")}, {me.user.name.split(" ")[0]}
         </div>
         <Link
@@ -95,7 +95,7 @@ export default function HomePage() {
         >
           → Dashboard
         </Link>
-        <button onClick={logout} className="text-xs text-slate-600 hover:text-slate-800">
+        <button onClick={logout} className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
           {t("sign_out")}
         </button>
       </div>
@@ -301,38 +301,38 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 dark:bg-slate-900">
       {/* LEFT: pitch */}
       <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
         <div className="absolute inset-0 pointer-events-none opacity-40 [background-image:radial-gradient(circle_at_20%_10%,rgba(129,140,248,0.25),transparent_45%),radial-gradient(circle_at_80%_70%,rgba(99,102,241,0.18),transparent_55%)]" />
 
         <div className="relative">
-          <span className="inline-flex items-center gap-2 rounded-full border border-indigo-300 bg-indigo-50 px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-indigo-700">
-            <span className="text-indigo-700">✦</span> {t("builtFor")}
+          <span className="inline-flex items-center gap-2 rounded-full border border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+            <span className="text-indigo-700 dark:text-indigo-300">✦</span> {t("builtFor")}
           </span>
 
           <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl lg:text-6xl">
             {t("appName")}
           </h1>
 
-          <p className="mt-5 max-w-xl text-base text-indigo-700 sm:text-lg">
+          <p className="mt-5 max-w-xl text-base text-indigo-700 dark:text-indigo-300 sm:text-lg">
             {t("taglineLong")}
           </p>
         </div>
 
-        <ul className="relative mt-10 space-y-3 text-sm text-indigo-700">
+        <ul className="relative mt-10 space-y-3 text-sm text-indigo-700 dark:text-indigo-300">
           {[
             { icon: "🕒", title: t("feature1Title"), body: t("feature1Body") },
             { icon: "📅", title: t("feature2Title"), body: t("feature2Body") },
             { icon: "₹", title: t("feature3Title"), body: t("feature3Body") },
           ].map((f) => (
-            <li key={f.title} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-base text-indigo-700">
+            <li key={f.title} className="flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 text-base text-indigo-700 dark:text-indigo-300">
                 {f.icon}
               </span>
               <div>
                 <div className="text-sm font-semibold text-white">{f.title}</div>
-                <div className="text-xs text-indigo-700">{f.body}</div>
+                <div className="text-xs text-indigo-700 dark:text-indigo-300">{f.body}</div>
               </div>
             </li>
           ))}
@@ -348,32 +348,32 @@ export default function HomePage() {
         <div className="lg:hidden mb-6 -mx-5 px-5 pt-2 pb-6 bg-gradient-to-br from-indigo-100/40 via-indigo-50 to-transparent">
           <div className="flex items-center justify-between gap-2">
             <Link href="/" className="flex items-center gap-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 text-xl font-bold text-indigo-700">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950 text-xl font-bold text-indigo-700 dark:text-indigo-300">
                 ₹
               </div>
-              <span className="text-lg font-semibold tracking-tight text-slate-900">
+              <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 {t("appName")}
               </span>
             </Link>
             <LanguageSwitcher variant="compact" />
           </div>
 
-          <span className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-indigo-300 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-indigo-700">
+          <span className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
             ✦ {t("builtFor")}
           </span>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
             {t("appName")}
           </h1>
-          <p className="mt-2 text-sm text-indigo-700">{t("taglineShort")}</p>
+          <p className="mt-2 text-sm text-indigo-700 dark:text-indigo-300">{t("taglineShort")}</p>
         </div>
 
         <div className="w-full max-w-md">
           <div className="hidden lg:flex mb-8 items-center justify-between gap-2">
             <Link href="/" className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 text-lg font-bold text-indigo-600">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 text-lg font-bold text-indigo-600 dark:text-indigo-400">
                 ₹
               </div>
-              <span className="text-lg font-semibold tracking-tight text-slate-900">{t("appName")}</span>
+              <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">{t("appName")}</span>
             </Link>
             <LanguageSwitcher variant="compact" />
           </div>
@@ -381,10 +381,10 @@ export default function HomePage() {
           {/* STEP: identify */}
           {step === "identify" && (
             <>
-              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 {t("welcomeBack")}
               </h2>
-              <p className="mt-2 text-sm text-slate-600">{t("taglineLong")}</p>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{t("taglineLong")}</p>
 
               <form onSubmit={onIdentifierSubmit} className="mt-8 space-y-4">
                 {/* Phone-first layout (default). Kitchen staff don't have
@@ -392,7 +392,7 @@ export default function HomePage() {
                     link below to swap. */}
                 {signInMethod === "phone" ? (
                   <label className="block">
-                    <span className="text-xs font-medium text-slate-600">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                       📱 Mobile number
                     </span>
                     <input
@@ -406,13 +406,13 @@ export default function HomePage() {
                         setErr(null);
                       }}
                       placeholder="+91 98XXXXXXXX"
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                      className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
                     />
                     <span className="mt-1 block text-[11px] text-slate-500">
                       We&apos;ll send a 6-digit code via SMS.
                       {!phone.trim().startsWith("+") &&
                         /^[6-9]\d{9}$/.test(phone.trim().replace(/[\s\-()]/g, "")) && (
-                          <span className="ml-1 text-indigo-700">
+                          <span className="ml-1 text-indigo-700 dark:text-indigo-300">
                             → will dial as <b>+91 {phone.trim().replace(/[\s\-()]/g, "")}</b>
                           </span>
                         )}
@@ -420,7 +420,7 @@ export default function HomePage() {
                   </label>
                 ) : (
                   <label className="block">
-                    <span className="text-xs font-medium text-slate-600">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                       ✉ Email address
                     </span>
                     <input
@@ -433,7 +433,7 @@ export default function HomePage() {
                         setErr(null);
                       }}
                       placeholder="you@company.com"
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                      className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
                     />
                     <span className="mt-1 block text-[11px] text-slate-500">
                       We&apos;ll ask for your password on the next step.
@@ -442,7 +442,7 @@ export default function HomePage() {
                 )}
 
                 {err && (
-                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                     {err}
                   </div>
                 )}
@@ -469,7 +469,7 @@ export default function HomePage() {
                         setPhone("");
                         setErr(null);
                       }}
-                      className="text-indigo-700 hover:underline"
+                      className="text-indigo-700 dark:text-indigo-300 hover:underline"
                     >
                       Sign in with email instead
                     </button>
@@ -481,7 +481,7 @@ export default function HomePage() {
                         setEmail("");
                         setErr(null);
                       }}
-                      className="text-indigo-700 hover:underline"
+                      className="text-indigo-700 dark:text-indigo-300 hover:underline"
                     >
                       Use mobile number instead
                     </button>
@@ -494,15 +494,15 @@ export default function HomePage() {
           {/* STEP: password (after email) */}
           {step === "password" && (
             <>
-              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 {t("password")}
               </h2>
-              <p className="mt-2 text-sm text-slate-600">
-                Signing in as <span className="text-slate-800">{identifier}</span>{" "}
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                Signing in as <span className="text-slate-800 dark:text-slate-200">{identifier}</span>{" "}
                 <button
                   type="button"
                   onClick={changeIdentifier}
-                  className="ml-1 text-indigo-600 hover:underline"
+                  className="ml-1 text-indigo-600 dark:text-indigo-400 hover:underline"
                 >
                   change
                 </button>
@@ -510,7 +510,7 @@ export default function HomePage() {
 
               <form onSubmit={onPasswordSubmit} className="mt-8 space-y-4">
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-600">{t("password")}</span>
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{t("password")}</span>
                   <div className="mt-1">
                     <PasswordInput
                       autoFocus
@@ -523,13 +523,13 @@ export default function HomePage() {
                 </label>
 
                 <div className="flex justify-end">
-                  <Link href="/forgot-password" className="text-xs text-indigo-600 hover:underline">
+                  <Link href="/forgot-password" className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline">
                     {t("forgotPassword")}
                   </Link>
                 </div>
 
                 {err && (
-                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                     {err}
                   </div>
                 )}
@@ -548,15 +548,15 @@ export default function HomePage() {
           {/* STEP: OTP (after phone) */}
           {step === "otp" && (
             <>
-              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 {t("code6digit")}
               </h2>
-              <p className="mt-2 text-sm text-slate-600">
-                Code sent to <span className="text-slate-800">{identifier}</span>{" "}
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                Code sent to <span className="text-slate-800 dark:text-slate-200">{identifier}</span>{" "}
                 <button
                   type="button"
                   onClick={changeIdentifier}
-                  className="ml-1 text-indigo-600 hover:underline"
+                  className="ml-1 text-indigo-600 dark:text-indigo-400 hover:underline"
                 >
                   change
                 </button>
@@ -564,7 +564,7 @@ export default function HomePage() {
 
               <form onSubmit={onCodeSubmit} className="mt-8 space-y-4">
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-600">{t("code6digit")}</span>
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{t("code6digit")}</span>
                   <input
                     autoFocus
                     inputMode="numeric"
@@ -576,19 +576,19 @@ export default function HomePage() {
                     onChange={(e) =>
                       setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-center text-2xl tracking-[0.5em] font-mono text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-center text-2xl tracking-[0.5em] font-mono text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                     placeholder="••••••"
                   />
                 </label>
 
                 {info && !err && (
-                  <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+                  <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-2 text-xs text-indigo-700 dark:text-indigo-300">
                     {info}
                   </div>
                 )}
 
                 {err && (
-                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                     {err}
                   </div>
                 )}
@@ -605,7 +605,7 @@ export default function HomePage() {
                   type="button"
                   onClick={resendCode}
                   disabled={busy || cooldown > 0}
-                  className="w-full text-center text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
+                  className="w-full text-center text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
                 >
                   {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
                 </button>
@@ -616,35 +616,35 @@ export default function HomePage() {
           {/* STEP: signup (after OTP verifies an unknown phone) */}
           {step === "signup" && (
             <>
-              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 Quick setup
               </h2>
-              <p className="mt-2 text-sm text-slate-600">
-                Phone <span className="text-slate-800">{identifier}</span> verified ✓ —
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                Phone <span className="text-slate-800 dark:text-slate-200">{identifier}</span> verified ✓ —
                 tell us who you are.
               </p>
 
               <form onSubmit={onSignupSubmit} className="mt-8 space-y-4">
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-600">Your name</span>
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Your name</span>
                   <input
                     autoFocus
                     required
                     value={signupName}
                     onChange={(e) => setSignupName(e.target.value)}
                     placeholder="Priya Sharma"
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                 </label>
 
                 <label className="block">
-                  <span className="text-xs font-medium text-slate-600">Company name</span>
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Company name</span>
                   <input
                     required
                     value={signupCompany}
                     onChange={(e) => setSignupCompany(e.target.value)}
                     placeholder="The Salad House"
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                   <span className="mt-1 block text-[11px] text-slate-500">
                     You&apos;ll be the Owner. Add employees from the dashboard.
@@ -652,13 +652,13 @@ export default function HomePage() {
                 </label>
 
                 {info && !err && (
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
                     {info}
                   </div>
                 )}
 
                 {err && (
-                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                     {err}
                   </div>
                 )}
@@ -674,7 +674,7 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={changeIdentifier}
-                  className="w-full text-center text-xs text-slate-600 hover:text-slate-800"
+                  className="w-full text-center text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
                 >
                   Use a different phone
                 </button>
@@ -684,12 +684,12 @@ export default function HomePage() {
 
           <p className="mt-8 text-center text-xs text-slate-500">
             {t("newCompany")}{" "}
-            <Link href="/register" className="text-indigo-600 hover:underline">
+            <Link href="/register" className="text-indigo-600 dark:text-indigo-400 hover:underline">
               {t("ctaCreateAccount")}
             </Link>
           </p>
 
-          <p className="mt-3 text-center text-[10px] text-slate-600">{t("employeeNote")}</p>
+          <p className="mt-3 text-center text-[10px] text-slate-600 dark:text-slate-400">{t("employeeNote")}</p>
 
           {/* Direct APK download for kitchen staff. We don't have the
               app on the Play Store yet (no developer console), so we
@@ -700,7 +700,7 @@ export default function HomePage() {
             <a
               href="/uploads/app/payroll-mobile.apk"
               download
-              className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition"
+              className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition"
             >
               <span aria-hidden>⬇</span>
               Download Android app

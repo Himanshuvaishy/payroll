@@ -1,9 +1,20 @@
 @import "tailwindcss";
 
-/* Force light theme — kitchen staff need high readability outdoors. */
+/* Class-based dark mode (Tailwind v4 syntax). When the <html> element
+   (or an ancestor) has the `dark` class, every `dark:` utility applies.
+   Toggle is owned by ThemeProvider in lib/theme.tsx — see that file
+   for persistence + system-preference detection logic. */
+@variant dark (&:where(.dark, .dark *));
+
 :root {
   --background: #f8fafc; /* slate-50 */
   --foreground: #0f172a; /* slate-900 */
+}
+
+.dark {
+  --background: #020617; /* slate-950 */
+  --foreground: #f1f5f9; /* slate-100 */
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -23,15 +34,24 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
-/* Make all form inputs visibly clear on light bg — fixes the "can't see what
-   I'm typing" complaint. */
+/* Form inputs: explicit colors so the user always sees what they're
+   typing on either theme. (Plain `color: inherit` doesn't work because
+   browsers apply UA styles to native form controls.) */
 input, textarea, select {
   color: #0f172a;
   caret-color: #4f46e5;
 }
+.dark input, .dark textarea, .dark select {
+  color: #f1f5f9;
+  background-color: #1e293b; /* slate-800 */
+  caret-color: #818cf8; /* indigo-400 */
+}
 input::placeholder, textarea::placeholder {
   color: #94a3b8; /* slate-400 */
   opacity: 1;
+}
+.dark input::placeholder, .dark textarea::placeholder {
+  color: #64748b; /* slate-500 */
 }
 input:focus, textarea:focus, select:focus {
   outline: none;

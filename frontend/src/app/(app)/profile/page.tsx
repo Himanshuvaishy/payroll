@@ -108,14 +108,14 @@ export default function ProfilePage() {
     <div className="space-y-6 max-w-2xl">
       <div>
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">My profile</h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
           Update your name, email, phone, and password.
         </p>
       </div>
 
       <form
         onSubmit={saveProfile}
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
+        className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5"
       >
         <h2 className="text-sm font-semibold">Personal details</h2>
 
@@ -141,12 +141,12 @@ export default function ProfilePage() {
 
         {/* Inline feedback under the Save button for this form. */}
         {profileInfo && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+          <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">
             {profileInfo}
           </div>
         )}
         {profileErr && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
             {profileErr}
           </div>
         )}
@@ -154,7 +154,7 @@ export default function ProfilePage() {
 
       <form
         onSubmit={savePassword}
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
+        className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5"
       >
         <h2 className="text-sm font-semibold">Change password</h2>
 
@@ -173,12 +173,12 @@ export default function ProfilePage() {
 
         {/* Inline feedback under the password Save button. */}
         {passwordInfo && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+          <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">
             {passwordInfo}
           </div>
         )}
         {passwordErr && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
             {passwordErr}
           </div>
         )}
@@ -189,7 +189,7 @@ export default function ProfilePage() {
           updates from /admin/employees/:id). If you spot a wrong
           number, message HR — there's no self-edit path yet. */}
       {myEmployee && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4">
           <h2 className="text-sm font-semibold">Emergency contact</h2>
           {myEmployee.emergency_contact_name ||
           myEmployee.emergency_contact_phone ? (
@@ -198,9 +198,9 @@ export default function ProfilePage() {
                 <dt className="text-xs uppercase tracking-wider text-slate-500">
                   Name
                 </dt>
-                <dd className="mt-1 text-slate-900">
+                <dd className="mt-1 text-slate-900 dark:text-slate-100">
                   {myEmployee.emergency_contact_name || (
-                    <span className="text-slate-400">—</span>
+                    <span className="text-slate-400 dark:text-slate-500">—</span>
                   )}
                 </dd>
               </div>
@@ -208,9 +208,9 @@ export default function ProfilePage() {
                 <dt className="text-xs uppercase tracking-wider text-slate-500">
                   Phone
                 </dt>
-                <dd className="mt-1 text-slate-900">
+                <dd className="mt-1 text-slate-900 dark:text-slate-100">
                   {myEmployee.emergency_contact_phone || (
-                    <span className="text-slate-400">—</span>
+                    <span className="text-slate-400 dark:text-slate-500">—</span>
                   )}
                 </dd>
               </div>
@@ -218,15 +218,15 @@ export default function ProfilePage() {
                 <dt className="text-xs uppercase tracking-wider text-slate-500">
                   Relation
                 </dt>
-                <dd className="mt-1 text-slate-900">
+                <dd className="mt-1 text-slate-900 dark:text-slate-100">
                   {myEmployee.emergency_contact_relation || (
-                    <span className="text-slate-400">—</span>
+                    <span className="text-slate-400 dark:text-slate-500">—</span>
                   )}
                 </dd>
               </div>
             </dl>
           ) : (
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-slate-600 dark:text-slate-400">
               Not set yet. Please ask HR to add your next-of-kin contact so
               we can reach someone in case of an emergency.
             </p>
@@ -235,7 +235,7 @@ export default function ProfilePage() {
       )}
 
       {myEmployee?.probation_end_date && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 text-sm">
           <h2 className="text-sm font-semibold mb-2">Probation status</h2>
           {(() => {
             const today = new Date();
@@ -247,7 +247,7 @@ export default function ProfilePage() {
             );
             if (days < 0) {
               return (
-                <p className="text-slate-700">
+                <p className="text-slate-700 dark:text-slate-300">
                   Probation period ended on{" "}
                   <b>{formatIndianDate(myEmployee.probation_end_date)}</b>.
                   Confirmation pending from HR.
@@ -256,13 +256,13 @@ export default function ProfilePage() {
             }
             if (days === 0) {
               return (
-                <p className="text-slate-700">
+                <p className="text-slate-700 dark:text-slate-300">
                   Probation ends <b>today</b>. HR will confirm shortly.
                 </p>
               );
             }
             return (
-              <p className="text-slate-700">
+              <p className="text-slate-700 dark:text-slate-300">
                 Probation ends on{" "}
                 <b>{formatIndianDate(myEmployee.probation_end_date)}</b> —{" "}
                 <b>{days} day{days === 1 ? "" : "s"}</b> remaining.
@@ -272,10 +272,10 @@ export default function ProfilePage() {
         </div>
       )}
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 text-xs text-slate-500">
-        <div className="font-medium text-slate-400 mb-1">Account</div>
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 text-xs text-slate-500">
+        <div className="font-medium text-slate-400 dark:text-slate-500 mb-1">Account</div>
         Role:{" "}
-        <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">
+        <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
           {me.role}
         </span>
         {me.company?.name && (
@@ -306,7 +306,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="text-xs font-medium text-slate-600">{label}{required && " *"}</span>
+      <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{label}{required && " *"}</span>
       {type === "password" ? (
         <div className="mt-1">
           <PasswordInput
@@ -321,7 +321,7 @@ function Field({
           required={required}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
         />
       )}
       {hint && <span className="mt-1 block text-[11px] text-slate-500">{hint}</span>}

@@ -162,11 +162,11 @@ export function LeaveRequestsTable({
             <>
               <button
                 onClick={() => setShowMarkForm((v) => !v)}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-100"
+                className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 {showMarkForm ? "Close" : "Mark leave for employee"}
               </button>
-              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs">
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs">
                 <Tab active={view === "all"} onClick={() => setView("all")}>
                   All
                 </Tab>
@@ -197,7 +197,7 @@ export function LeaveRequestsTable({
       />
 
       {dateFiltered.length === 0 ? (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-slate-600 dark:text-slate-400">
           {filtered.length === 0
             ? `No leave requests ${view === "mine" ? "from you" : "in this company"} yet.`
             : 'No leaves in this range. Pick a wider range or click "All".'}
@@ -205,7 +205,7 @@ export function LeaveRequestsTable({
       ) : (
         <div className="overflow-x-auto -mx-5 px-5">
           <table className="w-full text-sm min-w-[700px]">
-            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+            <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 {isAdmin && view === "all" && <th className="pb-2">Employee</th>}
                 <th className="pb-2">Type</th>
@@ -234,12 +234,12 @@ export function LeaveRequestsTable({
                   <td className="py-2">
                     {r.days}
                     {r.lop_days && Number(r.lop_days) > 0 ? (
-                      <span className="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-700">
+                      <span className="ml-2 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
                         {Number(r.lop_days)} LOP
                       </span>
                     ) : null}
                   </td>
-                  <td className="py-2 text-slate-600 max-w-[180px] truncate">
+                  <td className="py-2 text-slate-600 dark:text-slate-400 max-w-[180px] truncate">
                     {r.reason || "—"}
                   </td>
                   <td className="py-2">
@@ -253,14 +253,14 @@ export function LeaveRequestsTable({
                             <button
                               disabled={busyId === r.id}
                               onClick={() => setStatus(r, "approve")}
-                              className="text-xs text-emerald-700 hover:text-emerald-700 mr-3 disabled:opacity-50"
+                              className="text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-700 mr-3 disabled:opacity-50"
                             >
                               Approve
                             </button>
                             <button
                               disabled={busyId === r.id}
                               onClick={() => setStatus(r, "reject")}
-                              className="text-xs text-rose-700 hover:text-rose-700 mr-3 disabled:opacity-50"
+                              className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700 mr-3 disabled:opacity-50"
                             >
                               Reject
                             </button>
@@ -269,7 +269,7 @@ export function LeaveRequestsTable({
                         <button
                           disabled={busyId === r.id}
                           onClick={() => remove(r.id)}
-                          className="text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
+                          className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
                         >
                           Delete
                         </button>
@@ -282,12 +282,12 @@ export function LeaveRequestsTable({
                         <button
                           disabled={busyId === r.id}
                           onClick={() => withdraw(r)}
-                          className="text-xs text-rose-700 hover:text-rose-800 disabled:opacity-50"
+                          className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-800 disabled:opacity-50"
                         >
                           Withdraw
                         </button>
                       ) : (
-                        <span className="text-xs text-slate-400">—</span>
+                        <span className="text-xs text-slate-400 dark:text-slate-500">—</span>
                       )
                     )}
                   </td>
@@ -315,7 +315,7 @@ function Tab({
       type="button"
       onClick={onClick}
       className={`rounded-md px-3 py-1 transition ${
-        active ? "bg-indigo-100 text-indigo-700" : "text-slate-600 hover:text-slate-800"
+        active ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300" : "text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
       }`}
     >
       {children}
@@ -326,10 +326,10 @@ function Tab({
 function StatusPill({ status }: { status: string }) {
   const cls =
     status === "approved"
-      ? "bg-emerald-100 text-emerald-700"
+      ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
       : status === "rejected"
-        ? "bg-rose-100 text-rose-700"
-        : "bg-amber-100 text-amber-600";
+        ? "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300"
+        : "bg-amber-100 dark:bg-amber-950 text-amber-600";
   return (
     <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${cls}`}>
       {status}
@@ -427,19 +427,19 @@ function MarkLeaveForm({
   return (
     <form
       onSubmit={submit}
-      className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2"
+      className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:grid-cols-2"
     >
-      <div className="sm:col-span-2 text-xs text-slate-600">
+      <div className="sm:col-span-2 text-xs text-slate-600 dark:text-slate-400">
         Mark leave on behalf of an employee. Useful when someone gives you specific
         dates by message — add each date below and submit.
       </div>
 
       <label className="block">
-        <span className="text-xs text-slate-600">Employee *</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">Employee *</span>
         <select
           value={employeeId}
           onChange={(e) => setEmployeeId(Number(e.target.value) || "")}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           required
         >
           <option value="">Pick employee…</option>
@@ -452,11 +452,11 @@ function MarkLeaveForm({
       </label>
 
       <label className="block">
-        <span className="text-xs text-slate-600">Leave type *</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">Leave type *</span>
         <select
           value={leaveTypeId}
           onChange={(e) => setLeaveTypeId(Number(e.target.value) || "")}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           required
         >
           {types.length === 0 && <option value="">Add a type first</option>}
@@ -469,7 +469,7 @@ function MarkLeaveForm({
       </label>
 
       <div className="sm:col-span-2">
-        <span className="text-xs text-slate-600">Dates *</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">Dates *</span>
         <div className="mt-1 space-y-2">
           {dates.map((d, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -477,13 +477,13 @@ function MarkLeaveForm({
                 type="date"
                 value={d}
                 onChange={(e) => setDate(i, e.target.value)}
-                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => removeDate(i)}
                 disabled={dates.length === 1}
-                className="rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-600 hover:text-rose-700 disabled:opacity-30"
+                className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs text-slate-600 dark:text-slate-400 hover:text-rose-700 disabled:opacity-30"
               >
                 Remove
               </button>
@@ -493,33 +493,33 @@ function MarkLeaveForm({
         <button
           type="button"
           onClick={addDate}
-          className="mt-2 rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-400 hover:bg-slate-100"
+          className="mt-2 rounded-md border border-slate-300 dark:border-slate-600 px-3 py-1 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           + Add another date
         </button>
       </div>
 
       <label className="block sm:col-span-2">
-        <span className="text-xs text-slate-600">Reason</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">Reason</span>
         <input
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           placeholder='e.g. "Exams"'
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
         />
       </label>
 
-      <label className="sm:col-span-2 flex items-center gap-2 text-xs text-slate-400">
+      <label className="sm:col-span-2 flex items-center gap-2 text-xs text-slate-400 dark:text-slate-500">
         <input
           type="checkbox"
           checked={preApprove}
           onChange={(e) => setPreApprove(e.target.checked)}
-          className="rounded border-slate-300 bg-slate-100"
+          className="rounded border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800"
         />
         Pre-approve (skip the pending step — useful when you&apos;re marking leave for someone, not approving their request)
       </label>
 
-      <label className="sm:col-span-2 flex items-center gap-2 text-xs text-amber-700">
+      <label className="sm:col-span-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
         <input
           type="checkbox"
           checked={markAsLop}
@@ -530,7 +530,7 @@ function MarkLeaveForm({
       </label>
 
       {err && (
-        <div className="sm:col-span-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="sm:col-span-2 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
@@ -539,7 +539,7 @@ function MarkLeaveForm({
         <button
           type="button"
           onClick={onDone}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-400 hover:bg-slate-100"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           Cancel
         </button>

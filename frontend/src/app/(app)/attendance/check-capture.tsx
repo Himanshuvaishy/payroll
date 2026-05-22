@@ -214,7 +214,7 @@ export function CheckCaptureModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/80 p-2 sm:p-8">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xl">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
             <h3 className="text-lg font-semibold tracking-tight">
@@ -224,7 +224,7 @@ export function CheckCaptureModal({
               We need a quick selfie and your location to record this.
             </p>
           </div>
-          <button onClick={onCancel} className="text-sm text-slate-600 hover:text-slate-800">
+          <button onClick={onCancel} className="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
             ✕
           </button>
         </div>
@@ -236,7 +236,7 @@ export function CheckCaptureModal({
 
         {step === "prep" && (
           <>
-            <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+            <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
               <video
                 ref={videoRef}
                 playsInline
@@ -248,13 +248,13 @@ export function CheckCaptureModal({
             <canvas ref={canvasRef} className="hidden" />
 
             {err && (
-              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                 <div>{err}</div>
                 {err.startsWith("Location") && (
                   <button
                     type="button"
                     onClick={requestLocation}
-                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-rose-700 px-2 py-1 text-rose-700 hover:bg-rose-900/40"
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-rose-700 px-2 py-1 text-rose-700 dark:text-rose-300 hover:bg-rose-900/40"
                   >
                     🔄 Retry location
                   </button>
@@ -265,7 +265,7 @@ export function CheckCaptureModal({
             <div className="mt-4 flex gap-2">
               <button
                 onClick={onCancel}
-                className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm text-slate-800 hover:bg-slate-100"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>
@@ -288,20 +288,20 @@ export function CheckCaptureModal({
         {step === "preview" && (
           <>
             {photoUrl && (
-              <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+              <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={photoUrl} alt="Selfie preview" className="h-full w-full object-cover" />
               </div>
             )}
 
             {submitError && (
-              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                 ⚠ {submitError}
               </div>
             )}
 
             {coords && (
-              <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+              <div className="mt-3 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-2 text-xs text-indigo-700 dark:text-indigo-300">
                 📍 {coords.latitude.toFixed(5)}, {coords.longitude.toFixed(5)}
                 {typeof coords.accuracy === "number" && (
                   <span className="ml-1 text-indigo-700/60">
@@ -314,7 +314,7 @@ export function CheckCaptureModal({
             <div className="mt-4 flex gap-2">
               <button
                 onClick={retake}
-                className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm text-slate-800 hover:bg-slate-100"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 Retake
               </button>
@@ -336,7 +336,7 @@ export function CheckCaptureModal({
         {step === "reason" && (
           <>
             <div className="rounded-xl border border-amber-300 bg-amber-900/20 p-4">
-              <div className="text-sm font-semibold text-amber-700">⚠ Late check-in</div>
+              <div className="text-sm font-semibold text-amber-700 dark:text-amber-300">⚠ Late check-in</div>
               <p className="mt-1 text-xs text-amber-800/70">
                 You&apos;re past your shift window. You can still mark attendance — pick a
                 reason and your admin will review it.
@@ -344,7 +344,7 @@ export function CheckCaptureModal({
             </div>
 
             <div className="mt-4">
-              <div className="text-xs font-medium text-slate-600 mb-2">Reason</div>
+              <div className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">Reason</div>
               <div className="flex flex-wrap gap-2">
                 {REASON_CHIPS.map((c) => (
                   <button
@@ -353,8 +353,8 @@ export function CheckCaptureModal({
                     onClick={() => setReasonChip(c)}
                     className={`rounded-full border px-3 py-1.5 text-xs transition ${
                       reasonChip === c
-                        ? "border-indigo-400 bg-indigo-100 text-indigo-800"
-                        : "border-slate-300 bg-white text-slate-400 hover:bg-slate-100"
+                        ? "border-indigo-400 bg-indigo-100 dark:bg-indigo-950 text-indigo-800"
+                        : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                     }`}
                   >
                     {c}
@@ -364,7 +364,7 @@ export function CheckCaptureModal({
             </div>
 
             <label className="mt-4 block">
-              <span className="text-xs font-medium text-slate-600">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                 {reasonChip === "Other" ? "Tell us more *" : "Add a note (optional)"}
               </span>
               <textarea
@@ -376,12 +376,12 @@ export function CheckCaptureModal({
                     ? "What happened?"
                     : "Anything you want admin to know"
                 }
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
               />
             </label>
 
             {submitError && (
-              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
                 ⚠ {submitError}
               </div>
             )}
@@ -389,7 +389,7 @@ export function CheckCaptureModal({
             <div className="mt-4 flex gap-2">
               <button
                 onClick={() => setStep("preview")}
-                className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm text-slate-800 hover:bg-slate-100"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 Back
               </button>
@@ -417,8 +417,8 @@ function PermPill({ label, ok }: { label: string; ok: boolean }) {
     <div
       className={`flex items-center gap-2 rounded-lg border px-2 py-1 ${
         ok
-          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-          : "border-slate-300 bg-white text-slate-600"
+          ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+          : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400"
       }`}
     >
       <span>{ok ? "✓" : "…"}</span>

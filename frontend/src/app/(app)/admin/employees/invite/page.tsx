@@ -170,7 +170,7 @@ export default function InviteWizardPage() {
       <div className="flex items-center justify-between">
         <Link
           href="/admin/employees"
-          className="text-sm text-indigo-600 hover:underline"
+          className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
         >
           ← Back to employees
         </Link>
@@ -193,12 +193,12 @@ export default function InviteWizardPage() {
                   ? "bg-indigo-500"
                   : i === step
                     ? "bg-indigo-400"
-                    : "bg-slate-200"
+                    : "bg-slate-200 dark:bg-slate-700"
               }`}
             />
             <div
               className={`mt-1 text-[10px] ${
-                i === step ? "text-indigo-700 font-medium" : "text-slate-500"
+                i === step ? "text-indigo-700 dark:text-indigo-300 font-medium" : "text-slate-500"
               }`}
             >
               {label}
@@ -209,7 +209,7 @@ export default function InviteWizardPage() {
 
       {/* Summary chips of completed steps */}
       {step > 0 && (
-        <div className="flex flex-wrap gap-2 text-[11px] text-slate-600">
+        <div className="flex flex-wrap gap-2 text-[11px] text-slate-600 dark:text-slate-400">
           {step > 0 && s.phone && <Chip label={`📱 ${s.phone}`} />}
           {step > 0 && s.email && <Chip label={`✉️ ${s.email}`} />}
           {step > 1 && <Chip label={`👤 ${s.name}`} />}
@@ -220,14 +220,14 @@ export default function InviteWizardPage() {
       )}
 
       {/* Step body */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 sm:p-6">
         {step === 0 && (
           <StepBlock
             title="How should we reach them?"
             desc="Enter a phone number, an email, or both. The invite link will be sent via SMS, email, or both — whichever you provide. At least one is required."
           >
             <label className="block">
-              <span className="text-xs font-medium text-slate-600">Phone</span>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Phone</span>
               <input
                 autoFocus
                 type="tel"
@@ -241,14 +241,14 @@ export default function InviteWizardPage() {
               </span>
             </label>
 
-            <div className="my-4 flex items-center gap-3 text-[10px] uppercase tracking-wider text-slate-400">
-              <div className="h-px flex-1 bg-slate-200" />
+            <div className="my-4 flex items-center gap-3 text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
               and / or
-              <div className="h-px flex-1 bg-slate-200" />
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
             </div>
 
             <label className="block">
-              <span className="text-xs font-medium text-slate-600">Email</span>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Email</span>
               <input
                 type="email"
                 value={s.email}
@@ -307,7 +307,7 @@ export default function InviteWizardPage() {
             </div>
             <div className="mt-3 space-y-2">
               <label className="block">
-                <span className="text-xs text-slate-600">Team (optional)</span>
+                <span className="text-xs text-slate-600 dark:text-slate-400">Team (optional)</span>
                 <select
                   value={s.department_id === "" ? "" : String(s.department_id)}
                   onChange={(e) =>
@@ -339,13 +339,13 @@ export default function InviteWizardPage() {
                     setCreatingTeam(true);
                     setCreateErr(null);
                   }}
-                  className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                  className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700"
                 >
                   + Create new team
                 </button>
               ) : (
-                <div className="rounded-lg border border-indigo-200 bg-indigo-50/30 p-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700">
+                <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/30 p-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
                     New team
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -360,7 +360,7 @@ export default function InviteWizardPage() {
                         }
                       }}
                       placeholder="e.g. Front desk"
-                      className="flex-1 min-w-[180px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                      className="flex-1 min-w-[180px] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                     />
                     <button
                       type="button"
@@ -378,13 +378,13 @@ export default function InviteWizardPage() {
                         setNewTeamName("");
                         setCreateErr(null);
                       }}
-                      className="text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
+                      className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
                     >
                       Cancel
                     </button>
                   </div>
                   {createErr && (
-                    <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] text-rose-700">
+                    <div className="mt-2 rounded-md border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-2 py-1 text-[11px] text-rose-700 dark:text-rose-300">
                       {createErr}
                     </div>
                   )}
@@ -396,7 +396,7 @@ export default function InviteWizardPage() {
                   No teams set up yet — create one above, or{" "}
                   <Link
                     href="/admin/teams"
-                    className="text-indigo-600 underline hover:text-indigo-700"
+                    className="text-indigo-600 dark:text-indigo-400 underline hover:text-indigo-700"
                   >
                     open the Teams page →
                   </Link>
@@ -441,7 +441,7 @@ export default function InviteWizardPage() {
             title="Review and send"
             desc="Double-check the details. Invitation link expires in 7 days."
           >
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-4">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
                 Summary
               </div>
@@ -461,7 +461,7 @@ export default function InviteWizardPage() {
               <ReviewRow label="Joining" value={formatIndianDate(s.date_of_joining)} />
             </div>
 
-            <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] text-indigo-700">
+            <div className="mt-4 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-2 text-[11px] text-indigo-700 dark:text-indigo-300">
               {s.phone && s.email && "Invite will be sent via both SMS and email."}
               {s.phone && !s.email && "Invite will be sent via SMS."}
               {!s.phone && s.email && "Invite will be sent via email."}
@@ -470,7 +470,7 @@ export default function InviteWizardPage() {
         )}
 
         {err && (
-          <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          <div className="mt-4 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
             {err}
           </div>
         )}
@@ -480,7 +480,7 @@ export default function InviteWizardPage() {
             <button
               type="button"
               onClick={back}
-              className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               ← Back
             </button>
@@ -510,7 +510,7 @@ export default function InviteWizardPage() {
 }
 
 const inputCls =
-  "w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200";
+  "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-4 py-3 text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200";
 
 function StepBlock({
   title,
@@ -523,8 +523,8 @@ function StepBlock({
 }) {
   return (
     <div>
-      <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-      <p className="mt-1 text-sm text-slate-600">{desc}</p>
+      <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+      <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{desc}</p>
       <div className="mt-4">{children}</div>
     </div>
   );
@@ -532,7 +532,7 @@ function StepBlock({
 
 function Chip({ label }: { label: string }) {
   return (
-    <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5">
+    <span className="rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-0.5">
       {label}
     </span>
   );
@@ -551,11 +551,11 @@ function SelectField({
 }) {
   return (
     <label className="block">
-      <span className="text-xs font-medium text-slate-600">{label}</span>
+      <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500"
       >
         {options.map(([v, l]) => (
           <option key={v} value={v}>
@@ -571,7 +571,7 @@ function ReviewRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-3 py-1 text-sm">
       <span className="text-slate-500">{label}</span>
-      <span className="text-slate-900 font-medium text-right">{value}</span>
+      <span className="text-slate-900 dark:text-slate-100 font-medium text-right">{value}</span>
     </div>
   );
 }

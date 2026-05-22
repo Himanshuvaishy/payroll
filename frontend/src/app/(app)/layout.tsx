@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { api, setCompanySlug } from "@/lib/api";
 import { LanguageSwitcher, useT } from "@/lib/i18n";
 import { NotificationBell } from "@/components/notifications";
+import { useTheme } from "@/lib/theme";
 
 type ApprovalsSummary = {
   total: number;
@@ -118,11 +119,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   }, [drawerOpen]);
 
   if (loading || !me) {
-    return <div className="flex min-h-screen items-center justify-center text-slate-500">Loading…</div>;
+    return <div className="flex min-h-screen items-center justify-center text-slate-500 dark:text-slate-400">Loading…</div>;
   }
 
   if (pathname.startsWith("/admin") && !isAdmin) {
-    return <div className="flex min-h-screen items-center justify-center text-slate-500">Redirecting…</div>;
+    return <div className="flex min-h-screen items-center justify-center text-slate-500 dark:text-slate-400">Redirecting…</div>;
   }
 
   const sidebar = (mode: "drawer" | "desktop") => (
@@ -143,7 +144,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           }`}
         >
           <Link href="/dashboard" className="flex items-center gap-2 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 font-bold text-indigo-600">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 font-bold text-indigo-600 dark:text-indigo-400">
               ₹
             </div>
             {!(mode === "desktop" && collapsed) && (
@@ -158,7 +159,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               type="button"
               aria-label="Close menu"
               onClick={() => setDrawerOpen(false)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               ✕
             </button>
@@ -267,13 +268,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         )}
       </nav>
 
-      <div className="border-t border-slate-200 px-4 py-4 text-xs text-slate-600">
+      <div className="border-t border-slate-200 dark:border-slate-700 px-4 py-4 text-xs text-slate-600 dark:text-slate-400">
         {mode === "desktop" && collapsed ? (
           <div className="flex flex-col items-center gap-2">
             <Link
               href="/profile"
               title={`${me.user.name} — edit profile`}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-800 hover:bg-slate-300"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-300"
             >
               {me.user.name.charAt(0).toUpperCase()}
             </Link>
@@ -281,7 +282,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               onClick={logout}
               aria-label={t("sign_out")}
               title={t("sign_out")}
-              className="text-slate-600 transition hover:text-rose-700"
+              className="text-slate-600 dark:text-slate-400 transition hover:text-rose-700"
             >
               ⎋
             </button>
@@ -290,9 +291,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <>
             <Link
               href="/profile"
-              className="block rounded-md -mx-1 px-1 py-0.5 hover:bg-slate-100"
+              className="block rounded-md -mx-1 px-1 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
-              <div className="font-medium text-slate-800">{me.user.name}</div>
+              <div className="font-medium text-slate-800 dark:text-slate-200">{me.user.name}</div>
               <div className="truncate text-[11px]">
                 {me.user.email || me.user.phone || "Edit profile"}
               </div>
@@ -301,15 +302,15 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               <span
                 className={`rounded px-2 py-0.5 text-[10px] uppercase tracking-wide ${
                   me.role === "owner"
-                    ? "bg-indigo-100 text-indigo-700"
-                    : "bg-slate-100 text-slate-400"
+                    ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500"
                 }`}
               >
                 {me.role === "owner" ? "Owner" : me.role}
               </span>
               <button
                 onClick={logout}
-                className="text-[11px] text-slate-600 transition hover:text-rose-700"
+                className="text-[11px] text-slate-600 dark:text-slate-400 transition hover:text-rose-700"
               >
                 {t("sign_out")}
               </button>
@@ -321,10 +322,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="flex min-h-screen bg-slate-50 dark:bg-slate-900 dark:bg-slate-950">
       {/* Desktop sidebar — only on lg (≥1024px). Below that, use the drawer. */}
       <aside
-        className={`hidden lg:flex flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ${
+        className={`hidden lg:flex flex-col border-r border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 transition-[width] duration-200 ${
           collapsed ? "w-16" : "w-64"
         }`}
       >
@@ -340,7 +341,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-slate-200 bg-white transition-transform duration-200 lg:hidden ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 transition-transform duration-200 lg:hidden ${
           drawerOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -348,14 +349,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       </aside>
 
       <main className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
-        <div className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:px-8 lg:py-4">
+        <div className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 dark:border-slate-700 dark:bg-slate-900/90 px-4 py-3 backdrop-blur lg:px-8 lg:py-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               {/* Mobile / tablet: open drawer */}
               <button
                 aria-label="Open menu"
                 onClick={() => setDrawerOpen(true)}
-                className="lg:hidden -ml-1 inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+                className="lg:hidden -ml-1 inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800"
               >
                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
                   <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -367,7 +368,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
                 title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
                 onClick={() => setCollapsed((v) => !v)}
-                className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+                className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-800 dark:hover:text-slate-200 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               >
                 {collapsed ? "→" : "←"}
               </button>
@@ -375,12 +376,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               <CompanySwitcher />
 
               {/* Current page title — visible on mobile only */}
-              <span className="lg:hidden text-sm font-medium text-slate-800 truncate">
+              <span className="lg:hidden text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
                 {pageTitleFor(pathname, t)}
               </span>
             </div>
 
             <div className="flex items-center gap-2">
+              <ThemeToggleButton />
               <NotificationBell />
               <UserMenu />
             </div>
@@ -591,7 +593,7 @@ function UserMenu() {
         title={me.user.name}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="inline-flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700 ring-1 ring-slate-200 transition hover:bg-indigo-200"
+        className="inline-flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-indigo-100 dark:bg-indigo-950 text-xs font-semibold text-indigo-700 dark:text-indigo-300 ring-1 ring-slate-200 dark:ring-slate-700 transition hover:bg-indigo-200"
       >
         {avatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -608,10 +610,10 @@ function UserMenu() {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-40 mt-2 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
+          className="absolute right-0 z-40 mt-2 w-72 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg"
         >
           {/* Large avatar preview at the top — click to upload a new picture */}
-          <div className="flex flex-col items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-5">
+          <div className="flex flex-col items-center gap-3 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-4 py-5">
             <label
               className="group relative h-24 w-24 cursor-pointer overflow-hidden rounded-full ring-2 ring-white shadow-sm"
               title="Click to change your profile picture"
@@ -624,7 +626,7 @@ function UserMenu() {
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <div className="flex h-full w-full items-center justify-center bg-indigo-100 text-2xl font-semibold text-indigo-700">
+                <div className="flex h-full w-full items-center justify-center bg-indigo-100 dark:bg-indigo-950 text-2xl font-semibold text-indigo-700 dark:text-indigo-300">
                   {initials || "?"}
                 </div>
               )}
@@ -688,18 +690,18 @@ function UserMenu() {
             </label>
 
             <div className="min-w-0 text-center">
-              <div className="truncate text-sm font-semibold text-slate-900">
+              <div className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {me.user.name}
               </div>
-              <div className="truncate text-[11px] text-slate-600">
+              <div className="truncate text-[11px] text-slate-600 dark:text-slate-400">
                 {me.user.email || me.user.phone || "—"}
               </div>
               <div className="mt-1.5 flex items-center justify-center gap-2">
                 <span
                   className={`rounded px-2 py-0.5 text-[10px] uppercase tracking-wider ${
                     me.role === "owner"
-                      ? "bg-indigo-100 text-indigo-700"
-                      : "bg-slate-100 text-slate-600"
+                      ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
                   }`}
                 >
                   {me.role === "owner" ? "Owner" : me.role}
@@ -717,13 +719,13 @@ function UserMenu() {
                 <button
                   type="button"
                   onClick={onRemoveAvatar}
-                  className="mt-2 text-[11px] text-rose-600 hover:text-rose-700 hover:underline"
+                  className="mt-2 text-[11px] text-rose-600 dark:text-rose-400 hover:text-rose-700 hover:underline"
                 >
                   Remove photo
                 </button>
               )}
               {uploadErr && (
-                <div className="mt-2 text-[11px] text-rose-600">{uploadErr}</div>
+                <div className="mt-2 text-[11px] text-rose-600 dark:text-rose-400">{uploadErr}</div>
               )}
             </div>
           </div>
@@ -733,7 +735,7 @@ function UserMenu() {
             <Link
               href="/profile"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-3 px-4 py-2 text-slate-700 hover:bg-slate-100"
+              className="flex items-center gap-3 px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               role="menuitem"
             >
               <span aria-hidden>👤</span> Your profile
@@ -742,7 +744,7 @@ function UserMenu() {
               <Link
                 href="/admin/company"
                 onClick={() => setOpen(false)}
-                className="flex items-center gap-3 px-4 py-2 text-slate-700 hover:bg-slate-100"
+                className="flex items-center gap-3 px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 role="menuitem"
               >
                 <span aria-hidden>🏢</span> Company settings
@@ -751,7 +753,7 @@ function UserMenu() {
             <Link
               href="/my-pay"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-3 px-4 py-2 text-slate-700 hover:bg-slate-100"
+              className="flex items-center gap-3 px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               role="menuitem"
             >
               <span aria-hidden>₹</span> My pay
@@ -759,21 +761,21 @@ function UserMenu() {
             <Link
               href="/documents"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-3 px-4 py-2 text-slate-700 hover:bg-slate-100"
+              className="flex items-center gap-3 px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               role="menuitem"
             >
               <span aria-hidden>📄</span> Documents
             </Link>
           </nav>
 
-          <div className="border-t border-slate-200 py-1">
+          <div className="border-t border-slate-200 dark:border-slate-700 py-1">
             <button
               type="button"
               onClick={() => {
                 setOpen(false);
                 logout();
               }}
-              className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm text-rose-600 hover:bg-rose-50"
+              className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-50"
               role="menuitem"
             >
               <span aria-hidden>⎋</span> {t("sign_out")}
@@ -811,8 +813,8 @@ function NavLink({
         collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2"
       } ${
         active
-          ? "bg-indigo-100 text-indigo-700"
-          : "text-slate-400 hover:bg-slate-100 hover:text-slate-900"
+          ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300"
+          : "text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
       }`}
     >
       <span className="relative w-5 text-center text-xs">
@@ -875,18 +877,18 @@ function CompanySwitcher() {
       <button
         onClick={() => multi && setOpen((v) => !v)}
         className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition min-w-0 ${
-          multi ? "hover:bg-slate-100" : "cursor-default"
+          multi ? "hover:bg-slate-100 dark:hover:bg-slate-800" : "cursor-default"
         }`}
       >
-        <span className="font-medium text-slate-800 truncate max-w-[40vw] sm:max-w-none">{me.company.name}</span>
-        <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-400 shrink-0">
+        <span className="font-medium text-slate-800 dark:text-slate-200 truncate max-w-[40vw] sm:max-w-none">{me.company.name}</span>
+        <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs text-slate-400 dark:text-slate-500 shrink-0">
           {me.company.currency}
         </span>
         {multi && <span className="text-slate-500 shrink-0">▾</span>}
       </button>
 
       {open && multi && (
-        <div className="absolute left-0 top-full z-10 mt-1 w-72 max-w-[85vw] rounded-lg border border-slate-300 bg-white shadow-xl">
+        <div className="absolute left-0 top-full z-10 mt-1 w-72 max-w-[85vw] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-xl">
           <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-slate-500">
             Switch company
           </div>
@@ -894,15 +896,15 @@ function CompanySwitcher() {
             <button
               key={m.company.id}
               onClick={() => pick(m.company.slug)}
-              className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm transition hover:bg-slate-100 ${
-                m.company.id === me.company.id ? "bg-white" : ""
+              className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm transition hover:bg-slate-100 dark:hover:bg-slate-800 ${
+                m.company.id === me.company.id ? "bg-white dark:bg-slate-900" : ""
               }`}
             >
               <span className="min-w-0">
-                <div className="text-slate-800 truncate">{m.company.name}</div>
+                <div className="text-slate-800 dark:text-slate-200 truncate">{m.company.name}</div>
                 <div className="text-xs text-slate-500 truncate">{m.company.slug}</div>
               </span>
-              <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 shrink-0 ml-2">
+              <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-400 shrink-0 ml-2">
                 {m.role}
               </span>
             </button>
@@ -921,8 +923,70 @@ function SectionLabel({
   className?: string;
 }) {
   return (
-    <div className={`px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 ${className}`}>
+    <div className={`px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 ${className}`}>
       {children}
     </div>
+  );
+}
+
+/**
+ * Header-bar button that cycles light → dark → system → light. Shows
+ * an icon for the CURRENT resolved theme (sun on light, moon on dark)
+ * with a small "auto" hint when the user is on "system" mode. Tap
+ * cycles forward; long-press is not implemented because mobile users
+ * can also toggle from the profile dropdown.
+ */
+function ThemeToggleButton() {
+  const { mode, resolved, toggle } = useTheme();
+  // Hydration-safe: the bootstrap script applies the class before React
+  // mounts, so on first paint we don't actually know which icon to show
+  // without a useEffect re-render. Default to the light-mode icon SSR-
+  // side and let the client paint the right one on hydration.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const showDarkIcon = mounted && resolved === "dark";
+  const title =
+    mode === "system"
+      ? `Theme: system (currently ${resolved})`
+      : `Theme: ${mode}`;
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      title={title}
+      aria-label="Toggle theme"
+      className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-800 dark:hover:text-slate-200 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+    >
+      {showDarkIcon ? (
+        /* moon */
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden>
+          <path
+            d="M16 11.5A6.5 6.5 0 1 1 8.5 4a5.5 5.5 0 0 0 7.5 7.5Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : (
+        /* sun */
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden>
+          <circle cx="10" cy="10" r="3.5" stroke="currentColor" strokeWidth="1.5" />
+          <path
+            d="M10 2v2M10 16v2M2 10h2M16 10h2M4.5 4.5l1.4 1.4M14.1 14.1l1.4 1.4M4.5 15.5l1.4-1.4M14.1 5.9l1.4-1.4"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+      {mode === "system" && (
+        <span
+          aria-hidden
+          className="absolute -bottom-0.5 -right-0.5 rounded bg-slate-200 px-1 text-[8px] font-semibold leading-3 text-slate-700 dark:text-slate-300 dark:bg-slate-700 dark:text-slate-200"
+        >
+          A
+        </span>
+      )}
+    </button>
   );
 }

@@ -103,7 +103,7 @@ export default function InvitePage({
 
   if (state.status === "loading") {
     return (
-      <div className="flex min-h-screen items-center justify-center text-slate-600">
+      <div className="flex min-h-screen items-center justify-center text-slate-600 dark:text-slate-400">
         Loading invitation…
       </div>
     );
@@ -111,13 +111,13 @@ export default function InvitePage({
 
   if (state.status === "error") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center">
           <h1 className="text-xl font-semibold tracking-tight">Can't accept this invitation</h1>
-          <p className="mt-3 text-sm text-rose-700">{state.message}</p>
+          <p className="mt-3 text-sm text-rose-700 dark:text-rose-300">{state.message}</p>
           <Link
             href="/login"
-            className="mt-6 inline-block rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100"
+            className="mt-6 inline-block rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             Go to sign in
           </Link>
@@ -129,29 +129,29 @@ export default function InvitePage({
   const inv = state.invite;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl backdrop-blur">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4 py-10">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 shadow-xl backdrop-blur">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 text-2xl font-bold text-indigo-600">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
             ₹
           </div>
           <h1 className="text-xl font-semibold tracking-tight">
             You're invited to {inv.company.name}
           </h1>
-          <p className="mt-2 text-sm text-slate-600">
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
             as a <span className="font-medium uppercase">{inv.role}</span>
             {inv.department && <> in {inv.department.name}</>}
           </p>
         </div>
 
-        <div className="mb-6 rounded-lg bg-slate-50 px-4 py-3 text-sm">
+        <div className="mb-6 rounded-lg bg-slate-50 dark:bg-slate-900 px-4 py-3 text-sm">
           <div className="text-xs text-slate-500">{inv.email ? "Email" : "Phone"}</div>
           <div className="font-mono">{inv.email || inv.phone || "—"}</div>
         </div>
 
         <form onSubmit={submit} className="space-y-4">
           <label className="block">
-            <span className="text-xs font-medium text-slate-600">
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
               Set your password *
             </span>
             <div className="mt-1">
@@ -167,7 +167,7 @@ export default function InvitePage({
           </label>
 
           <label className="block">
-            <span className="text-xs font-medium text-slate-600">Confirm password *</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Confirm password *</span>
             <div className="mt-1">
               <PasswordInput
                 required
@@ -178,7 +178,7 @@ export default function InvitePage({
           </label>
 
           {submitErr && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
               {submitErr}
             </div>
           )}

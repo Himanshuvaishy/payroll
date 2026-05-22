@@ -58,7 +58,7 @@ export default function ShiftsAdminPage() {
   if (!me) return null;
   if (!isAdmin) {
     return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
+      <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-5 text-sm text-rose-700 dark:text-rose-300">
         Admin access only.
       </div>
     );
@@ -69,20 +69,20 @@ export default function ShiftsAdminPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Shifts</h1>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             Attendance windows for each working group — start time, late-after cutoff, end time. These drive the late-check-in flag on Daily Attendance. <strong>Not the same as Teams</strong> (those are org groupings for grouping employees, e.g. Kitchen / Tech / HR).
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Link
             href="/admin/teams"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             👥 Teams
           </Link>
           <Link
             href="/admin/attendance"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             ← Daily attendance
           </Link>
@@ -107,7 +107,7 @@ export default function ShiftsAdminPage() {
       )}
 
       {shifts.length === 0 ? (
-        <section className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-600 dark:text-slate-400">
           No shifts yet. Create your first one to enable check-in/out.
         </section>
       ) : (
@@ -153,18 +153,18 @@ function ShiftCard({
   onRemove: () => void;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-base font-semibold text-slate-800">
+          <div className="text-base font-semibold text-slate-800 dark:text-slate-200">
             <span className="mr-1">{s.emoji || "👥"}</span>
             {s.name}
           </div>
-          <div className="mt-1 text-xs text-slate-600 font-mono">{s.code}</div>
+          <div className="mt-1 text-xs text-slate-600 dark:text-slate-400 font-mono">{s.code}</div>
         </div>
         <span
           className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
-            s.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-700"
+            s.active ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300" : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
           }`}
         >
           {s.active ? "active" : "inactive"}
@@ -179,14 +179,14 @@ function ShiftCard({
         <button
           disabled={busy}
           onClick={onEdit}
-          className="text-slate-700 hover:text-slate-900 disabled:opacity-50"
+          className="text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-50"
         >
           Edit
         </button>
         <button
           disabled={busy}
           onClick={onRemove}
-          className="text-rose-700 hover:text-rose-800 disabled:opacity-50"
+          className="text-rose-700 dark:text-rose-300 hover:text-rose-800 disabled:opacity-50"
         >
           Delete
         </button>
@@ -206,8 +206,8 @@ function Field({
 }) {
   const palette =
     tone === "amber"
-      ? "border-amber-200 bg-amber-50 text-amber-700"
-      : "border-slate-200 bg-slate-50 text-slate-700";
+      ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+      : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300";
   return (
     <div className={`rounded-lg border ${palette} px-2 py-1`}>
       <div className="text-[10px] uppercase tracking-wider opacity-80">{label}</div>
@@ -260,78 +260,78 @@ function NewShiftForm({
   return (
     <form
       onSubmit={submit}
-      className="rounded-2xl border border-slate-200 bg-white p-5"
+      className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5"
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="text-xs text-slate-600">
-            Display name <span className="text-rose-600">*</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            Display name <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
             placeholder="Kitchen AM"
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <label className="block">
-          <span className="text-xs text-slate-600">
-            Code <span className="text-rose-600">*</span>{" "}
-            <span className="text-[10px] text-slate-400">(unique slug)</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            Code <span className="text-rose-600 dark:text-rose-400">*</span>{" "}
+            <span className="text-[10px] text-slate-400 dark:text-slate-500">(unique slug)</span>
           </span>
           <input
             value={code}
             onChange={(e) => setCode(e.target.value)}
             required
             placeholder="kitchen_am"
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <label className="block">
-          <span className="text-xs text-slate-600">Emoji</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">Emoji</span>
           <input
             value={emoji}
             onChange={(e) => setEmoji(e.target.value)}
             maxLength={4}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <div />
         <label className="block">
-          <span className="text-xs text-slate-600">
-            Start <span className="text-rose-600">*</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            Start <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <input
             type="time"
             value={startTime}
             onChange={(e) => setStartTime(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <label className="block">
-          <span className="text-xs text-slate-600">
-            Late after <span className="text-rose-600">*</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            Late after <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <input
             type="time"
             value={lateAfter}
             onChange={(e) => setLateAfter(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-amber-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <label className="block">
-          <span className="text-xs text-slate-600">
-            End <span className="text-rose-600">*</span>
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            End <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <input
             type="time"
             value={endTime}
             onChange={(e) => setEndTime(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
           />
         </label>
       </div>
@@ -348,7 +348,7 @@ function NewShiftForm({
         </button>
       </div>
       {err && (
-        <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
@@ -397,8 +397,8 @@ function EditCard({
   }
 
   return (
-    <div className="rounded-2xl border border-indigo-200 bg-indigo-50/30 p-5">
-      <div className="text-[10px] uppercase tracking-wider text-indigo-700 mb-2">
+    <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/30 p-5">
+      <div className="text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-2">
         Editing · code <span className="font-mono">{shift.code}</span>
       </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -406,39 +406,39 @@ function EditCard({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Name"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
         />
         <input
           value={emoji}
           onChange={(e) => setEmoji(e.target.value)}
           maxLength={4}
           placeholder="emoji"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
         />
         <input
           type="time"
           value={startTime}
           onChange={(e) => setStartTime(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono"
         />
         <input
           type="time"
           value={lateAfter}
           onChange={(e) => setLateAfter(e.target.value)}
-          className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-mono"
+          className="rounded-lg border border-amber-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono"
         />
         <input
           type="time"
           value={endTime}
           onChange={(e) => setEndTime(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono"
         />
       </div>
       <div className="mt-3 flex justify-end gap-3 text-xs">
         <button
           disabled={busy}
           onClick={onCancel}
-          className="text-slate-600 hover:text-slate-800 disabled:opacity-50"
+          className="text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
         >
           Cancel
         </button>

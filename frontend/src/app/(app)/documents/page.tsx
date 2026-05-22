@@ -107,10 +107,10 @@ export default function DocumentsPage() {
     return (
       <div className="space-y-6">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Documents</h1>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-700">
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm text-amber-700 dark:text-amber-300">
           Owners aren&apos;t on payroll, so there are no personal documents to upload here. To
           view employee documents, drill into an employee from{" "}
-          <a href="/admin/employees" className="text-indigo-700 hover:underline">Employees</a>.
+          <a href="/admin/employees" className="text-indigo-700 dark:text-indigo-300 hover:underline">Employees</a>.
         </div>
       </div>
     );
@@ -120,21 +120,21 @@ export default function DocumentsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Documents</h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
           Upload your PAN card and Aadhaar. PDFs and images
           (jpg/png/webp) up to 5 MB.
         </p>
       </div>
 
       {/* Upload form */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
         <form onSubmit={upload} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_2fr_auto] sm:items-end">
           <label className="block">
-            <span className="text-xs text-slate-600">Type *</span>
+            <span className="text-xs text-slate-600 dark:text-slate-400">Type *</span>
             <select
               value={kind}
               onChange={(e) => setKind(e.target.value as DocKind)}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             >
               {(Object.keys(KIND_LABELS) as DocKind[]).map((k) => (
                 <option key={k} value={k}>
@@ -145,13 +145,13 @@ export default function DocumentsPage() {
           </label>
 
           <label className="block">
-            <span className="text-xs text-slate-600">File *</span>
+            <span className="text-xs text-slate-600 dark:text-slate-400">File *</span>
             <input
               ref={fileRef}
               type="file"
               accept=".pdf,image/jpeg,image/png,image/webp"
               required
-              className="mt-1 block w-full cursor-pointer rounded-lg border border-slate-300 bg-white text-sm text-slate-800 file:mr-3 file:cursor-pointer file:border-0 file:bg-indigo-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100"
+              className="mt-1 block w-full cursor-pointer rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 file:mr-3 file:cursor-pointer file:border-0 file:bg-indigo-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100"
             />
           </label>
 
@@ -165,28 +165,28 @@ export default function DocumentsPage() {
         </form>
 
         {info && (
-          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+          <div className="mt-3 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
             {info}
           </div>
         )}
         {err && (
-          <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
             {err}
           </div>
         )}
       </section>
 
       {/* List */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
         <h2 className="mb-3 text-sm font-semibold tracking-tight">Your documents ({docs.length})</h2>
         {docs.length === 0 ? (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             Nothing uploaded yet. Pick a type, choose a file, and tap Upload.
           </p>
         ) : (
           <div className="overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm min-w-[560px]">
-              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="pb-2">Type</th>
                   <th className="pb-2">File</th>
@@ -199,15 +199,15 @@ export default function DocumentsPage() {
                 {docs.map((d) => (
                   <tr key={d.id} className="border-b border-slate-200/50">
                     <td className="py-2">
-                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700">
+                      <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
                         {KIND_LABELS[d.kind] ?? d.kind}
                       </span>
                     </td>
                     <td className="py-2 font-semibold text-base max-w-[260px] truncate" title={d.title}>
                       {d.title}
                     </td>
-                    <td className="py-2 text-right text-sm text-slate-600">{prettyBytes(d.size_bytes)}</td>
-                    <td className="py-2 text-sm text-slate-600">
+                    <td className="py-2 text-right text-sm text-slate-600 dark:text-slate-400">{prettyBytes(d.size_bytes)}</td>
+                    <td className="py-2 text-sm text-slate-600 dark:text-slate-400">
                       {formatIndianDate(d.inserted_at)}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">
@@ -215,13 +215,13 @@ export default function DocumentsPage() {
                         href={d.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-xs text-indigo-600 hover:text-indigo-700 mr-3"
+                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 mr-3"
                       >
                         View
                       </a>
                       <button
                         onClick={() => remove(d.id, d.title)}
-                        className="text-xs text-rose-700 hover:text-rose-700"
+                        className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
                       >
                         Delete
                       </button>

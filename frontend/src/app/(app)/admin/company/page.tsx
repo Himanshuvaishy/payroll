@@ -78,7 +78,7 @@ export default function CompanyProfilePage() {
 
   if (!data) {
     return (
-      <div className="text-sm text-slate-600">
+      <div className="text-sm text-slate-600 dark:text-slate-400">
         {err ? err : "Loading company profile…"}
       </div>
     );
@@ -91,7 +91,7 @@ export default function CompanyProfilePage() {
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
             Company profile
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             Basic details, tax IDs, and shift cutoffs used across the platform.
           </p>
         </div>
@@ -111,12 +111,12 @@ export default function CompanyProfilePage() {
       </div>
 
       {info && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
           {info}
         </div>
       )}
       {err && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
@@ -355,7 +355,7 @@ export default function CompanyProfilePage() {
                 setErr(null);
                 setInfo(null);
               }}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-600 hover:bg-slate-100"
+              className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               Cancel
             </button>
@@ -365,7 +365,7 @@ export default function CompanyProfilePage() {
 
       <div className="text-[11px] text-slate-500">
         Created on {formatIndianDate(data.inserted_at)}.{" "}
-        <Link href="/dashboard" className="text-indigo-600 hover:underline">
+        <Link href="/dashboard" className="text-indigo-600 dark:text-indigo-400 hover:underline">
           ← Back to dashboard
         </Link>
       </div>
@@ -374,7 +374,7 @@ export default function CompanyProfilePage() {
 }
 
 const inputCls =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none";
+  "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none";
 
 function Section({
   title,
@@ -386,10 +386,10 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
       <div className="mb-4">
         <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-xs text-slate-600">{subtitle}</p>}
+        {subtitle && <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{subtitle}</p>}
       </div>
       <dl className="space-y-3">{children}</dl>
     </section>
@@ -412,7 +412,7 @@ function Row({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 sm:items-center">
       <dt className="text-xs text-slate-500 sm:col-span-1">{label}</dt>
-      <dd className="sm:col-span-2 text-sm text-slate-800">
+      <dd className="sm:col-span-2 text-sm text-slate-800 dark:text-slate-200">
         {editing && input ? input : <span className="font-medium">{value}</span>}
         {hint && <div className="mt-0.5 text-[11px] text-slate-500">{hint}</div>}
       </dd>

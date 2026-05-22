@@ -240,7 +240,7 @@ export function LanguageSwitcher({
         onChange={(e) => setLang(e.target.value as Lang)}
         aria-label="Language"
         data-no-translate
-        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+        className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
       >
         {LANGS.map((l) => (
           <option key={l.code} value={l.code} data-no-translate>
@@ -254,7 +254,7 @@ export function LanguageSwitcher({
   return (
     <div
       data-no-translate
-      className="inline-flex rounded-lg border border-slate-300 bg-white p-1 text-xs"
+      className="inline-flex rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 p-1 text-xs"
     >
       {LANGS.map((l) => (
         <button
@@ -264,8 +264,8 @@ export function LanguageSwitcher({
           data-no-translate
           className={`rounded-md px-3 py-1 transition ${
             lang === l.code
-              ? "bg-indigo-100 text-indigo-800"
-              : "text-slate-600 hover:text-slate-800"
+              ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-800"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
           }`}
         >
           {l.native}

@@ -38,21 +38,21 @@ export default function SelectCompanyPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-slate-600">Loading…</div>
+      <div className="flex min-h-screen items-center justify-center text-slate-600 dark:text-slate-400">Loading…</div>
     );
   }
 
   if (err) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-rose-700">{err}</div>
+      <div className="flex min-h-screen items-center justify-center text-rose-700 dark:text-rose-300">{err}</div>
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl backdrop-blur">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4 py-10">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 shadow-xl backdrop-blur">
         <h1 className="text-xl font-semibold tracking-tight">Choose a company</h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
           You belong to multiple companies. Pick one to continue.
         </p>
 
@@ -61,15 +61,15 @@ export default function SelectCompanyPage() {
             <li key={m.company.id}>
               <button
                 onClick={() => pick(m)}
-                className="flex w-full items-center justify-between rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-left transition hover:bg-slate-50"
+                className="flex w-full items-center justify-between rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-4 py-3 text-left transition hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 <span>
                   <div className="font-medium">{m.company.name}</div>
-                  <div className="text-xs text-slate-600">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">
                     {m.company.slug} · {m.company.currency}
                   </div>
                 </span>
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-400">
+                <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   {m.role}
                 </span>
               </button>

@@ -66,21 +66,21 @@ export default function ResetPasswordPage({
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 shadow-xl">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 text-2xl font-bold text-indigo-600">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
             ₹
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">Choose a new password</h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             We&apos;ll sign you in automatically once you&apos;re done.
           </p>
         </div>
 
         <form onSubmit={onSubmit} className="space-y-4">
           <label className="block">
-            <span className="text-xs font-medium text-slate-600">New password *</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">New password *</span>
             <div className="mt-1">
               <PasswordInput
                 autoComplete="new-password"
@@ -94,7 +94,7 @@ export default function ResetPasswordPage({
           </label>
 
           <label className="block">
-            <span className="text-xs font-medium text-slate-600">Confirm password *</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Confirm password *</span>
             <div className="mt-1">
               <PasswordInput
                 autoComplete="new-password"
@@ -106,7 +106,7 @@ export default function ResetPasswordPage({
           </label>
 
           {err && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
               {err}
             </div>
           )}
@@ -122,7 +122,7 @@ export default function ResetPasswordPage({
 
         <p className="mt-6 text-center text-xs text-slate-500">
           Trouble?{" "}
-          <Link href="/forgot-password" className="text-indigo-600 hover:underline">
+          <Link href="/forgot-password" className="text-indigo-600 dark:text-indigo-400 hover:underline">
             Request a new link
           </Link>
         </p>

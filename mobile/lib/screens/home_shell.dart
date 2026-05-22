@@ -107,6 +107,43 @@ class _HomeShellState extends State<HomeShell> {
       appBar: AppBar(
         title: Text(me?.companyName ?? "Amigo's PayRoll"),
         actions: [
+          // Theme toggle: cycles light → dark → system. Icon reflects the
+          // CURRENT resolved theme (sun on light, moon on dark) with a
+          // small "A" badge when on "system" mode.
+          AnimatedBuilder(
+            animation: ThemeNotifier.instance,
+            builder: (ctx, _) {
+              final mode = ThemeNotifier.instance.mode;
+              final isDark = Theme.of(ctx).brightness == Brightness.dark;
+              return IconButton(
+                tooltip: 'Theme: ${mode.name}',
+                icon: Stack(clipBehavior: Clip.none, children: [
+                  Icon(isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined),
+                  if (mode == ThemeMode.system)
+                    Positioned(
+                      right: -4,
+                      bottom: -4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: ctx.pBorder,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Text(
+                          'A',
+                          style: TextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.w700,
+                            color: ctx.pText,
+                          ),
+                        ),
+                      ),
+                    ),
+                ]),
+                onPressed: () => ThemeNotifier.instance.toggle(),
+              );
+            },
+          ),
           // Notification bell with unread badge
           IconButton(
             tooltip: t.tr('Notifications'),
@@ -152,7 +189,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       body: screens[safeIdx],
       bottomNavigationBar: NavigationBar(
-        backgroundColor: kCard,
+        backgroundColor: context.pCard,
         indicatorColor: kIndigo.withValues(alpha: 0.15),
         selectedIndex: safeIdx,
         onDestinationSelected: (i) => setState(() => _idx = i),

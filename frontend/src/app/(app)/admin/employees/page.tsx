@@ -260,14 +260,14 @@ export default function EmployeesAdminPage() {
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Employees</h1>
         <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-xs text-slate-600">
+          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
             <span className="hidden sm:inline">Show</span>
             <select
               value={filter}
               onChange={(e) =>
                 setFilter(e.target.value as typeof filter)
               }
-              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-700 dark:text-slate-300 focus:border-indigo-500 focus:outline-none"
             >
               <option value="active">All Employees ({activeOnly.length})</option>
               <option value="kitchen">Kitchen Team ({kitchenCount})</option>
@@ -280,13 +280,13 @@ export default function EmployeesAdminPage() {
           </label>
           <Link
             href="/admin/employees/import"
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             📁 Import Excel
           </Link>
           <Link
             href="/admin/teams"
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             👥 Teams
           </Link>
@@ -322,10 +322,10 @@ export default function EmployeesAdminPage() {
       )}
 
       {pending.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
           <h2 className="mb-3 text-sm font-semibold">Pending invitations</h2>
           <div className="overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[560px]">
-            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+            <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="pb-2">Email</th>
                 <th className="pb-2">Role</th>
@@ -339,16 +339,16 @@ export default function EmployeesAdminPage() {
                 <tr key={inv.id} className="border-b border-slate-200/50">
                   <td className="py-2 text-sm">{inv.email || <span className="text-slate-500">—</span>}</td>
                   <td className="py-2 text-xs uppercase tracking-wider">{inv.role}</td>
-                  <td className="py-2 text-slate-600 text-sm">
+                  <td className="py-2 text-slate-600 dark:text-slate-400 text-sm">
                     {formatIndianDate(inv.created_at)}
                   </td>
-                  <td className="py-2 text-slate-600 text-sm">
+                  <td className="py-2 text-slate-600 dark:text-slate-400 text-sm">
                     {formatIndianDate(inv.expires_at)}
                   </td>
                   <td className="py-2 text-right">
                     <button
                       onClick={() => revokeInvite(inv.id)}
-                      className="text-xs text-rose-700 hover:text-rose-700"
+                      className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
                     >
                       Cancel
                     </button>
@@ -360,7 +360,7 @@ export default function EmployeesAdminPage() {
         </section>
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
         <h2 className="mb-3 text-sm font-semibold">
           {{
             active: "Active Employees",
@@ -374,7 +374,7 @@ export default function EmployeesAdminPage() {
         {/* Mobile cards */}
         <ul className="space-y-2 sm:hidden">
           {visibleItems.length === 0 ? (
-            <li className="rounded-xl border border-slate-200 bg-white p-4 text-center text-sm text-slate-500">
+            <li className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 text-center text-sm text-slate-500">
               {items.length === 0
                 ? 'No employees yet — tap "+ Invite employee" to get started.'
                 : emptyMessageForFilter(filter)}
@@ -383,15 +383,15 @@ export default function EmployeesAdminPage() {
             visibleItems.map((e) => (
               <li
                 key={e.id}
-                className="rounded-xl border border-slate-200 bg-white p-3"
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3"
               >
                 <Link href={`/admin/employees/${e.id}`} className="block">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-bold text-slate-900 truncate">
+                      <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
                         {e.user?.name || "—"}
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-600">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
                         <span className="font-mono">{e.employee_code}</span>
                         <span>·</span>
                         <span>{e.designation?.title || e.department?.name || "Employee"}</span>
@@ -403,8 +403,8 @@ export default function EmployeesAdminPage() {
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
                         e.status === "active"
-                          ? "bg-emerald-100 text-emerald-700"
-                          : "bg-slate-50 text-slate-600"
+                          ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                          : "bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400"
                       }`}
                     >
                       {e.status}
@@ -414,24 +414,24 @@ export default function EmployeesAdminPage() {
                     Joined {formatIndianDate(e.date_of_joining)}
                   </div>
                 </Link>
-                <div className="mt-2 flex gap-2 border-t border-slate-200 pt-2">
+                <div className="mt-2 flex gap-2 border-t border-slate-200 dark:border-slate-700 pt-2">
                   <button
                     onClick={() => startEdit(e)}
-                    className="flex-1 rounded-md bg-indigo-100 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                    className="flex-1 rounded-md bg-indigo-100 dark:bg-indigo-950 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
                   >
                     Edit
                   </button>
                   {e.status === "active" ? (
                     <button
                       onClick={() => remove(e.id)}
-                      className="flex-1 rounded-md bg-rose-100 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                      className="flex-1 rounded-md bg-rose-100 dark:bg-rose-950 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100"
                     >
                       Remove
                     </button>
                   ) : (
                     <button
                       onClick={() => reactivate(e.id)}
-                      className="flex-1 rounded-md bg-emerald-100 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+                      className="flex-1 rounded-md bg-emerald-100 dark:bg-emerald-950 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
                     >
                       Restore
                     </button>
@@ -444,7 +444,7 @@ export default function EmployeesAdminPage() {
 
         {/* Desktop table */}
         <div className="hidden sm:block overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[720px]">
-          <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wider text-slate-500">
+          <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
             <tr>
               <th className="pb-2">Code</th>
               <th className="pb-2">Name</th>
@@ -468,7 +468,7 @@ export default function EmployeesAdminPage() {
             {visibleItems.map((e) => (
               <tr
                 key={e.id}
-                className="border-b border-slate-200/50 cursor-pointer hover:bg-slate-50 transition"
+                className="border-b border-slate-200/50 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition"
                 onClick={(ev) => {
                   if ((ev.target as HTMLElement).closest("button, a")) return;
                   router.push(`/admin/employees/${e.id}`);
@@ -482,20 +482,20 @@ export default function EmployeesAdminPage() {
                       avatarUrl={e.user?.avatar_url ?? null}
                     />
                     <div className="min-w-0">
-                      <div className="font-semibold text-base text-slate-900 truncate">{e.user?.name}</div>
-                      <div className="text-sm text-slate-600 truncate">{e.user?.email}</div>
+                      <div className="font-semibold text-base text-slate-900 dark:text-slate-100 truncate">{e.user?.name}</div>
+                      <div className="text-sm text-slate-600 dark:text-slate-400 truncate">{e.user?.email}</div>
                     </div>
                   </div>
                 </td>
                 <td className="py-2">{e.department?.name || "—"}</td>
                 <td className="py-2">{e.designation?.title || "—"}</td>
-                <td className="py-2 text-sm text-slate-600">{formatIndianDate(e.date_of_joining)}</td>
+                <td className="py-2 text-sm text-slate-600 dark:text-slate-400">{formatIndianDate(e.date_of_joining)}</td>
                 <td className="py-2">
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
                       e.status === "active"
-                        ? "bg-emerald-100 text-emerald-700"
-                        : "bg-slate-50 text-slate-600"
+                        ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                        : "bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-400"
                     }`}
                   >
                     {e.status}
@@ -504,28 +504,28 @@ export default function EmployeesAdminPage() {
                 <td className="py-2 text-right">
                   <Link
                     href={`/admin/employees/${e.id}`}
-                    className="text-xs text-slate-400 hover:text-slate-900 mr-3"
+                    className="text-xs text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 mr-3"
                     onClick={(ev) => ev.stopPropagation()}
                   >
                     View
                   </Link>
                   <button
                     onClick={(ev) => { ev.stopPropagation(); startEdit(e); }}
-                    className="text-xs text-indigo-600 hover:text-indigo-700 mr-3"
+                    className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 mr-3"
                   >
                     Edit
                   </button>
                   {e.status === "active" ? (
                     <button
                       onClick={(ev) => { ev.stopPropagation(); remove(e.id); }}
-                      className="text-xs text-rose-700 hover:text-rose-700"
+                      className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
                     >
                       Remove
                     </button>
                   ) : (
                     <button
                       onClick={(ev) => { ev.stopPropagation(); reactivate(e.id); }}
-                      className="text-xs text-emerald-700 hover:text-emerald-700"
+                      className="text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-700"
                     >
                       Restore
                     </button>
@@ -556,10 +556,10 @@ function SuccessBanner({
   }
 
   return (
-    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+    <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-5">
       <div className="flex items-start justify-between">
         <div>
-          <h3 className="font-medium text-emerald-700">
+          <h3 className="font-medium text-emerald-700 dark:text-emerald-300">
             Invitation created for {success.email || success.phone || "employee"}
           </h3>
           <p className="mt-1 text-xs text-emerald-700/70">
@@ -573,12 +573,12 @@ function SuccessBanner({
         </button>
       </div>
       <div className="mt-3 flex items-center gap-2">
-        <code className="flex-1 rounded-lg bg-white px-3 py-2 text-[11px] font-mono text-slate-400 truncate">
+        <code className="flex-1 rounded-lg bg-white dark:bg-slate-900 px-3 py-2 text-[11px] font-mono text-slate-400 dark:text-slate-500 truncate">
           {success.url}
         </code>
         <button
           onClick={copy}
-          className="rounded-lg bg-emerald-100 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
+          className="rounded-lg bg-emerald-100 dark:bg-emerald-950 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
         >
           {copied ? "Copied!" : "Copy link"}
         </button>
@@ -606,7 +606,7 @@ function InviteForm({
   return (
     <form
       onSubmit={onSubmit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 md:grid-cols-3"
     >
       <h2 className="md:col-span-3 text-sm font-semibold">Invite an employee</h2>
       <p className="md:col-span-3 -mt-2 text-xs text-slate-500">
@@ -635,11 +635,11 @@ function InviteForm({
       />
 
       <label className="block">
-        <span className="text-xs text-slate-600">Role *</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">Role *</span>
         <select
           value={state.role}
           onChange={(e) => upd("role", e.target.value as InviteFormState["role"])}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         >
           <option value="employee">Employee</option>
           <option value="manager">Manager</option>
@@ -673,7 +673,7 @@ function InviteForm({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-400 hover:bg-slate-100"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           Cancel
         </button>
@@ -701,7 +701,7 @@ function EditForm({
   return (
     <form
       onSubmit={onSubmit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 md:grid-cols-3"
     >
       <h2 className="md:col-span-3 text-sm font-semibold">Edit employee #{state.id}</h2>
       <Field label="Full name" value={state.name} onChange={(v) => upd("name", v)} />
@@ -722,11 +722,11 @@ function EditForm({
       <Field label="PAN" value={state.pan} onChange={(v) => upd("pan", v)} />
 
       <label className="block">
-        <span className="text-xs text-slate-600">Status</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">Status</span>
         <select
           value={state.status}
           onChange={(e) => upd("status", e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         >
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
@@ -736,11 +736,11 @@ function EditForm({
       </label>
 
       <label className="block">
-        <span className="text-xs text-slate-600">Shift</span>
+        <span className="text-xs text-slate-600 dark:text-slate-400">Shift</span>
         <select
           value={state.shift}
           onChange={(e) => upd("shift", e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         >
           {/* Shift labels intentionally do NOT show cutoff times — per
               Divya, cutoffs are private team policy. Configure them in
@@ -763,7 +763,7 @@ function EditForm({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-400 hover:bg-slate-100"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           Cancel
         </button>
@@ -791,14 +791,14 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="text-xs text-slate-600">{label}</span>
+      <span className="text-xs text-slate-600 dark:text-slate-400">{label}</span>
       <input
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         required={required}
         readOnly={readonly}
-        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none read-only:opacity-60"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none read-only:opacity-60"
       />
       {hint && <span className="mt-1 block text-[10px] text-slate-500">{hint}</span>}
     </label>
@@ -824,7 +824,7 @@ function EmployeeAvatar({
       <img
         src={avatarUrl}
         alt={name}
-        className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+        className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700"
       />
     );
   }
@@ -840,14 +840,14 @@ function EmployeeAvatar({
   // Deterministic palette so the same person always gets the same
   // colour across reloads — looks intentional, not random.
   const palettes = [
-    "bg-indigo-100 text-indigo-700",
-    "bg-emerald-100 text-emerald-700",
-    "bg-amber-100 text-amber-700",
-    "bg-rose-100 text-rose-700",
-    "bg-violet-100 text-violet-700",
-    "bg-sky-100 text-sky-700",
-    "bg-teal-100 text-teal-700",
-    "bg-fuchsia-100 text-fuchsia-700",
+    "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
+    "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
+    "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
+    "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300",
+    "bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300",
+    "bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300",
+    "bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300",
+    "bg-fuchsia-100 dark:bg-fuchsia-950 text-fuchsia-700 dark:text-fuchsia-300",
   ];
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
@@ -855,7 +855,7 @@ function EmployeeAvatar({
 
   return (
     <div
-      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ring-slate-200 ${palette}`}
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ring-slate-200 dark:ring-slate-700 ${palette}`}
     >
       {initials || "?"}
     </div>
