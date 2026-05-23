@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Amigo's PayRoll">
   <defs>
-    <!-- Diagonal indigo gradient — slate-tinged deep top-left to
-         indigo-300 highlight bottom-right. Matches the new app
-         launcher icon (generate-icon.ps1) so favicon + launcher icon
-         look like the same logo. -->
+    <!-- Diagonal indigo gradient — indigo-900 deep top-left to
+         indigo-400 highlight bottom-right. Matches variant B
+         (Mono Indigo) which the team picked on 2026-05-23 from the
+         logo vote, so launcher icon + favicon read as one mark. -->
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#4338ca"/>
-      <stop offset="55%" stop-color="#6366f1"/>
-      <stop offset="100%" stop-color="#a5b4fc"/>
+      <stop offset="0%" stop-color="#312e81"/>
+      <stop offset="55%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#818cf8"/>
     </linearGradient>
     <!-- Subtle top sheen — fades from translucent white to nothing
          halfway down, gives the body a tactile, modern feel. -->
@@ -26,32 +26,17 @@
        solid indigo, not a washed-out gradient. -->
   <rect width="64" height="32" rx="14" fill="url(#shine)"/>
 
-  <!-- Bold white ₹ glyph centered. We keep this as a Unicode text
-       element rather than a path so it renders crisply at any size
-       without baking in a font-specific shape. -->
+  <!-- Bold white ₹ glyph centered, sized large (font-size 50 in a 64
+       box ≈ 78%) since the Mono variant has no badge to compete with.
+       The Unicode glyph stays a single character so it renders crisp
+       at any resolution. -->
   <text
     x="32"
-    y="46"
+    y="48"
     text-anchor="middle"
     font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', 'Noto Sans Devanagari', sans-serif"
-    font-size="42"
+    font-size="50"
     font-weight="900"
     fill="#ffffff"
   >₹</text>
-
-  <!-- Emerald check badge at bottom-right — visually anchors us as
-       "payroll + attendance done" instead of a generic wallet app.
-       White ring (1px) separates the badge from the indigo body. -->
-  <g transform="translate(46 46)">
-    <circle r="10" fill="#ffffff"/>
-    <circle r="9" fill="#10b981"/>
-    <path
-      d="M -4 0 L -1 3 L 4.5 -3"
-      stroke="#ffffff"
-      stroke-width="1.8"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      fill="none"
-    />
-  </g>
 </svg>

@@ -56,9 +56,13 @@ function New-LauncherIcon {
         $path.AddArc($rect.X,                 $rect.Bottom - $radius*2,$radius * 2, $radius * 2, 90,  90)
         $path.CloseFigure()
 
-        # Indigo gradient — slate-900 → indigo-600 → indigo-400 from
-        # top-left to bottom-right, mimicking the gradient bar in the
-        # web app shell header.
+        # Indigo gradient — indigo-900 (deep) → indigo-600 (mid) →
+        # indigo-400 (highlight) diagonal top-left to bottom-right.
+        # Matches the "Mono Indigo" variant B that the team picked on
+        # 2026-05-23 from the logo vote. Slightly deeper at the top
+        # than the original Classic variant so the larger ₹ glyph
+        # (no longer competing with a corner badge) reads with more
+        # contrast.
         $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
             (New-Object System.Drawing.PointF 0, 0),
             (New-Object System.Drawing.PointF $Width, $Height),
@@ -67,9 +71,9 @@ function New-LauncherIcon {
         )
         $blend = New-Object System.Drawing.Drawing2D.ColorBlend(3)
         $blend.Colors = @(
-            [System.Drawing.Color]::FromArgb(255, 67, 56, 202),    # indigo-700 (deep top-left)
-            [System.Drawing.Color]::FromArgb(255, 99, 102, 241),   # indigo-500 (vivid mid)
-            [System.Drawing.Color]::FromArgb(255, 165, 180, 252)   # indigo-300 (light bottom-right)
+            [System.Drawing.Color]::FromArgb(255, 49, 46, 129),    # indigo-900 (deep top-left)
+            [System.Drawing.Color]::FromArgb(255, 79, 70, 229),    # indigo-600 (vivid mid)
+            [System.Drawing.Color]::FromArgb(255, 129, 140, 248)   # indigo-400 (highlight bottom-right)
         )
         $blend.Positions = @([float]0.0, [float]0.55, [float]1.0)
         $brush.InterpolationColors = $blend
@@ -99,14 +103,16 @@ function New-LauncherIcon {
 
     # Bold ₹ glyph. We try Segoe UI Symbol first because every Windows
     # box has it and it carries U+20B9; the fallback list covers Linux
-    # / macOS / older Windows. Size = 62% of the box so it reads at any
-    # density and survives the Android adaptive-icon ~16% inset.
+    # / macOS / older Windows. Glyph scale = 0.55 of the box (was 0.46
+    # in the original Classic variant) — the Mono variant has no
+    # corner badge so the ₹ is free to take more real estate, which
+    # is what made variant B win the vote.
     $glyph = [char]0x20B9   # ₹
     $fontFamilies = @("Segoe UI Symbol", "Arial Unicode MS", "Arial", "Segoe UI")
     $font = $null
     foreach ($fam in $fontFamilies) {
         try {
-            $font = New-Object System.Drawing.Font($fam, ($Size * 0.46), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+            $font = New-Object System.Drawing.Font($fam, ($Size * 0.55), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
             break
         } catch {}
     }
@@ -121,40 +127,17 @@ function New-LauncherIcon {
     $glyphBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
     # Slight downward nudge so the visual centre matches the optical
     # centre of the ₹ glyph (the descender stroke pulls it down a few
-    # %). 2% looks right.
-    $glyphRect = New-Object System.Drawing.RectangleF 0, ($Height * 0.02), $Width, $Height
+    # %). 4% looks right for the larger Mono-variant glyph.
+    $glyphRect = New-Object System.Drawing.RectangleF 0, ($Height * 0.04), $Width, $Height
     $g.DrawString([string]$glyph, $font, $glyphBrush, $glyphRect, $sf)
     $glyphBrush.Dispose()
     $font.Dispose()
 
-    # Tiny emerald check badge at bottom-right. Visually anchors the
-    # icon as "payroll + attendance done" — distinguishes us from
-    # generic wallet / banking apps.
-    if ($WithBackground) {
-        $badgeR  = [int]($Width * 0.13)
-        $badgeX  = $Width  - $badgeR * 2 - [int]($Width * 0.06)
-        $badgeY  = $Height - $badgeR * 2 - [int]($Height * 0.06)
-        # Soft white ring for separation
-        $ringBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 255, 255, 255))
-        $g.FillEllipse($ringBrush, $badgeX - 6, $badgeY - 6, $badgeR * 2 + 12, $badgeR * 2 + 12)
-        $ringBrush.Dispose()
-        # Emerald fill (Tailwind emerald-500)
-        $emeraldBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 16, 185, 129))
-        $g.FillEllipse($emeraldBrush, $badgeX, $badgeY, $badgeR * 2, $badgeR * 2)
-        $emeraldBrush.Dispose()
-        # White check mark inside
-        $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White, [single]($Width * 0.025))
-        $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-        $pen.EndCap   = [System.Drawing.Drawing2D.LineCap]::Round
-        $cx = $badgeX + $badgeR
-        $cy = $badgeY + $badgeR
-        $g.DrawLines($pen, @(
-            (New-Object System.Drawing.PointF ($cx - $badgeR * 0.45), $cy),
-            (New-Object System.Drawing.PointF ($cx - $badgeR * 0.10), ($cy + $badgeR * 0.35)),
-            (New-Object System.Drawing.PointF ($cx + $badgeR * 0.50), ($cy - $badgeR * 0.40))
-        ))
-        $pen.Dispose()
-    }
+    # Mono Indigo variant — no corner badge. The ₹ alone is the
+    # mark; the gradient + sheen carry the brand. Removed the
+    # emerald check disc that the Classic variant carried in the
+    # bottom-right (variant A) after the team picked Mono on
+    # 2026-05-23.
 
     $bmp.Save($OutPath, [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose()
