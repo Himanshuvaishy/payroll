@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { LeavesSection } from "./leaves-section";
 import { DateRangeFilter } from "@/components/date-range-filter";
+import { PageHeader } from "@/components/page-header";
 import { type DateRange, rangeForPreset, formatIndianDate } from "@/lib/dates";
 
 type AttendanceLog = {
@@ -292,36 +293,32 @@ export default function EmployeeDetailPage({
         </Link>
       </div>
 
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="min-w-0">
-          <div className="flex items-baseline gap-3 flex-wrap">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              {emp.user?.name || emp.employee_code}
-            </h1>
+      <PageHeader
+        title={
+          <span className="inline-flex items-baseline gap-3 flex-wrap">
+            <span>{emp.user?.name || emp.employee_code}</span>
             {emp.date_of_joining && (
               <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
                 Joined {formatIndianDate(emp.date_of_joining)}
               </span>
             )}
             <ProbationBadge endDate={emp.probation_end_date} />
-          </div>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            {[
-              emp.designation?.title,
-              emp.department?.name,
-              emp.employee_code,
-            ]
-              .filter(Boolean)
-              .join(" · ") || emp.employee_code}
-          </p>
-        </div>
-        <Link
-          href="/admin/employees"
-          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0"
-        >
-          ← Back to list
-        </Link>
-      </div>
+          </span>
+        }
+        subtitle={
+          [emp.designation?.title, emp.department?.name, emp.employee_code]
+            .filter(Boolean)
+            .join(" · ") || emp.employee_code
+        }
+        right={
+          <Link
+            href="/admin/employees"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+          >
+            ← Back to list
+          </Link>
+        }
+      />
 
       {lifetime && (
         <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white p-6 shadow-sm">
