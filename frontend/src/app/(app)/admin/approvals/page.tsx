@@ -226,28 +226,43 @@ export default function ApprovalsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-            Approvals queue
-          </h1>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-            Everything that needs your decision — leaves, late check-ins, reimbursements — in one place.
-          </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        {/* Page header — gradient accent bar matches /dashboard and
+            /attendance so navigating between admin pages doesn't feel
+            visually jarring. */}
+        <div className="flex items-start gap-3 min-w-0">
+          <span
+            aria-hidden
+            className="mt-1.5 hidden h-6 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-300 sm:block"
+          />
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+              Approvals queue
+            </h1>
+            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+              Everything that needs your decision — leaves, late check-ins, reimbursements — in one place.
+            </p>
+          </div>
         </div>
-        <div className="text-xs text-slate-500">
-          {items.length} item(s) pending
+        <div className="rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1 text-xs text-slate-600 dark:text-slate-400 shrink-0">
+          <span className="font-semibold text-slate-900 dark:text-slate-100">
+            {items.length}
+          </span>{" "}
+          pending
         </div>
       </div>
 
       {loading ? (
-        <p className="text-sm text-slate-600 dark:text-slate-400">Loading…</p>
+        <ApprovalsSkeleton />
       ) : items.length === 0 ? (
-        <section className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-8 text-center">
-          <div className="text-4xl">🎉</div>
-          <div className="mt-2 text-sm font-medium text-emerald-700 dark:text-emerald-300">
-            All caught up — nothing waiting on you.
+        <section className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-10 text-center shadow-sm">
+          <div className="text-5xl">🎉</div>
+          <div className="mt-3 text-base font-semibold text-emerald-800 dark:text-emerald-200">
+            All caught up
           </div>
+          <p className="mt-1 text-sm text-emerald-700 dark:text-emerald-300">
+            Nothing waiting on you right now. Take a breath.
+          </p>
         </section>
       ) : (
         <>
@@ -702,5 +717,48 @@ function ActionButton({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * Pulse-animated approvals skeleton that hydrates in place once the
+ * /approvals payload lands. Mirrors the SummaryStrip + a couple of
+ * section placeholders so the admin's eye lands in the right place.
+ */
+function ApprovalsSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      <div className="grid gap-3 grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <div
+            key={i}
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4"
+          >
+            <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="mt-2 h-6 w-10 rounded bg-slate-200 dark:bg-slate-700" />
+          </div>
+        ))}
+      </div>
+      {[0, 1].map((i) => (
+        <div
+          key={i}
+          className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5"
+        >
+          <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-700" />
+          <div className="mt-4 space-y-3">
+            {[0, 1].map((j) => (
+              <div key={j} className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-4">
+                <div className="h-8 w-8 rounded-full bg-slate-200 dark:bg-slate-700" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 w-1/3 rounded bg-slate-200 dark:bg-slate-700" />
+                  <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-slate-700" />
+                </div>
+                <div className="h-7 w-16 rounded-md bg-slate-200 dark:bg-slate-700" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

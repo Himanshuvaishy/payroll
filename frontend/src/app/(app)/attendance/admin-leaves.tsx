@@ -148,9 +148,11 @@ export function LeaveRequestsTable({
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/60 pb-3">
         <div>
-          <h2 className="text-sm font-semibold">Leave requests</h2>
+          <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            Leave requests
+          </h2>
           {isAdmin && view === "all" && (
             <p className="mt-0.5 text-[11px] text-slate-500">
               {counts.pending} pending · {counts.approved} approved · {counts.rejected} rejected
@@ -197,11 +199,19 @@ export function LeaveRequestsTable({
       />
 
       {dateFiltered.length === 0 ? (
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          {filtered.length === 0
-            ? `No leave requests ${view === "mine" ? "from you" : "in this company"} yet.`
-            : 'No leaves in this range. Pick a wider range or click "All".'}
-        </p>
+        <div className="flex flex-col items-center gap-1 py-8 text-center">
+          <div className="text-3xl" aria-hidden>🌴</div>
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+            {filtered.length === 0
+              ? `No leave requests ${view === "mine" ? "from you" : "in this company"} yet.`
+              : "Nothing in this range."}
+          </p>
+          <p className="text-xs text-slate-500">
+            {filtered.length === 0
+              ? "When someone files leave, it'll show up here."
+              : 'Pick a wider range or click "All".'}
+          </p>
+        </div>
       ) : (
         <div className="overflow-x-auto -mx-5 px-5">
           <table className="w-full text-sm min-w-[700px]">

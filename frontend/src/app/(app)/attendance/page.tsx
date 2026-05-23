@@ -210,7 +210,22 @@ export default function AttendancePage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Attendance & Leave</h1>
+      {/* Page header — same gradient-bar treatment as /dashboard so
+          the brand accent reads consistently across the app shell. */}
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden
+          className="mt-1.5 hidden h-6 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-300 sm:block"
+        />
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            Attendance &amp; Leave
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+            Check in / out and manage your leaves.
+          </p>
+        </div>
+      </div>
 
       <ClockCard
         attendance={attendance}
@@ -470,19 +485,44 @@ export default function AttendancePage() {
           />
         </section>
 
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-          <h2 className="mb-3 text-sm font-semibold">Upcoming holidays</h2>
-          <ul className="space-y-2 text-sm">
-            {holidays.map((h) => (
-              <li
-                key={h.id}
-                className="flex justify-between border-b border-slate-200 dark:border-slate-700 pb-2 last:border-0"
-              >
-                <span>{h.name}</span>
-                <span className="text-slate-600 dark:text-slate-400">{formatIndianDate(h.date)}</span>
-              </li>
-            ))}
-          </ul>
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm">
+          {/* Anchored card header — matches the Card pattern on
+              /dashboard so the visual rhythm carries across pages. */}
+          <div className="mb-4 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+            <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              Upcoming holidays
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Declared by your admin
+            </p>
+          </div>
+          {holidays.length === 0 ? (
+            <div className="flex flex-col items-center gap-1 py-6 text-center">
+              <div className="text-3xl" aria-hidden>🗓️</div>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                No holidays scheduled.
+              </p>
+              <p className="text-xs text-slate-500">
+                {isAdmin ? "Add them from Admin → Holidays." : "Check back later."}
+              </p>
+            </div>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {holidays.map((h) => (
+                <li
+                  key={h.id}
+                  className="flex justify-between border-b border-slate-100 dark:border-slate-700/60 pb-2 last:border-0"
+                >
+                  <span className="font-medium text-slate-900 dark:text-slate-100">
+                    {h.name}
+                  </span>
+                  <span className="text-slate-600 dark:text-slate-400 font-mono text-xs">
+                    {formatIndianDate(h.date)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
 

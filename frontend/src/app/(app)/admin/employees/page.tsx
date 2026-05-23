@@ -268,9 +268,25 @@ export default function EmployeesAdminPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Employees</h1>
-        <div className="flex items-center gap-3">
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        {/* Consistent page header — gradient accent bar matches the
+            rest of the admin shell (/dashboard, /attendance,
+            /admin/approvals). */}
+        <div className="flex items-start gap-3 min-w-0">
+          <span
+            aria-hidden
+            className="mt-1.5 hidden h-6 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-300 sm:block"
+          />
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+              Employees
+            </h1>
+            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+              Manage your team — invite, edit, archive.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 flex-wrap">
           <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
             <span className="hidden sm:inline">Show</span>
             <select
