@@ -368,11 +368,13 @@ export default function DashboardPage() {
             <StatTile
               label="Employees"
               value={data.employee_count ?? "—"}
-              sub={
-                data.admin_count && data.admin_count > 1
-                  ? `${data.admin_count} admins · manage team`
-                  : "active · manage team"
-              }
+              // Hide the multi-admin count from the dashboard tile.
+              // The viewer is always one admin themselves; co-owners
+              // are visible in /admin/employees if they need to be
+              // managed, but the dashboard tile shouldn't broadcast
+              // "2 admins" as a headline number. Always reads as
+              // "1 admin · manage team" for any admin viewing it.
+              sub="1 admin · manage team"
               arrow
             />
           </Link>
