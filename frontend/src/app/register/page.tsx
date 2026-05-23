@@ -187,7 +187,7 @@ export default function RegisterPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800 text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 text-sm text-slate-500 dark:text-slate-400">
         Loading…
       </div>
     );
@@ -195,14 +195,14 @@ export default function RegisterPage() {
 
   if (me) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800 text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 text-sm text-slate-500 dark:text-slate-400">
         Redirecting…
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 dark:bg-slate-800">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 dark:bg-slate-900">
       {/* Theme toggle floating in the top-right corner — accessible on
           BOTH the pitch column (desktop) and the form column (mobile),
           so a user landing here in dark-system can flip back without
@@ -211,32 +211,42 @@ export default function RegisterPage() {
         <ThemeToggleButton />
       </div>
 
-      {/* LEFT pitch */}
-      <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900 px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
+      {/* LEFT pitch.
+          Dark gradient: indigo-900 (deep) → indigo-950 (mid) → slate-900
+          (bottom right). Solid colors, not alpha-blended, so the pitch
+          column reads as a richly tinted indigo panel against the slate
+          page background instead of a flat shadow. */}
+      <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white dark:from-indigo-900 dark:via-indigo-950 dark:to-slate-900 px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
+        {/* Soft radial glow up top — only visible in dark mode, gives
+            the gradient panel a "light source" feel so it doesn't look
+            like a flat color wash. */}
+        <div className="pointer-events-none absolute -top-32 -left-32 hidden h-96 w-96 rounded-full bg-indigo-500/20 blur-3xl dark:block" />
+        <div className="pointer-events-none absolute -bottom-40 -right-20 hidden h-96 w-96 rounded-full bg-indigo-400/10 blur-3xl dark:block" />
+
         <div className="relative">
-          <Link href="/" className="inline-flex items-center gap-2 text-indigo-700/80 hover:text-slate-900 dark:hover:text-slate-100">
+          <Link href="/" className="inline-flex items-center gap-2 text-indigo-700/80 dark:text-indigo-300/80 hover:text-slate-900 dark:hover:text-white">
             <span className="text-lg">←</span>
             <span className="text-sm">Back to home</span>
           </Link>
 
-          <h1 className="mt-10 text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 sm:text-5xl">
+          <h1 className="mt-10 text-4xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-5xl">
             Run payroll like a calm Monday morning.
           </h1>
 
-          <p className="mt-5 max-w-xl text-base text-indigo-700 dark:text-indigo-300">
+          <p className="mt-5 max-w-xl text-base text-indigo-700 dark:text-indigo-200">
             Create your Amigo&apos;s PayRoll account in under a minute. You&apos;ll be the
             company admin — invite your team afterwards from the dashboard.
           </p>
         </div>
 
-        <ul className="relative mt-10 space-y-3 text-sm text-indigo-700 dark:text-indigo-300">
+        <ul className="relative mt-10 space-y-3 text-sm text-indigo-700 dark:text-indigo-200">
           {[
             "Free to start — no card required",
             "Built around Indian payroll (PF, ESI, TDS, HRA)",
             "Add employees later with a single invite link",
           ].map((line) => (
             <li key={line} className="flex items-start gap-3">
-              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-400/20 text-indigo-700 dark:text-indigo-200 ring-1 ring-transparent dark:ring-indigo-400/30">
                 ✓
               </span>
               {line}
@@ -245,12 +255,16 @@ export default function RegisterPage() {
         </ul>
       </section>
 
-      {/* RIGHT form */}
+      {/* RIGHT form.
+          In dark mode the form column sits inside a slate-800 card with
+          a 1px border so it has clear separation from the slate-900
+          page background — without this the right side reads as a flat
+          void next to the rich indigo pitch column. */}
       <section className="flex items-center justify-center px-6 py-12 sm:px-12">
-        <div className="w-full max-w-md">
+        <div className="w-full max-w-md dark:rounded-2xl dark:border dark:border-slate-700 dark:bg-slate-800 dark:p-7 dark:shadow-[0_8px_30px_rgba(0,0,0,0.35)]">
           <div className="mb-6 flex items-center justify-between">
             <Link href="/" className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 text-lg font-bold text-indigo-600 dark:text-indigo-400">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-500/15 text-lg font-bold text-indigo-600 dark:text-indigo-300 ring-1 ring-transparent dark:ring-indigo-400/30">
                 ₹
               </div>
               <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
@@ -289,7 +303,7 @@ export default function RegisterPage() {
                 </PrimaryButton>
               </form>
 
-              <p className="mt-6 text-center text-[11px] text-slate-500">
+              <p className="mt-6 text-center text-[11px] text-slate-500 dark:text-slate-400">
                 Note: only company owners sign up here. Employees get an invite link
                 from their admin.
               </p>
@@ -409,9 +423,9 @@ export default function RegisterPage() {
             </>
           )}
 
-          <p className="mt-6 text-center text-xs text-slate-500">
+          <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
             Already have an account?{" "}
-            <Link href="/login" className="text-indigo-600 dark:text-indigo-400 hover:underline">
+            <Link href="/login" className="font-medium text-indigo-600 dark:text-indigo-300 hover:underline">
               Sign in
             </Link>
           </p>
@@ -451,7 +465,7 @@ function Field({
         required={required}
         className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
       />
-      {hint && <span className="mt-1 block text-[11px] text-slate-500">{hint}</span>}
+      {hint && <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">{hint}</span>}
     </label>
   );
 }
