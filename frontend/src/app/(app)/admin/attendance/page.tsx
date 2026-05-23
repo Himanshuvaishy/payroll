@@ -702,35 +702,38 @@ export default function DailyAttendancePage() {
           </span>
         }
         subtitle="Bird's-eye view of your teams."
+        right={
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Date + Today live inside one bordered pill so they read
+                as one control. Today disables itself when already on
+                today's date so the button visibly tells you it has no
+                effect. */}
+            <div className="inline-flex items-stretch rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 overflow-hidden">
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                title="Pick a date"
+                className="h-9 px-3 text-sm bg-transparent focus:outline-none focus:bg-slate-50 dark:focus:bg-slate-700"
+              />
+              <button
+                onClick={() => setDate(todayIso())}
+                disabled={date === todayIso()}
+                className="h-9 border-l border-slate-300 dark:border-slate-600 px-3 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Today
+              </button>
+            </div>
+            <Link
+              href="/admin/holidays"
+              className="inline-flex h-9 items-center rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+            >
+              🏖 Holidays
+            </Link>
+            <ExportMenu currentDate={date} />
+          </div>
+        }
       />
-      <div className="flex flex-wrap items-end justify-end gap-3">
-        <div className="hidden">
-        </div>
-        <div className="flex items-end gap-2 flex-wrap">
-          <label className="block">
-            <span className="text-xs text-slate-600 dark:text-slate-400">Date</span>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="mt-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-            />
-          </label>
-          <button
-            onClick={() => setDate(todayIso())}
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
-          >
-            Today
-          </button>
-          <Link
-            href="/admin/holidays"
-            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
-          >
-            🏖 Holidays
-          </Link>
-          <ExportMenu currentDate={date} />
-        </div>
-      </div>
 
       {/* Pending late check-in reviews */}
       {pending.length > 0 && (
@@ -848,7 +851,7 @@ export default function DailyAttendancePage() {
       )}
 
       {loading ? (
-        <div className="text-sm text-slate-600 dark:text-slate-400">Loading…</div>
+        <DailyAttendanceSkeleton />
       ) : (
         <>
           {/* Shift management moved to its own page (2026-05-18) to
@@ -856,18 +859,29 @@ export default function DailyAttendancePage() {
               (which are organisational departments, not timings).
               Keep this page focused on the daily roll-call. */}
           <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-3">
-            <div className="flex items-center gap-2">
-              <span className="text-base">⚙</span>
+            <div className="flex min-w-0 items-center gap-2 flex-wrap">
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs">
+                ⚙
+              </span>
               <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
                 {shifts.length} shift{shifts.length === 1 ? "" : "s"} configured
               </span>
-              <span className="text-[11px] text-slate-500">
-                {shifts.map((s) => s.name).join(" · ")}
-              </span>
+              {shifts.length > 0 && (
+                <span className="hidden sm:inline-flex items-center flex-wrap gap-1 text-[11px] text-slate-500">
+                  {shifts.map((s, i) => (
+                    <span key={s.id} className="inline-flex items-center gap-1">
+                      {i > 0 && <span aria-hidden className="text-slate-300 dark:text-slate-600">·</span>}
+                      <span className="rounded-md bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-slate-700 dark:text-slate-300">
+                        {s.name}
+                      </span>
+                    </span>
+                  ))}
+                </span>
+              )}
             </div>
             <Link
               href="/admin/shifts"
-              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+              className="inline-flex h-9 items-center rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
             >
               Manage shifts →
             </Link>
@@ -1018,31 +1032,53 @@ function ShiftColumn(props: {
         {/* Breakdown reflects DB state. Pending = late check-in awaiting
             admin review; not marked = no log at all. They block payroll
             for different reasons so they're shown separately. Zeros are
-            hidden so the header stays clean. */}
-        <div className="mt-1 text-sm text-slate-600 dark:text-slate-400 flex flex-wrap gap-x-2 gap-y-0.5">
-          {count.absent > 0 && (
-            <span>
-              <span className="font-medium text-rose-700 dark:text-rose-300">{count.absent}</span> absent
-            </span>
-          )}
-          {count.half > 0 && (
-            <span>
-              · <span className="font-medium text-amber-700 dark:text-amber-300">{count.half}</span> half
-            </span>
-          )}
-          {count.pending > 0 && (
-            <span>
-              · <span className="font-medium text-amber-700 dark:text-amber-300">{count.pending}</span> pending
-            </span>
-          )}
-          {count.notMarked > 0 && (
-            <span>
-              · <span className="font-medium text-slate-700 dark:text-slate-300">{count.notMarked}</span> not marked
-            </span>
-          )}
-          {count.absent === 0 && count.half === 0 && count.pending === 0 && count.notMarked === 0 && (
-            <span className="text-emerald-700 dark:text-emerald-300 font-medium">All present</span>
-          )}
+            hidden so the header stays clean.
+            Chips are interleaved with `·` separators only between
+            visible items — earlier the second-onwards branches each
+            prefixed " · " unconditionally, so when absent=0 but
+            pending>0 you got "· 4 not marked" with an orphaned dot. */}
+        <div className="mt-1 text-sm text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          {(() => {
+            const chips: React.ReactNode[] = [];
+            if (count.absent > 0) {
+              chips.push(
+                <span key="absent">
+                  <span className="font-medium text-rose-700 dark:text-rose-300">{count.absent}</span> absent
+                </span>
+              );
+            }
+            if (count.half > 0) {
+              chips.push(
+                <span key="half">
+                  <span className="font-medium text-amber-700 dark:text-amber-300">{count.half}</span> half
+                </span>
+              );
+            }
+            if (count.pending > 0) {
+              chips.push(
+                <span key="pending">
+                  <span className="font-medium text-amber-700 dark:text-amber-300">{count.pending}</span> pending
+                </span>
+              );
+            }
+            if (count.notMarked > 0) {
+              chips.push(
+                <span key="notmarked">
+                  <span className="font-medium text-slate-700 dark:text-slate-300">{count.notMarked}</span> not marked
+                </span>
+              );
+            }
+            if (chips.length === 0) {
+              return (
+                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium">
+                  <span aria-hidden>✓</span> All present
+                </span>
+              );
+            }
+            return chips.flatMap((c, i) =>
+              i === 0 ? [c] : [<span key={`sep-${i}`} aria-hidden className="text-slate-400 dark:text-slate-600">·</span>, c]
+            );
+          })()}
         </div>
       </div>
 
@@ -2143,5 +2179,50 @@ function ShiftChangeButton({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Pulse-animated skeleton shown while /admin/attendance roll-call is
+ * loading. Mirrors the real layout — shifts-configured strip + four
+ * column cards each with a header tile + a handful of employee rows —
+ * so the page doesn't flash blank → reflow when data lands.
+ */
+function DailyAttendanceSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <div className="h-6 w-6 rounded-md bg-slate-200 dark:bg-slate-700" />
+          <div className="h-3 w-32 rounded bg-slate-200 dark:bg-slate-700" />
+        </div>
+        <div className="h-9 w-32 rounded-lg bg-slate-200 dark:bg-slate-700" />
+      </div>
+      <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden"
+          >
+            <div className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-700/60 px-4 py-3 space-y-2">
+              <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="h-7 w-16 rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="h-3 w-32 rounded bg-slate-200 dark:bg-slate-700" />
+            </div>
+            <div className="divide-y divide-slate-200/60 dark:divide-slate-700/60">
+              {[0, 1, 2].map((j) => (
+                <div key={j} className="flex items-center gap-3 px-4 py-3">
+                  <div className="h-9 w-9 shrink-0 rounded-full bg-slate-200 dark:bg-slate-700" />
+                  <div className="flex-1 space-y-1.5">
+                    <div className="h-3 w-2/3 rounded bg-slate-200 dark:bg-slate-700" />
+                    <div className="h-3 w-1/3 rounded bg-slate-200 dark:bg-slate-700" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
