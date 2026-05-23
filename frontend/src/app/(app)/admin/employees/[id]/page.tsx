@@ -571,6 +571,14 @@ export default function EmployeeDetailPage({
                 onChange={(v) => setForm({ ...form, date_of_joining: v })}
               />
               <EditField
+                label="Probation ends"
+                type="date"
+                value={form.probation_end_date}
+                onChange={(v) => setForm({ ...form, probation_end_date: v })}
+                placeholder=""
+                hint="Leave empty if not on probation. 90 days from joining is typical."
+              />
+              <EditField
                 label="PAN"
                 value={form.pan}
                 onChange={(v) =>

@@ -52,6 +52,9 @@ type EditState = {
   phone: string;
   employee_code: string;
   date_of_joining: string;
+  // ISO YYYY-MM-DD; empty string means "not on probation" / clear it.
+  // Sent through to PATCH /employees/:id which already accepts the field.
+  probation_end_date: string;
   pan: string;
   status: string;
   shift: string;
@@ -168,6 +171,7 @@ export default function EmployeesAdminPage() {
       phone: e.user?.phone || "",
       employee_code: e.employee_code,
       date_of_joining: e.date_of_joining,
+      probation_end_date: e.probation_end_date || "",
       pan: e.pan || "",
       status: e.status,
       shift: (e as Employee & { shift?: string }).shift || "morning",
@@ -179,7 +183,14 @@ export default function EmployeesAdminPage() {
     if (!editing) return;
     setBusy(true);
     try {
-      await api(`/employees/${editing.id}`, { method: "PATCH", body: editing });
+      // Normalise "" → null for the optional probation date so the
+      // backend stores a real NULL when the admin clears the field
+      // instead of trying to parse an empty string as a date.
+      const body = {
+        ...editing,
+        probation_end_date: editing.probation_end_date || null,
+      };
+      await api(`/employees/${editing.id}`, { method: "PATCH", body });
       setEditing(null);
       await load();
     } catch (err) {
@@ -718,6 +729,13 @@ function EditForm({
         value={state.date_of_joining}
         onChange={(v) => upd("date_of_joining", v)}
         type="date"
+      />
+      <Field
+        label="Probation ends"
+        value={state.probation_end_date}
+        onChange={(v) => upd("probation_end_date", v)}
+        type="date"
+        hint="Leave empty if not on probation. 90 days from joining is typical."
       />
       <Field label="PAN" value={state.pan} onChange={(v) => upd("pan", v)} />
 
