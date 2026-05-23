@@ -240,7 +240,7 @@ export default function DashboardPage() {
   }
 
   if (!data) {
-    return <div className="text-sm text-slate-600 dark:text-slate-400">Loading…</div>;
+    return <DashboardSkeleton />;
   }
 
   const latest = data.pay.latest_payslip;
@@ -248,15 +248,24 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-          {isOwner ? "Owner dashboard" : "Home"}
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          {isOwner
-            ? `Welcome back, ${me?.user.name.split(" ")[0]}. You run payroll for your team.`
-            : `Hi ${me?.user.name.split(" ")[0]} — here is your work info.`}
-        </p>
+      {/* Page header — small indigo dot + tighter headline so the
+          dashboard greets you with a touch of brand instead of plain
+          text. */}
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden
+          className="mt-1.5 hidden h-6 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-300 sm:block"
+        />
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            {isOwner ? "Owner dashboard" : "Home"}
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+            {isOwner
+              ? `Welcome back, ${me?.user.name.split(" ")[0]}. You run payroll for your team.`
+              : `Hi ${me?.user.name.split(" ")[0]} — here is your work info.`}
+          </p>
+        </div>
       </div>
 
       {/* Pending approvals strip removed 2026-05-18 — the dedicated
@@ -1024,24 +1033,79 @@ function StatTile({
           {active ? "▾" : "→"}
         </span>
       )}
-      <div className="text-[11px] uppercase tracking-wider opacity-80">{label}</div>
-      <div className="mt-1 text-xl sm:text-2xl font-semibold break-all">{value}</div>
-      {sub && <div className="mt-0.5 text-[11px] opacity-70">{sub}</div>}
+      <div className="text-[11px] font-medium uppercase tracking-wider opacity-70">{label}</div>
+      <div className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-tight break-all leading-none">
+        {value}
+      </div>
+      {sub && (
+        <div className="mt-2 text-[11px] leading-snug opacity-70">{sub}</div>
+      )}
     </>
   );
 
+  // Cards get slightly more breathing room (p-4 → p-4 sm:p-5) so the
+  // bigger value number has room to land, and rounded-xl → rounded-2xl
+  // to match the rest of the dashboard's card radius (consistent
+  // visual rhythm makes the page feel curated rather than ad-hoc).
+  const cls = `relative rounded-2xl border p-4 sm:p-5 ${palette}`;
+
   if (onClick) {
     return (
-      <button
-        type="button"
-        onClick={onClick}
-        className={`relative rounded-xl border p-4 ${palette} ${interactive}`}
-      >
+      <button type="button" onClick={onClick} className={`${cls} ${interactive}`}>
         {inner}
       </button>
     );
   }
-  return <div className={`relative rounded-xl border p-4 ${palette}`}>{inner}</div>;
+  return <div className={cls}>{inner}</div>;
+}
+
+/**
+ * Skeleton dashboard shown while the first /dashboard payload is in
+ * flight. Mirrors the real layout — 4 stat tiles + 2 wide cards —
+ * so the page doesn't reflow when data lands. Uses animate-pulse on
+ * generic slate blocks; no headers/labels because they would just
+ * flash and disappear once data shows up.
+ */
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      <div className="flex items-start gap-3">
+        <div className="hidden h-6 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700 sm:block mt-1.5" />
+        <div className="space-y-2">
+          <div className="h-6 w-44 rounded bg-slate-200 dark:bg-slate-700" />
+          <div className="h-4 w-72 rounded bg-slate-200 dark:bg-slate-700" />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5"
+          >
+            <div className="h-3 w-16 rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="mt-3 h-8 w-20 rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="mt-3 h-3 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {[0, 1].map((i) => (
+          <div
+            key={i}
+            className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5"
+          >
+            <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="mt-2 h-3 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="mt-5 space-y-2.5">
+              <div className="h-3 w-full rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="h-3 w-5/6 rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="h-3 w-4/6 rounded bg-slate-200 dark:bg-slate-700" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function DetailPanel({
@@ -1131,9 +1195,15 @@ function Card({
     <section
       className={`rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm ${className}`}
     >
-      <div className="mb-3">
-        <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
-        {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+      {/* Card header sits above a thin slate divider so the section
+          title visually anchors itself instead of floating into the
+          body. Two-line layout when subtitle exists keeps the heading
+          weight crisp. */}
+      <div className="mb-4 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+        <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          {title}
+        </h2>
+        {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
       </div>
       {children}
     </section>
