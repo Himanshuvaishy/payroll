@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import '../api.dart';
 import '../auth.dart';
 import '../i18n.dart';
+import '../services/update_checker.dart';
 import '../theme.dart';
+import '../widgets/update_available_sheet.dart';
 import 'admin/admin_daily_attendance.dart';
 import 'admin/admin_employees.dart';
 import 'admin/admin_pay_runs.dart';
@@ -31,6 +33,19 @@ class _HomeShellState extends State<HomeShell> {
     super.initState();
     _pollUnread();
     _pollTimer = Timer.periodic(const Duration(seconds: 45), (_) => _pollUnread());
+
+    // Check for an APK update on first frame after the shell mounts.
+    // Throttled to once / 6h in SharedPreferences so a kitchen staff
+    // member opening the app 30 times a day only checks once. Runs
+    // post-frame so the version manifest GET doesn't block the first
+    // paint of the dashboard.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybePromptUpdate());
+  }
+
+  Future<void> _maybePromptUpdate() async {
+    final update = await UpdateChecker.check();
+    if (update == null || !mounted) return;
+    await UpdateAvailableSheet.show(context, update);
   }
 
   @override
