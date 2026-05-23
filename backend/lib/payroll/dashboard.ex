@@ -250,7 +250,13 @@ defmodule Payroll.Dashboard do
     late_after_for_shift(scope, shift)
   end
 
-  defp late_after_for_shift(%Scope{company: company}, shift) do
+  @doc """
+  Resolve the late-after cutoff (HH:MM string in IST) for a given
+  shift code in the scoped company. Exposed because the
+  late-coming report aggregates across many employees and needs
+  the same resolution logic as the dashboard.
+  """
+  def late_after_for_shift(%Scope{company: company}, shift) do
     # New source of truth: the shifts table. Falls back to the
     # legacy Company.*_late_after_time columns for the four
     # original codes so anything we missed during the refactor

@@ -29,6 +29,11 @@ const navItems = [
 const adminItems = [
   { href: "/admin/employees", labelKey: "nav_employees", icon: "👥" },
   { href: "/admin/attendance", labelKey: "nav_daily_attendance", icon: "✓" },
+  // Cross-employee late-coming report — added 2026-05-23 so owners
+  // can spot chronic latecomers without drilling into 17 separate
+  // employee pages. Sits between daily attendance (today-only) and
+  // pay runs (monthly close) since that's the workflow order.
+  { href: "/admin/late-report", labelKey: "nav_late_report", icon: "🚦" },
   { href: "/admin/pay-runs", labelKey: "nav_pay_runs", icon: "💸" },
 ];
 
