@@ -142,6 +142,12 @@ defmodule PayrollWeb.Router do
     get "/admin/attendance/pending-reviews", AttendanceController, :pending_reviews
     post "/admin/attendance/logs/:id/review", AttendanceController, :review
 
+    # Multi-employee report aggregations. Today only late-coming;
+    # over time this scope grows to hold attendance-summary,
+    # leave-usage, etc. so each new report doesn't bloat
+    # AttendanceController.
+    get "/admin/reports/late", ReportController, :late_coming
+
     get "/pay-runs", PayrollController, :list_runs
     post "/pay-runs", PayrollController, :create_run
     post "/pay-runs/:id/generate", PayrollController, :generate
