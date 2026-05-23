@@ -199,13 +199,13 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Apply for leave')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text.rich(
+        Text.rich(
           TextSpan(
             children: [
               TextSpan(
                   text: 'Type of leave ',
-                  style: TextStyle(color: kSubText, fontSize: 12)),
-              TextSpan(
+                  style: TextStyle(color: context.pSubText, fontSize: 12)),
+              const TextSpan(
                   text: '*',
                   style: TextStyle(color: kRose, fontSize: 12)),
             ],
@@ -215,15 +215,15 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: kBg,
-            border: Border.all(color: kBorder),
+            color: context.pBg,
+            border: Border.all(color: context.pBorder),
             borderRadius: BorderRadius.circular(10),
           ),
           child: DropdownButton<int>(
             value: _typeId,
             isExpanded: true,
             underline: const SizedBox(),
-            dropdownColor: kBg,
+            dropdownColor: context.pBg,
             // Employees see Sick Leave + Other always, plus
             // Emergency Leave (EML) only if they've checked in today.
             // Backend re-validates on submit so this is purely UX.
@@ -244,7 +244,7 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
                           ? '🚨 ${t['name']}'
                           : t['name'].toString(),
                       style: TextStyle(
-                        color: isEml ? kRose : kText,
+                        color: isEml ? kRose : context.pText,
                         fontWeight: isEml ? FontWeight.w600 : FontWeight.normal,
                       ),
                     ),
@@ -277,13 +277,13 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: kBg,
-              border: Border.all(color: kBorder),
+              color: context.pBg,
+              border: Border.all(color: context.pBorder),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
               '$_workingDays working day(s) — Sundays and company holidays in this range are excluded from the count.',
-              style: const TextStyle(color: kSubText, fontSize: 11),
+              style: TextStyle(color: context.pSubText, fontSize: 11),
             ),
           ),
         ],
@@ -295,9 +295,9 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
         Text.rich(
           TextSpan(
             children: [
-              const TextSpan(
+              TextSpan(
                   text: 'Why',
-                  style: TextStyle(color: kSubText, fontSize: 12)),
+                  style: TextStyle(color: context.pSubText, fontSize: 12)),
               if (_isOther || _isEmergency)
                 const TextSpan(
                     text: ' *',
@@ -344,7 +344,7 @@ class _LeaveApplyScreenState extends State<LeaveApplyScreen> {
         decoration: InputDecoration(labelText: label),
         child: Text(
           value == null ? 'Pick a date' : DateFormat('d MMM yyyy').format(value),
-          style: TextStyle(color: value == null ? kSubText : kText),
+          style: TextStyle(color: value == null ? context.pSubText : context.pText),
         ),
       ),
     );

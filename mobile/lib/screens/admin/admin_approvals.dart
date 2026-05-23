@@ -144,7 +144,7 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
         .toList(growable: false);
 
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: context.pBg,
       appBar: AppBar(
         title: const Text('Approvals queue'),
       ),
@@ -271,8 +271,8 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
       child: Row(
         children: [
           Text(label,
-              style: const TextStyle(
-                  fontSize: 14, fontWeight: FontWeight.w700, color: kText)),
+              style: TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700, color: context.pText)),
           const SizedBox(width: 6),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -302,9 +302,9 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: kCard,
+        color: context.pCard,
         border: Border.all(
-            color: overdue ? kRose.withValues(alpha: 0.4) : kBorderSoft),
+            color: overdue ? kRose.withValues(alpha: 0.4) : context.pBorderSoft),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
@@ -313,14 +313,14 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
           primary,
           const SizedBox(height: 4),
           DefaultTextStyle(
-            style: const TextStyle(color: kSubText, fontSize: 11),
+            style: TextStyle(color: context.pSubText, fontSize: 11),
             child: detail,
           ),
           if (secondary != null && secondary.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text('"$secondary"',
-                style: const TextStyle(
-                    color: kSubText,
+                style: TextStyle(
+                    color: context.pSubText,
                     fontSize: 11,
                     fontStyle: FontStyle.italic)),
           ],
@@ -332,7 +332,7 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
                   : 'Pending ${hoursPending}h',
               style: TextStyle(
                   fontSize: 10,
-                  color: overdue ? kRose : kMuted,
+                  color: overdue ? kRose : context.pMuted,
                   fontWeight:
                       overdue ? FontWeight.w600 : FontWeight.normal),
             ),
@@ -360,13 +360,13 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
         const SizedBox(width: 6),
         Expanded(
           child: Text(name,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 13, color: kText),
+              style: TextStyle(
+                  fontWeight: FontWeight.w600, fontSize: 13, color: context.pText),
               overflow: TextOverflow.ellipsis),
         ),
         Text(code,
-            style: const TextStyle(
-                fontSize: 11, fontFamily: 'monospace', color: kMuted)),
+            style: TextStyle(
+                fontSize: 11, fontFamily: 'monospace', color: context.pMuted)),
       ]),
       detail: Wrap(
         spacing: 4,
@@ -423,13 +423,13 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
         const SizedBox(width: 6),
         Expanded(
           child: Text(name,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 13, color: kText),
+              style: TextStyle(
+                  fontWeight: FontWeight.w600, fontSize: 13, color: context.pText),
               overflow: TextOverflow.ellipsis),
         ),
         Text(code,
-            style: const TextStyle(
-                fontSize: 11, fontFamily: 'monospace', color: kMuted)),
+            style: TextStyle(
+                fontSize: 11, fontFamily: 'monospace', color: context.pMuted)),
       ]),
       detail: Wrap(
         spacing: 4,
@@ -486,13 +486,13 @@ class _AdminApprovalsScreenState extends State<AdminApprovalsScreen> {
         const SizedBox(width: 6),
         Expanded(
           child: Text(name,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 13, color: kText),
+              style: TextStyle(
+                  fontWeight: FontWeight.w600, fontSize: 13, color: context.pText),
               overflow: TextOverflow.ellipsis),
         ),
         Text(code,
-            style: const TextStyle(
-                fontSize: 11, fontFamily: 'monospace', color: kMuted)),
+            style: TextStyle(
+                fontSize: 11, fontFamily: 'monospace', color: context.pMuted)),
       ]),
       detail: Wrap(
         spacing: 4,

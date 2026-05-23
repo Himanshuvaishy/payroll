@@ -102,7 +102,7 @@ class _AdminFinanceContactsScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: context.pBg,
       appBar: AppBar(title: const Text('Finance contacts')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreate,
@@ -135,17 +135,17 @@ class _AdminFinanceContactsScreenState
                               Border.all(color: kAmber.withValues(alpha: 0.4)),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: const Text(
+                        child: Text(
                           'When you approve a reimbursement, every active contact here gets a WhatsApp / SMS with the claim details so they can pay externally and confirm back.',
-                          style: TextStyle(color: kSubText, fontSize: 12),
+                          style: TextStyle(color: context.pSubText, fontSize: 12),
                         ),
                       ),
                       if (_contacts.isEmpty)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.symmetric(vertical: 40),
                           child: Center(
                               child: Text('No finance contacts yet.',
-                                  style: TextStyle(color: kSubText))),
+                                  style: TextStyle(color: context.pSubText))),
                         )
                       else
                         ..._contacts.map((c) => Padding(
@@ -163,8 +163,8 @@ class _AdminFinanceContactsScreenState
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: kCard,
-        border: Border.all(color: kBorderSoft),
+        color: context.pCard,
+        border: Border.all(color: context.pBorderSoft),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -175,8 +175,8 @@ class _AdminFinanceContactsScreenState
               children: [
                 Row(children: [
                   Text(c['name'] as String,
-                      style: const TextStyle(
-                          color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+                      style: TextStyle(
+                          color: context.pText, fontSize: 15, fontWeight: FontWeight.w600)),
                   const SizedBox(width: 8),
                   Container(
                     padding:
@@ -184,12 +184,12 @@ class _AdminFinanceContactsScreenState
                     decoration: BoxDecoration(
                       color: active
                           ? kEmerald.withValues(alpha: 0.14)
-                          : kBorder.withValues(alpha: 0.4),
+                          : context.pBorder.withValues(alpha: 0.4),
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(active ? 'ACTIVE' : 'DISABLED',
                         style: TextStyle(
-                            color: active ? kEmeraldDark : kSubText,
+                            color: active ? kEmeraldDark : context.pSubText,
                             fontSize: 9,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.6)),
@@ -197,8 +197,8 @@ class _AdminFinanceContactsScreenState
                 ]),
                 const SizedBox(height: 2),
                 Text(c['phone'] as String,
-                    style: const TextStyle(
-                        color: kSubText, fontSize: 12, fontFamily: 'monospace')),
+                    style: TextStyle(
+                        color: context.pSubText, fontSize: 12, fontFamily: 'monospace')),
               ],
             ),
           ),
@@ -273,8 +273,8 @@ class _ContactFormSheetState extends State<_ContactFormSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
       child: Container(
-        decoration: const BoxDecoration(
-          color: kCard,
+        decoration: BoxDecoration(
+          color: context.pCard,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         padding: const EdgeInsets.all(20),
@@ -287,13 +287,13 @@ class _ContactFormSheetState extends State<_ContactFormSheet> {
                 width: 36,
                 height: 4,
                 decoration:
-                    BoxDecoration(color: kBorder, borderRadius: BorderRadius.circular(99)),
+                    BoxDecoration(color: context.pBorder, borderRadius: BorderRadius.circular(99)),
               ),
             ),
             const SizedBox(height: 16),
             Text(isEdit ? 'Edit contact' : 'New finance contact',
-                style: const TextStyle(
-                    color: kText, fontSize: 18, fontWeight: FontWeight.w700)),
+                style: TextStyle(
+                    color: context.pText, fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
             TextField(
               controller: _name,
@@ -310,8 +310,8 @@ class _ContactFormSheetState extends State<_ContactFormSheet> {
               ),
             ),
             const SizedBox(height: 6),
-            const Text('Include country code (+91 for India)',
-                style: TextStyle(color: kMuted, fontSize: 11)),
+            Text('Include country code (+91 for India)',
+                style: TextStyle(color: context.pMuted, fontSize: 11)),
             if (_err != null) ...[
               const SizedBox(height: 12),
               Container(

@@ -170,14 +170,14 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: context.pBg,
       appBar: AppBar(
         title: const Text('Invite an employee'),
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
             child: Text('Step ${_step + 1} of ${_stepLabels.length}',
-                style: const TextStyle(color: kMuted, fontSize: 12)),
+                style: TextStyle(color: context.pMuted, fontSize: 12)),
           ),
         ],
       ),
@@ -189,7 +189,7 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
                 ? kIndigo
                 : i == _step
                     ? kIndigoSoft
-                    : kBorderSoft;
+                    : context.pBorderSoft;
             return Expanded(
               child: Padding(
                 padding: EdgeInsets.only(right: i == _stepLabels.length - 1 ? 0 : 4),
@@ -202,7 +202,7 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
                   const SizedBox(height: 4),
                   Text(_stepLabels[i],
                       style: TextStyle(
-                          color: i == _step ? kIndigo : kMuted,
+                          color: i == _step ? kIndigo : context.pMuted,
                           fontSize: 9,
                           fontWeight: i == _step
                               ? FontWeight.w600
@@ -221,8 +221,8 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: kCard,
-            border: Border.all(color: kBorderSoft),
+            color: context.pCard,
+            border: Border.all(color: context.pBorderSoft),
             borderRadius: BorderRadius.circular(14),
           ),
           child: _stepBody(),
@@ -285,12 +285,12 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: kCard,
-                  border: Border.all(color: kBorderSoft),
+                  color: context.pCard,
+                  border: Border.all(color: context.pBorderSoft),
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Text(c,
-                    style: const TextStyle(color: kSubText, fontSize: 11)),
+                    style: TextStyle(color: context.pSubText, fontSize: 11)),
               ))
           .toList(),
     );
@@ -304,11 +304,11 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
           desc:
               'Enter a phone number, an email, or both. The invite link will be sent via SMS, email, or both — at least one is required.',
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(bottom: 4),
               child: Text('Phone',
                   style: TextStyle(
-                      color: kSubText,
+                      color: context.pSubText,
                       fontSize: 11,
                       fontWeight: FontWeight.w500)),
             ),
@@ -321,28 +321,28 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
                 hintText: '98XXXXXXXX  or  +91 98XXXXXXXX',
               ),
             ),
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 4),
               child: Text('Indian 10-digit numbers auto-prefix with +91.',
-                  style: TextStyle(color: kMuted, fontSize: 10)),
+                  style: TextStyle(color: context.pMuted, fontSize: 10)),
             ),
             const SizedBox(height: 14),
             Row(children: [
-              Expanded(child: Container(height: 1, color: kBorderSoft)),
-              const Padding(
+              Expanded(child: Container(height: 1, color: context.pBorderSoft)),
+              Padding(
                 padding: EdgeInsets.symmetric(horizontal: 10),
                 child: Text('AND / OR',
                     style: TextStyle(
-                        color: kMuted, fontSize: 9, letterSpacing: 1.2)),
+                        color: context.pMuted, fontSize: 9, letterSpacing: 1.2)),
               ),
-              Expanded(child: Container(height: 1, color: kBorderSoft)),
+              Expanded(child: Container(height: 1, color: context.pBorderSoft)),
             ]),
             const SizedBox(height: 14),
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(bottom: 4),
               child: Text('Email',
                   style: TextStyle(
-                      color: kSubText,
+                      color: context.pSubText,
                       fontSize: 11,
                       fontWeight: FontWeight.w500)),
             ),
@@ -354,11 +354,11 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
                 hintText: 'name@company.com',
               ),
             ),
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 4),
               child: Text(
                   'Useful for payslip delivery and password recovery later.',
-                  style: TextStyle(color: kMuted, fontSize: 10)),
+                  style: TextStyle(color: context.pMuted, fontSize: 10)),
             ),
           ]),
         );
@@ -501,7 +501,7 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
             onTap: _pickDate,
             child: InputDecorator(
               decoration: const InputDecoration(labelText: 'Date of joining'),
-              child: Text(_doj, style: const TextStyle(color: kText)),
+              child: Text(_doj, style: TextStyle(color: context.pText)),
             ),
           ),
         );
@@ -521,11 +521,11 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                  color: kBg, borderRadius: BorderRadius.circular(10)),
+                  color: context.pBg, borderRadius: BorderRadius.circular(10)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('SUMMARY',
+                Text('SUMMARY',
                     style: TextStyle(
-                        color: kMuted, fontSize: 9, letterSpacing: 1.2)),
+                        color: context.pMuted, fontSize: 9, letterSpacing: 1.2)),
                 const SizedBox(height: 8),
                 _reviewRow('Name', _name),
                 _reviewRow('Phone', hasPhone ? _phone : '—'),
@@ -557,9 +557,9 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(title,
           style:
-              const TextStyle(color: kText, fontSize: 18, fontWeight: FontWeight.w600)),
+              TextStyle(color: context.pText, fontSize: 18, fontWeight: FontWeight.w600)),
       const SizedBox(height: 4),
-      Text(desc, style: const TextStyle(color: kSubText, fontSize: 12)),
+      Text(desc, style: TextStyle(color: context.pSubText, fontSize: 12)),
       const SizedBox(height: 14),
       child,
     ]);
@@ -569,13 +569,13 @@ class _AdminInviteScreenState extends State<AdminInviteScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(children: [
-        Text(label, style: const TextStyle(color: kMuted, fontSize: 12)),
+        Text(label, style: TextStyle(color: context.pMuted, fontSize: 12)),
         const Spacer(),
         Flexible(
             child: Text(value,
                 textAlign: TextAlign.right,
-                style: const TextStyle(
-                    color: kText,
+                style: TextStyle(
+                    color: context.pText,
                     fontSize: 12,
                     fontWeight: FontWeight.w500))),
       ]),

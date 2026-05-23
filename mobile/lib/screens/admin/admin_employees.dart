@@ -48,7 +48,7 @@ class _AdminEmployeesScreenState extends State<AdminEmployeesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: context.pBg,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           final created = await Navigator.push<bool>(context,
@@ -97,8 +97,8 @@ class _AdminEmployeesScreenState extends State<AdminEmployeesScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: kCard,
-        border: Border.all(color: kBorderSoft),
+        color: context.pCard,
+        border: Border.all(color: context.pBorderSoft),
         borderRadius: BorderRadius.circular(12),
       ),
       child: ListTile(
@@ -110,20 +110,20 @@ class _AdminEmployeesScreenState extends State<AdminEmployeesScreen> {
                   color: kIndigo, fontWeight: FontWeight.w600)),
         ),
         title: Text(name,
-            style: const TextStyle(
-                color: kText, fontWeight: FontWeight.w500, fontSize: 14)),
+            style: TextStyle(
+                color: context.pText, fontWeight: FontWeight.w500, fontSize: 14)),
         subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('$code · ${shift.isEmpty ? "—" : shift}',
-              style: const TextStyle(color: kMuted, fontSize: 11)),
+              style: TextStyle(color: context.pMuted, fontSize: 11)),
           if (email != null && email.isNotEmpty)
             Text(email,
-                style: const TextStyle(color: kSubText, fontSize: 11),
+                style: TextStyle(color: context.pSubText, fontSize: 11),
                 overflow: TextOverflow.ellipsis)
           else if (phone != null && phone.isNotEmpty)
             Text(phone,
-                style: const TextStyle(color: kSubText, fontSize: 11)),
+                style: TextStyle(color: context.pSubText, fontSize: 11)),
         ]),
-        trailing: const Icon(Icons.chevron_right, color: kMuted),
+        trailing: Icon(Icons.chevron_right, color: context.pMuted),
         onTap: () {
           Navigator.push(context,
               MaterialPageRoute(

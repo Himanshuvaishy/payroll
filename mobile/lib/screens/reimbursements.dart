@@ -141,7 +141,7 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
     final isAdmin = me?.isAdmin == true;
 
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: context.pBg,
       appBar: AppBar(
         title: const Text('Reimbursements'),
         actions: [
@@ -212,17 +212,17 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
   List<Widget> _buildAdminBody() {
     if (_rollups.isEmpty) {
       return [
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(vertical: 40),
-          child: Center(child: Text('No claims submitted yet.', style: TextStyle(color: kSubText))),
+          child: Center(child: Text('No claims submitted yet.', style: TextStyle(color: context.pSubText))),
         ),
       ];
     }
     return [
-      const Padding(
+      Padding(
         padding: EdgeInsets.only(left: 4, bottom: 8),
         child: Text('By employee',
-            style: TextStyle(color: kSubText, fontSize: 12, fontWeight: FontWeight.w600)),
+            style: TextStyle(color: context.pSubText, fontSize: 12, fontWeight: FontWeight.w600)),
       ),
       ..._rollups.map(_rollupCard),
     ];
@@ -240,8 +240,8 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: kCard,
-        border: Border.all(color: kBorderSoft),
+        color: context.pCard,
+        border: Border.all(color: context.pBorderSoft),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
@@ -257,19 +257,19 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
                 children: [
                   Row(children: [
                     Icon(isOpen ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
-                        size: 20, color: kMuted),
+                        size: 20, color: context.pMuted),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(name,
-                              style: const TextStyle(
-                                  color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+                              style: TextStyle(
+                                  color: context.pText, fontSize: 15, fontWeight: FontWeight.w600)),
                           if (code.isNotEmpty)
                             Text(code,
-                                style: const TextStyle(
-                                    color: kSubText, fontSize: 11, fontFamily: 'monospace')),
+                                style: TextStyle(
+                                    color: context.pSubText, fontSize: 11, fontFamily: 'monospace')),
                         ],
                       ),
                     ),
@@ -277,10 +277,10 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text('₹${_inr(totalAmt)}',
-                            style: const TextStyle(
-                                color: kText, fontSize: 16, fontWeight: FontWeight.w700)),
+                            style: TextStyle(
+                                color: context.pText, fontSize: 16, fontWeight: FontWeight.w700)),
                         Text('$totalCount claim${totalCount == 1 ? '' : 's'}',
-                            style: const TextStyle(color: kMuted, fontSize: 11)),
+                            style: TextStyle(color: context.pMuted, fontSize: 11)),
                       ],
                     ),
                   ]),
@@ -288,24 +288,24 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
                   _RollupChips(r: r),
                   const SizedBox(height: 4),
                   Text('Last claim: ${_formatDate(r['last_claim_at'] as String?)}',
-                      style: const TextStyle(color: kMuted, fontSize: 11)),
+                      style: TextStyle(color: context.pMuted, fontSize: 11)),
                 ],
               ),
             ),
           ),
           if (isOpen) ...[
-            const Divider(height: 1, color: kBorderSoft),
+            Divider(height: 1, color: context.pBorderSoft),
             Padding(
               padding: const EdgeInsets.all(12),
               child: claims == null
-                  ? const Padding(
+                  ? Padding(
                       padding: EdgeInsets.symmetric(vertical: 8),
                       child: Text('Loading claims…',
-                          style: TextStyle(color: kMuted, fontSize: 12)),
+                          style: TextStyle(color: context.pMuted, fontSize: 12)),
                     )
                   : claims.isEmpty
-                      ? const Text('No claims to show.',
-                          style: TextStyle(color: kMuted, fontSize: 12))
+                      ? Text('No claims to show.',
+                          style: TextStyle(color: context.pMuted, fontSize: 12))
                       : Column(
                           children: claims
                               .map((c) => _claimDetailCard(c, adminActions: true))
@@ -322,19 +322,19 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
   List<Widget> _buildEmployeeBody() {
     if (_myClaims.isEmpty) {
       return [
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(vertical: 40),
           child: Center(
               child: Text('You haven\'t filed any claim yet.\nTap "New claim" below to start.',
-                  textAlign: TextAlign.center, style: TextStyle(color: kSubText))),
+                  textAlign: TextAlign.center, style: TextStyle(color: context.pSubText))),
         ),
       ];
     }
     return [
-      const Padding(
+      Padding(
         padding: EdgeInsets.only(left: 4, bottom: 8),
         child: Text('Past requests',
-            style: TextStyle(color: kSubText, fontSize: 12, fontWeight: FontWeight.w600)),
+            style: TextStyle(color: context.pSubText, fontSize: 12, fontWeight: FontWeight.w600)),
       ),
       ..._myClaims.map((c) => _claimDetailCard(c, adminActions: false)),
     ];
@@ -361,8 +361,8 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: kCard,
-        border: Border.all(color: kBorderSoft),
+        color: context.pCard,
+        border: Border.all(color: context.pBorderSoft),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -377,21 +377,21 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(typeName,
-                      style: const TextStyle(
-                          color: kText, fontSize: 14, fontWeight: FontWeight.w600)),
+                      style: TextStyle(
+                          color: context.pText, fontSize: 14, fontWeight: FontWeight.w600)),
                   _StatusPill(status: status),
                   Text(_formatDate(expenseDate ?? insertedAt),
-                      style: const TextStyle(color: kMuted, fontSize: 11)),
+                      style: TextStyle(color: context.pMuted, fontSize: 11)),
                 ],
               ),
             ),
             Text('₹${_inr(amount)}',
-                style: const TextStyle(
-                    color: kText, fontSize: 15, fontWeight: FontWeight.w700)),
+                style: TextStyle(
+                    color: context.pText, fontSize: 15, fontWeight: FontWeight.w700)),
           ]),
           if (desc != null && desc.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(desc, style: const TextStyle(color: kSubText, fontSize: 12)),
+            Text(desc, style: TextStyle(color: context.pSubText, fontSize: 12)),
           ],
           if (details != null && details.isNotEmpty)
             Padding(
@@ -437,17 +437,17 @@ class _ReimbursementsScreenState extends State<ReimbursementsScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
           color: const Color(0xFFF1F5F9),
-          border: Border.all(color: kBorderSoft),
+          border: Border.all(color: context.pBorderSoft),
           borderRadius: BorderRadius.circular(6),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.attach_file, size: 12, color: kSubText),
+          Icon(Icons.attach_file, size: 12, color: context.pSubText),
           const SizedBox(width: 4),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 140),
             child: Text(title,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: kSubText, fontSize: 11)),
+                style: TextStyle(color: context.pSubText, fontSize: 11)),
           ),
         ]),
       ),
@@ -660,7 +660,7 @@ class _RollupChips extends StatelessWidget {
       ));
     }
     if (chips.isEmpty) {
-      return const Text('—', style: TextStyle(color: kMuted, fontSize: 11));
+      return Text('—', style: TextStyle(color: context.pMuted, fontSize: 11));
     }
     return Wrap(spacing: 6, runSpacing: 4, children: chips);
   }
@@ -685,51 +685,51 @@ class _TypeDetails extends StatelessWidget {
       case 'travel':
         if (_has('from')) children.add(_locChip(details['from'].toString()));
         if (_has('from') && _has('to'))
-          children.add(const Icon(Icons.arrow_forward, size: 14, color: kMuted));
+          children.add(Icon(Icons.arrow_forward, size: 14, color: context.pMuted));
         if (_has('to')) children.add(_locChip(details['to'].toString()));
         if (_has('mode')) children.add(_pill('🚕 ${details['mode']}', kIndigo));
         if (_has('travel_date'))
-          children.add(_pill('📅 ${_formatDate(details['travel_date'])}', kMuted));
+          children.add(_pill('📅 ${_formatDate(details['travel_date'])}', context.pMuted));
         if (_has('round_trip')) {
           final isRound = details['round_trip'] == true;
           children.add(_pill(isRound ? '↔ Round trip' : '→ One way',
-              isRound ? kEmeraldDark : kMuted));
+              isRound ? kEmeraldDark : context.pMuted));
         }
         break;
 
       case 'food':
         if (_has('meal_type')) children.add(_pill('🍽 ${details['meal_type']}', kIndigo));
-        if (_has('people')) children.add(_pill('👥 ${details['people']}', kMuted));
+        if (_has('people')) children.add(_pill('👥 ${details['people']}', context.pMuted));
         if (_has('restaurant'))
-          children.add(_textRun('@ ${details['restaurant']}'));
+          children.add(_textRun(context, '@ ${details['restaurant']}'));
         break;
 
       case 'fuel':
         if (_has('vehicle_type'))
           children.add(_pill('🚗 ${details['vehicle_type']}', kIndigo));
-        if (_has('fuel_type')) children.add(_pill('⛽ ${details['fuel_type']}', kMuted));
+        if (_has('fuel_type')) children.add(_pill('⛽ ${details['fuel_type']}', context.pMuted));
         if (_has('distance_km'))
-          children.add(_pill('📏 ${details['distance_km']} km', kMuted));
+          children.add(_pill('📏 ${details['distance_km']} km', context.pMuted));
         break;
 
       case 'hotel':
         if (_has('hotel_name'))
           children.add(_pill('🏨 ${details['hotel_name']}', kIndigo));
-        if (_has('city')) children.add(_pill('📍 ${details['city']}', kMuted));
-        if (_has('purpose')) children.add(_pill(details['purpose'].toString(), kMuted));
+        if (_has('city')) children.add(_pill('📍 ${details['city']}', context.pMuted));
+        if (_has('purpose')) children.add(_pill(details['purpose'].toString(), context.pMuted));
         break;
 
       case 'medical':
         if (_has('nature')) children.add(_pill('🩺 ${details['nature']}', kIndigo));
         if (_has('provider'))
-          children.add(_textRun('@ ${details['provider']}'));
+          children.add(_textRun(context, '@ ${details['provider']}'));
         break;
 
       case 'telephone':
         if (_has('billing_month'))
           children.add(_pill('📅 ${_formatDate(details['billing_month'])}', kIndigo));
-        if (_has('provider')) children.add(_pill('📞 ${details['provider']}', kMuted));
-        if (_has('plan')) children.add(_pill(details['plan'].toString(), kMuted));
+        if (_has('provider')) children.add(_pill('📞 ${details['provider']}', context.pMuted));
+        if (_has('plan')) children.add(_pill(details['plan'].toString(), context.pMuted));
         break;
 
       case 'other':
@@ -739,11 +739,11 @@ class _TypeDetails extends StatelessWidget {
             decoration: BoxDecoration(
               color: const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(8),
-              border: const Border(left: BorderSide(color: kBorder, width: 3)),
+              border: Border(left: BorderSide(color: context.pBorder, width: 3)),
             ),
             child: Text('"${details['purpose']}"',
-                style: const TextStyle(
-                    color: kSubText, fontSize: 12, fontStyle: FontStyle.italic)),
+                style: TextStyle(
+                    color: context.pSubText, fontSize: 12, fontStyle: FontStyle.italic)),
           );
         }
         break;
@@ -752,7 +752,7 @@ class _TypeDetails extends StatelessWidget {
         details.forEach((k, v) {
           if (v == null || v == '') return;
           children.add(Text('${_humanize(k)}: $v',
-              style: const TextStyle(color: kSubText, fontSize: 11)));
+              style: TextStyle(color: context.pSubText, fontSize: 11)));
         });
     }
 
@@ -786,8 +786,11 @@ class _TypeDetails extends StatelessWidget {
             style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
       );
 
-  Widget _textRun(String s) =>
-      Text(s, style: const TextStyle(color: kSubText, fontSize: 12));
+  // Takes context as a parameter so the muted text colour follows
+  // the active ThemeMode. Earlier this used `kSubText` which was a
+  // compile-time slate-600 — invisible in dark mode.
+  Widget _textRun(BuildContext context, String s) =>
+      Text(s, style: TextStyle(color: context.pSubText, fontSize: 12));
 
   String _humanize(String k) {
     return k.replaceAll('_', ' ').split(' ').map((p) {
@@ -925,8 +928,8 @@ class _CreateClaimSheetState extends State<_CreateClaimSheet> {
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
       child: Container(
         constraints: BoxConstraints(maxHeight: media.size.height * 0.92),
-        decoration: const BoxDecoration(
-          color: kCard,
+        decoration: BoxDecoration(
+          color: context.pCard,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: Column(
@@ -937,7 +940,7 @@ class _CreateClaimSheetState extends State<_CreateClaimSheet> {
               width: 36,
               height: 4,
               decoration: BoxDecoration(
-                color: kBorder,
+                color: context.pBorder,
                 borderRadius: BorderRadius.circular(99),
               ),
             ),
@@ -948,10 +951,10 @@ class _CreateClaimSheetState extends State<_CreateClaimSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Claim a reimbursement',
                       style: TextStyle(
-                          color: kText, fontSize: 18, fontWeight: FontWeight.w700),
+                          color: context.pText, fontSize: 18, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 14),
                     DropdownButtonFormField<Map<String, dynamic>>(
@@ -1067,11 +1070,11 @@ class _CreateClaimSheetState extends State<_CreateClaimSheet> {
                                   ),
                                   Text(
                                       '${(e.value.lengthSync() / 1024).toStringAsFixed(0)} KB',
-                                      style: const TextStyle(
-                                          fontSize: 11, color: kMuted)),
+                                      style: TextStyle(
+                                          fontSize: 11, color: context.pMuted)),
                                   IconButton(
-                                    icon: const Icon(Icons.close,
-                                        size: 16, color: kMuted),
+                                    icon: Icon(Icons.close,
+                                        size: 16, color: context.pMuted),
                                     onPressed: () => _removeFile(e.key),
                                   ),
                                 ]),
@@ -1080,8 +1083,8 @@ class _CreateClaimSheetState extends State<_CreateClaimSheet> {
                       ]),
                     ),
                     const SizedBox(height: 6),
-                    const Text('Receipts up to 5 MB each (JPG, PNG, WEBP, PDF)',
-                        style: TextStyle(color: kMuted, fontSize: 11)),
+                    Text('Receipts up to 5 MB each (JPG, PNG, WEBP, PDF)',
+                        style: TextStyle(color: context.pMuted, fontSize: 11)),
                     if (_err != null) ...[
                       const SizedBox(height: 12),
                       Container(

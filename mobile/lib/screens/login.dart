@@ -212,10 +212,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        const Expanded(
+                        Expanded(
                           child: Text("Amigo's PayRoll",
                               style: TextStyle(
-                                  color: kText,
+                                  color: context.pText,
                                   fontWeight: FontWeight.w600,
                                   fontSize: 18)),
                         ),
@@ -241,15 +241,15 @@ class _LoginScreenState extends State<LoginScreen> {
                               letterSpacing: 1.2)),
                     ),
                     const SizedBox(height: 12),
-                    const Text("Amigo's PayRoll",
+                    Text("Amigo's PayRoll",
                         style: TextStyle(
-                            color: kText,
+                            color: context.pText,
                             fontSize: 28,
                             fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
-                    const Text(
+                    Text(
                         'Payroll, attendance & leave — made simple.',
-                        style: TextStyle(color: kSubText, fontSize: 13)),
+                        style: TextStyle(color: context.pSubText, fontSize: 13)),
                   ],
                 ),
               ),
@@ -282,12 +282,12 @@ class _LoginScreenState extends State<LoginScreen> {
       children: [
         Text(t.tr('Welcome back'),
             style:
-                const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: kText)),
+                TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: context.pText)),
         const SizedBox(height: 6),
         Text(
             t.tr(
                 'Sign in to mark your attendance, apply for leave, and check your salary.'),
-            style: const TextStyle(color: kSubText, fontSize: 13)),
+            style: TextStyle(color: context.pSubText, fontSize: 13)),
         const SizedBox(height: 18),
 
         // Phone-first layout (default). Email field is hidden behind a
@@ -295,9 +295,9 @@ class _LoginScreenState extends State<LoginScreen> {
         // don't have email and shouldn't see that input at all.
         if (_signInMethod == _SignInMethod.phone) ...[
           Text('📱  ${t.tr('Mobile number')}',
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 12,
-                  color: kSubText,
+                  color: context.pSubText,
                   fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           TextField(
@@ -318,12 +318,12 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           const SizedBox(height: 6),
           Text(t.tr("We'll send a 6-digit code via SMS."),
-              style: const TextStyle(color: kMuted, fontSize: 11)),
+              style: TextStyle(color: context.pMuted, fontSize: 11)),
         ] else ...[
           Text('✉  ${t.tr('Email address')}',
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 12,
-                  color: kSubText,
+                  color: context.pSubText,
                   fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           TextField(
@@ -343,7 +343,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           const SizedBox(height: 6),
           Text(t.tr("We'll ask for your password on the next step."),
-              style: const TextStyle(color: kMuted, fontSize: 11)),
+              style: TextStyle(color: context.pMuted, fontSize: 11)),
         ],
 
         const SizedBox(height: 18),
@@ -388,7 +388,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _passwordStep() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Signing in as ${_identifier.text}',
-          style: const TextStyle(color: kSubText, fontSize: 13)),
+          style: TextStyle(color: context.pSubText, fontSize: 13)),
       const SizedBox(height: 12),
       TextField(
         controller: _password,
@@ -424,7 +424,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _otpStep() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Code sent to ${_identifier.text}',
-          style: const TextStyle(color: kSubText, fontSize: 13)),
+          style: TextStyle(color: context.pSubText, fontSize: 13)),
       const SizedBox(height: 12),
       TextField(
         controller: _code,
@@ -433,7 +433,7 @@ class _LoginScreenState extends State<LoginScreen> {
         autofocus: true,
         maxLength: 6,
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 24, letterSpacing: 8, color: kText),
+        style: TextStyle(fontSize: 24, letterSpacing: 8, color: context.pText),
       ),
       const SizedBox(height: 8),
       _bigBtn(_busy ? 'Verifying…' : 'Verify & sign in',
@@ -446,7 +446,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _signupStep() {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Phone ${_identifier.text} verified ✓ — tell us who you are.',
-          style: const TextStyle(color: kSubText, fontSize: 13)),
+          style: TextStyle(color: context.pSubText, fontSize: 13)),
       const SizedBox(height: 12),
       TextField(
         controller: _name,
@@ -462,9 +462,9 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
       const SizedBox(height: 6),
-      const Text(
+      Text(
           "You'll be the Owner. Add employees from the dashboard.",
-          style: TextStyle(color: kMuted, fontSize: 11)),
+          style: TextStyle(color: context.pMuted, fontSize: 11)),
       const SizedBox(height: 16),
       _bigBtn(_busy ? 'Creating account…' : 'Create account & sign in',
           _busy ? null : _onSignup),
@@ -512,16 +512,16 @@ class _LangDropdown extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        border: Border.all(color: kBorder),
+        border: Border.all(color: context.pBorder),
         borderRadius: BorderRadius.circular(8),
-        color: kCard,
+        color: context.pCard,
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<Lang>(
           value: current,
           isDense: true,
           icon: const Icon(Icons.arrow_drop_down, size: 18),
-          style: const TextStyle(fontSize: 12, color: kText),
+          style: TextStyle(fontSize: 12, color: context.pText),
           // The picker labels themselves stay in each language's native
           // script regardless of the current language — so the user always
           // recognises their option.

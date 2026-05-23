@@ -138,9 +138,9 @@ class _AdminPayRunsScreenState extends State<AdminPayRunsScreen> {
         child: ListView(padding: const EdgeInsets.all(16), children: [
           Text('Pay Runs', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 4),
-          const Text(
+          Text(
               'Monthly payroll cycles. Tap a run to see all payslips. Use the menu (⋮) on each row to generate or lock.',
-              style: TextStyle(color: kSubText, fontSize: 12)),
+              style: TextStyle(color: context.pSubText, fontSize: 12)),
           const SizedBox(height: 16),
           if (_loading)
             const Padding(
@@ -149,11 +149,11 @@ class _AdminPayRunsScreenState extends State<AdminPayRunsScreen> {
           if (!_loading)
             for (final r in _runs) _runCard(r),
           if (!_loading && _runs.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(40),
               child: Center(
                   child: Text('No pay runs yet.',
-                      style: TextStyle(color: kSubText))),
+                      style: TextStyle(color: context.pSubText))),
             ),
         ]),
       ),
@@ -163,7 +163,7 @@ class _AdminPayRunsScreenState extends State<AdminPayRunsScreen> {
   Widget _runCard(Map<String, dynamic> r) {
     final start = DateTime.parse(r['period_start'].toString());
     final status = r['status']?.toString() ?? 'draft';
-    Color tone = kMuted;
+    Color tone = context.pMuted;
     if (status == 'locked') tone = kIndigo;
     if (status == 'paid') tone = kEmerald;
     if (status == 'draft') tone = kAmber;
@@ -171,16 +171,16 @@ class _AdminPayRunsScreenState extends State<AdminPayRunsScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: kCard,
-        border: Border.all(color: kBorderSoft),
+        color: context.pCard,
+        border: Border.all(color: context.pBorderSoft),
         borderRadius: BorderRadius.circular(12),
       ),
       child: ListTile(
         title: Text(DateFormat('MMMM yyyy').format(start),
-            style: const TextStyle(
-                color: kText, fontWeight: FontWeight.w600)),
+            style: TextStyle(
+                color: context.pText, fontWeight: FontWeight.w600)),
         subtitle: Text('${r['period_start']} → ${r['period_end']}',
-            style: const TextStyle(color: kMuted, fontSize: 11)),
+            style: TextStyle(color: context.pMuted, fontSize: 11)),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -192,7 +192,7 @@ class _AdminPayRunsScreenState extends State<AdminPayRunsScreen> {
           ),
           if (status != 'locked' && status != 'paid')
             PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert, color: kMuted, size: 20),
+              icon: Icon(Icons.more_vert, color: context.pMuted, size: 20),
               onSelected: (v) async {
                 if (v == 'generate') await _generate(r);
                 if (v == 'lock') await _lock(r);
@@ -207,9 +207,9 @@ class _AdminPayRunsScreenState extends State<AdminPayRunsScreen> {
               ],
             )
           else
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(left: 6),
-              child: Icon(Icons.chevron_right, color: kMuted),
+              child: Icon(Icons.chevron_right, color: context.pMuted),
             ),
         ]),
         onTap: () {
@@ -258,7 +258,7 @@ class _PayRunDetailScreenState extends State<_PayRunDetailScreen> {
         0, (s, p) => s + (num.tryParse(p['gross'].toString()) ?? 0));
 
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: context.pBg,
       appBar: AppBar(
         title: Text(DateFormat('MMMM yyyy').format(start)),
       ),
@@ -268,13 +268,13 @@ class _PayRunDetailScreenState extends State<_PayRunDetailScreen> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                    color: kCard,
-                    border: Border.all(color: kBorderSoft),
+                    color: context.pCard,
+                    border: Border.all(color: context.pBorderSoft),
                     borderRadius: BorderRadius.circular(12)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('TOTAL NET PAYOUT',
+                  Text('TOTAL NET PAYOUT',
                       style: TextStyle(
-                          color: kMuted,
+                          color: context.pMuted,
                           fontSize: 10,
                           letterSpacing: 1.2)),
                   const SizedBox(height: 6),
@@ -285,13 +285,13 @@ class _PayRunDetailScreenState extends State<_PayRunDetailScreen> {
                           fontWeight: FontWeight.w700)),
                   Text(
                       '${_slips.length} payslip(s) · gross ${fmtRupees(totalGross)}',
-                      style: const TextStyle(color: kMuted, fontSize: 11)),
+                      style: TextStyle(color: context.pMuted, fontSize: 11)),
                 ]),
               ),
               const SizedBox(height: 16),
-              const Text('PAYSLIPS',
+              Text('PAYSLIPS',
                   style: TextStyle(
-                      color: kMuted, fontSize: 10, letterSpacing: 1.2)),
+                      color: context.pMuted, fontSize: 10, letterSpacing: 1.2)),
               const SizedBox(height: 8),
               for (final p in _slips) _slipRow(p),
             ]),
@@ -306,14 +306,14 @@ class _PayRunDetailScreenState extends State<_PayRunDetailScreen> {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-          color: kCard,
-          border: Border.all(color: kBorderSoft),
+          color: context.pCard,
+          border: Border.all(color: context.pBorderSoft),
           borderRadius: BorderRadius.circular(10)),
       child: Row(children: [
         Expanded(
             child: Text(code,
-                style: const TextStyle(
-                    color: kText, fontFamily: 'monospace', fontSize: 13))),
+                style: TextStyle(
+                    color: context.pText, fontFamily: 'monospace', fontSize: 13))),
         Text(fmtRupees(net),
             style: const TextStyle(
                 color: kEmeraldDark, fontWeight: FontWeight.w600)),

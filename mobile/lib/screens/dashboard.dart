@@ -298,7 +298,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       label: t.tr('Days late'),
       value: '$lateCount',
       sub: lateCount > 0 ? t.tr('Tap to see why') : t.tr('Tap to open'),
-      tone: lateCount > 0 ? kAmber : kMuted,
+      tone: lateCount > 0 ? kAmber : context.pMuted,
       onTap: () =>
           setState(() => _detail = _detail == 'late' ? null : 'late'),
       active: _detail == 'late',
@@ -315,7 +315,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       sub: absentRecords > 0
           ? '$absentRecords ${t.tr('records')} · ${t.tr('Tap for reasons')}'
           : t.tr('Tap to view'),
-      tone: absentRecords > 0 ? kRose : kMuted,
+      tone: absentRecords > 0 ? kRose : context.pMuted,
       onTap: () =>
           setState(() => _detail = _detail == 'absent' ? null : 'absent'),
       active: _detail == 'absent',
@@ -389,7 +389,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           label: t.tr('Approvals queue'),
           value: '$total',
           sub: subParts.isEmpty ? t.tr('company-wide') : subParts.join(' · '),
-          tone: total > 0 ? kRose : kMuted,
+          tone: total > 0 ? kRose : context.pMuted,
           onTap: openApprovals,
         ),
         _statTile(
@@ -405,7 +405,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           label: t.tr('Pay runs'),
           value: '—',
           sub: t.tr('generate payslips'),
-          tone: kMuted,
+          tone: context.pMuted,
           onTap: widget.onChangeTab == null
               ? null
               : () => widget.onChangeTab!(tabPayRuns),
@@ -414,7 +414,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           label: t.tr('Tax projection'),
           value: '—',
           sub: t.tr('all employees'),
-          tone: kMuted,
+          tone: context.pMuted,
           // Tax has no bottom-nav tab — push it as a route. The screen
           // already supports the admin/owner view internally.
           onTap: () => context.push('/tax'),
@@ -455,13 +455,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                 child: Text(
                   label.toUpperCase(),
-                  style: const TextStyle(
-                      color: kMuted, fontSize: 10, letterSpacing: 1.1),
+                  style: TextStyle(
+                      color: context.pMuted, fontSize: 10, letterSpacing: 1.1),
                 ),
               ),
               if (onTap != null)
                 Icon(active ? Icons.keyboard_arrow_up : Icons.chevron_right,
-                    size: 16, color: kMuted),
+                    size: 16, color: context.pMuted),
             ],
           ),
           const SizedBox(height: 6),
@@ -476,7 +476,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(sub,
-                  style: const TextStyle(color: kSubText, fontSize: 10),
+                  style: TextStyle(color: context.pSubText, fontSize: 10),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis),
             ),
@@ -541,8 +541,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               margin: const EdgeInsets.only(bottom: 6),
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
               decoration: BoxDecoration(
-                color: kCard,
-                border: Border.all(color: kBorderSoft),
+                color: context.pCard,
+                border: Border.all(color: context.pBorderSoft),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(children: [
@@ -552,8 +552,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     children: [
                       Text(
                         '$type · $dateLabel',
-                        style: const TextStyle(
-                          color: kText,
+                        style: TextStyle(
+                          color: context.pText,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
@@ -561,7 +561,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       Text(
                         '$days ${t.tr('day')}${num.tryParse(days) != null && num.parse(days) > 1 ? 's' : ''}',
                         style:
-                            const TextStyle(color: kSubText, fontSize: 11),
+                            TextStyle(color: context.pSubText, fontSize: 11),
                       ),
                     ],
                   ),
@@ -617,8 +617,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               children: [
                 Text(
                   '${t.tr('Today is a holiday')} — $name',
-                  style: const TextStyle(
-                    color: kText,
+                  style: TextStyle(
+                    color: context.pText,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -626,7 +626,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(height: 2),
                 Text(
                   t.tr('Declared by your admin. No check-in needed.'),
-                  style: const TextStyle(color: kSubText, fontSize: 12),
+                  style: TextStyle(color: context.pSubText, fontSize: 12),
                 ),
               ],
             ),
@@ -645,8 +645,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: kCard,
-        border: Border.all(color: kBorder),
+        color: context.pCard,
+        border: Border.all(color: context.pBorder),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
@@ -654,8 +654,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           Text(
             t.tr('Upcoming holidays'),
-            style: const TextStyle(
-              color: kSubText,
+            style: TextStyle(
+              color: context.pSubText,
               fontSize: 11,
               letterSpacing: 0.8,
               fontWeight: FontWeight.w600,
@@ -677,7 +677,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 child: Text(
                   '$name · $date',
-                  style: const TextStyle(color: kText, fontSize: 11),
+                  style: TextStyle(color: context.pText, fontSize: 11),
                 ),
               );
             }).toList(),
@@ -740,8 +740,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 margin: const EdgeInsets.symmetric(vertical: 4),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: kCard,
-                  border: Border.all(color: kBorderSoft),
+                  color: context.pCard,
+                  border: Border.all(color: context.pBorderSoft),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Row(children: [
@@ -754,12 +754,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 fontWeight: FontWeight.w600, fontSize: 13)),
                         Text(
                           '${a['start_date']} → ${a['end_date']} · ${a['days']} ${t.tr('day(s)')}',
-                          style: const TextStyle(color: kSubText, fontSize: 11),
+                          style: TextStyle(color: context.pSubText, fontSize: 11),
                         ),
                       ],
                     ),
                   ),
-                  const Icon(Icons.chevron_right, size: 18, color: kMuted),
+                  Icon(Icons.chevron_right, size: 18, color: context.pMuted),
                 ]),
               ),
             );
@@ -824,7 +824,7 @@ class _LateDetailPanel extends StatelessWidget {
     final t = I18n.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: kCard,
+        color: context.pCard,
         border: Border.all(color: kIndigo.withValues(alpha: 0.5)),
         borderRadius: BorderRadius.circular(14),
       ),
@@ -845,7 +845,7 @@ class _LateDetailPanel extends StatelessWidget {
                       Text(
                         '${entries.length} ${t.tr('time(s) since you joined')}',
                         style:
-                            const TextStyle(color: kSubText, fontSize: 11),
+                            TextStyle(color: context.pSubText, fontSize: 11),
                       ),
                     ],
                   ),
@@ -853,14 +853,14 @@ class _LateDetailPanel extends StatelessWidget {
                 // Round close button — was a plain text "Close ✕" that
                 // looked broken; now an obvious tappable circle.
                 Material(
-                  color: kBorderSoft,
+                  color: context.pBorderSoft,
                   shape: const CircleBorder(),
                   child: InkWell(
                     onTap: onClose,
                     customBorder: const CircleBorder(),
-                    child: const Padding(
+                    child: Padding(
                       padding: EdgeInsets.all(6),
-                      child: Icon(Icons.close, size: 16, color: kSubText),
+                      child: Icon(Icons.close, size: 16, color: context.pSubText),
                     ),
                   ),
                 ),
@@ -899,12 +899,12 @@ class _LateDetailPanel extends StatelessWidget {
                                         fontWeight: FontWeight.w600,
                                         fontSize: 13)),
                                 Text('${t.tr('Checked in at')} $tStr',
-                                    style: const TextStyle(
-                                        color: kSubText, fontSize: 11)),
+                                    style: TextStyle(
+                                        color: context.pSubText, fontSize: 11)),
                                 Text(
                                   '${t.tr('Why')}: ${(l['late_reason']?.toString().isEmpty ?? true) ? '—' : l['late_reason']}',
-                                  style: const TextStyle(
-                                      color: kSubText, fontSize: 11),
+                                  style: TextStyle(
+                                      color: context.pSubText, fontSize: 11),
                                 ),
                               ],
                             ),
@@ -949,7 +949,7 @@ class _AbsentDetailPanel extends StatelessWidget {
     final t = I18n.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: kCard,
+        color: context.pCard,
         border: Border.all(color: kIndigo.withValues(alpha: 0.5)),
         borderRadius: BorderRadius.circular(14),
       ),
@@ -969,21 +969,21 @@ class _AbsentDetailPanel extends StatelessWidget {
                               fontWeight: FontWeight.w700, fontSize: 15)),
                       Text(
                         '${totalDays ?? 0} ${t.tr('day(s) over')} ${entries.length} ${t.tr('time(s) since you joined')}',
-                        style: const TextStyle(color: kSubText, fontSize: 11),
+                        style: TextStyle(color: context.pSubText, fontSize: 11),
                       ),
                     ],
                   ),
                 ),
                 // Round close button — same style as the Days-late panel.
                 Material(
-                  color: kBorderSoft,
+                  color: context.pBorderSoft,
                   shape: const CircleBorder(),
                   child: InkWell(
                     onTap: onClose,
                     customBorder: const CircleBorder(),
-                    child: const Padding(
+                    child: Padding(
                       padding: EdgeInsets.all(6),
-                      child: Icon(Icons.close, size: 16, color: kSubText),
+                      child: Icon(Icons.close, size: 16, color: context.pSubText),
                     ),
                   ),
                 ),
@@ -1032,19 +1032,19 @@ class _AbsentDetailPanel extends StatelessWidget {
                                     const SizedBox(width: 6),
                                     Text(
                                         '$days ${t.tr('day')}${num.parse(days) > 1 ? 's' : ''}',
-                                        style: const TextStyle(
-                                            color: kSubText, fontSize: 10)),
+                                        style: TextStyle(
+                                            color: context.pSubText, fontSize: 10)),
                                   ],
                                 ),
                                 Text(
                                   a['leave_type']?.toString() ?? 'Leave',
-                                  style: const TextStyle(
-                                      color: kSubText, fontSize: 11),
+                                  style: TextStyle(
+                                      color: context.pSubText, fontSize: 11),
                                 ),
                                 Text(
                                   '${t.tr('Why')}: ${(a['reason']?.toString().isEmpty ?? true) ? '—' : a['reason']}',
-                                  style: const TextStyle(
-                                      color: kSubText, fontSize: 11),
+                                  style: TextStyle(
+                                      color: context.pSubText, fontSize: 11),
                                 ),
                               ],
                             ),
@@ -1053,13 +1053,13 @@ class _AbsentDetailPanel extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: (approved ? kRose : kMuted)
+                              color: (approved ? kRose : context.pMuted)
                                   .withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(status,
                                 style: TextStyle(
-                                    color: approved ? kRose : kMuted,
+                                    color: approved ? kRose : context.pMuted,
                                     fontSize: 9,
                                     letterSpacing: 1)),
                           ),

@@ -242,7 +242,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 2),
             Text(me.email ?? me.phone ?? '',
-                style: const TextStyle(fontSize: 12, color: kSubText)),
+                style: TextStyle(fontSize: 12, color: context.pSubText)),
             const SizedBox(height: 4),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -263,7 +263,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 if (me.companyName != null) ...[
                   const SizedBox(width: 8),
                   Text('· ${me.companyName}',
-                      style: const TextStyle(color: kSubText, fontSize: 12)),
+                      style: TextStyle(color: context.pSubText, fontSize: 12)),
                 ],
               ],
             ),
@@ -364,11 +364,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _readOnlyRow('Relation', _myEmployee!['emergency_contact_relation']?.toString()),
           if (_myEmployee!['emergency_contact_name'] == null &&
               _myEmployee!['emergency_contact_phone'] == null)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text(
                 'Not set yet. Ask HR to add your next-of-kin contact.',
-                style: TextStyle(color: kMuted, fontSize: 12),
+                style: TextStyle(color: context.pMuted, fontSize: 12),
               ),
             ),
         ]),
@@ -390,7 +390,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         },
         style: OutlinedButton.styleFrom(
           foregroundColor: kRose,
-          side: const BorderSide(color: kBorder),
+          side: BorderSide(color: context.pBorder),
           padding: const EdgeInsets.symmetric(vertical: 14),
         ),
       ),
@@ -419,14 +419,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: kBg,
-        border: Border.all(color: kBorder),
+        color: context.pBg,
+        border: Border.all(color: context.pBorder),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title,
-            style: const TextStyle(
-                color: kText, fontWeight: FontWeight.w600, fontSize: 14)),
+            style: TextStyle(
+                color: context.pText, fontWeight: FontWeight.w600, fontSize: 14)),
         const SizedBox(height: 12),
         ...children,
       ]),
@@ -439,7 +439,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       dense: true,
       leading: Icon(icon, color: kIndigo),
       title: Text(label),
-      trailing: const Icon(Icons.chevron_right, color: kSubText),
+      trailing: Icon(Icons.chevron_right, color: context.pSubText),
       onTap: onTap,
     );
   }
@@ -507,11 +507,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           SizedBox(
               width: 90,
               child: Text(label.toUpperCase(),
-                  style: const TextStyle(
-                      color: kMuted, fontSize: 10, letterSpacing: 1.1))),
+                  style: TextStyle(
+                      color: context.pMuted, fontSize: 10, letterSpacing: 1.1))),
           Expanded(
               child: Text(v,
-                  style: const TextStyle(color: kText, fontSize: 14))),
+                  style: TextStyle(color: context.pText, fontSize: 14))),
         ],
       ),
     );
@@ -523,7 +523,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _probationCard(String iso) {
     final end = DateTime.tryParse(iso);
     if (end == null) {
-      return const Text('—', style: TextStyle(color: kSubText, fontSize: 13));
+      return Text('—', style: TextStyle(color: context.pSubText, fontSize: 13));
     }
     final today = DateTime.now();
     final todayDate = DateTime(today.year, today.month, today.day);

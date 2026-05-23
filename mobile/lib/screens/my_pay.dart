@@ -55,7 +55,7 @@ class _MyPayScreenState extends State<MyPayScreen>
       TabBar(
         controller: _tab,
         labelColor: kIndigoSoft,
-        unselectedLabelColor: kSubText,
+        unselectedLabelColor: context.pSubText,
         indicatorColor: kIndigoSoft,
         tabs: const [Tab(text: 'Pay Slips'), Tab(text: 'Compensation')],
       ),
@@ -70,8 +70,8 @@ class _MyPayScreenState extends State<MyPayScreen>
 
   Widget _paySlipsTab() {
     if (_payslips.isEmpty) {
-      return const Center(
-          child: Text('No payslips yet.', style: TextStyle(color: kSubText)));
+      return Center(
+          child: Text('No payslips yet.', style: TextStyle(color: context.pSubText)));
     }
     return ListView.separated(
       padding: const EdgeInsets.all(16),
@@ -86,8 +86,8 @@ class _MyPayScreenState extends State<MyPayScreen>
         return Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: kBg,
-            border: Border.all(color: kBorder),
+            color: context.pBg,
+            border: Border.all(color: context.pBorder),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(children: [
@@ -98,7 +98,7 @@ class _MyPayScreenState extends State<MyPayScreen>
                         color: kIndigoSoft, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 2),
                 Text('Gross ${fmtRupees(num.parse(p['gross'].toString()))}',
-                    style: const TextStyle(color: kSubText, fontSize: 12)),
+                    style: TextStyle(color: context.pSubText, fontSize: 12)),
               ]),
             ),
             Text(fmtRupees(num.parse(p['net'].toString())),
@@ -114,11 +114,11 @@ class _MyPayScreenState extends State<MyPayScreen>
 
   Widget _compensationTab() {
     if (_salary == null) {
-      return const Center(
+      return Center(
           child: Text(
               "Salary structure not configured yet.\nPlease contact your admin.",
               textAlign: TextAlign.center,
-              style: TextStyle(color: kSubText)));
+              style: TextStyle(color: context.pSubText)));
     }
 
     final annual = num.parse(_salary!['ctc_annual'].toString());
@@ -131,18 +131,18 @@ class _MyPayScreenState extends State<MyPayScreen>
       Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: kBg,
-          border: Border.all(color: kBorder),
+          color: context.pBg,
+          border: Border.all(color: context.pBorder),
           borderRadius: BorderRadius.circular(14),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('ANNUAL CTC',
+          Text('ANNUAL CTC',
               style:
-                  TextStyle(color: kMuted, fontSize: 10, letterSpacing: 1.2)),
+                  TextStyle(color: context.pMuted, fontSize: 10, letterSpacing: 1.2)),
           const SizedBox(height: 8),
           Text(fmtRupees(annual),
-              style: const TextStyle(
-                  color: kText,
+              style: TextStyle(
+                  color: context.pText,
                   fontSize: 32,
                   fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
@@ -152,14 +152,14 @@ class _MyPayScreenState extends State<MyPayScreen>
         ]),
       ),
       const SizedBox(height: 16),
-      const Text('Monthly earning components',
+      Text('Monthly earning components',
           style: TextStyle(
-              color: kMuted, fontSize: 10, letterSpacing: 1.2)),
+              color: context.pMuted, fontSize: 10, letterSpacing: 1.2)),
       const SizedBox(height: 8),
       Container(
         decoration: BoxDecoration(
-          color: kBg,
-          border: Border.all(color: kBorder),
+          color: context.pBg,
+          border: Border.all(color: context.pBorder),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
@@ -189,10 +189,10 @@ class _MyPayScreenState extends State<MyPayScreen>
             height: 10,
             decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
         const SizedBox(width: 8),
-        Text(label, style: const TextStyle(color: kText, fontSize: 13)),
+        Text(label, style: TextStyle(color: context.pText, fontSize: 13)),
         const Spacer(),
         Text(fmtRupees(value),
-            style: const TextStyle(color: kText, fontSize: 13)),
+            style: TextStyle(color: context.pText, fontSize: 13)),
       ]),
     );
   }
@@ -204,13 +204,13 @@ class _MyPayScreenState extends State<MyPayScreen>
         Expanded(
           child: Text(label,
               style: TextStyle(
-                  color: kText,
+                  color: context.pText,
                   fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
                   fontSize: 13)),
         ),
         Text('${fmtRupees(amount)} / mo',
             style: TextStyle(
-                color: kText,
+                color: context.pText,
                 fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
                 fontSize: 13)),
       ]),

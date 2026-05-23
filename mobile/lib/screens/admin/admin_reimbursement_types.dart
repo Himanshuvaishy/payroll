@@ -103,7 +103,7 @@ class _AdminReimbursementTypesScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: context.pBg,
       appBar: AppBar(title: const Text('Reimbursement types')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreate,
@@ -139,8 +139,8 @@ class _AdminReimbursementTypesScreenState
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: kCard,
-        border: Border.all(color: kBorderSoft),
+        color: context.pCard,
+        border: Border.all(color: context.pBorderSoft),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -151,8 +151,8 @@ class _AdminReimbursementTypesScreenState
               children: [
                 Row(children: [
                   Text(t['name'] as String,
-                      style: const TextStyle(
-                          color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+                      style: TextStyle(
+                          color: context.pText, fontSize: 15, fontWeight: FontWeight.w600)),
                   const SizedBox(width: 8),
                   Container(
                     padding:
@@ -160,12 +160,12 @@ class _AdminReimbursementTypesScreenState
                     decoration: BoxDecoration(
                       color: active
                           ? kEmerald.withValues(alpha: 0.14)
-                          : kBorder.withValues(alpha: 0.4),
+                          : context.pBorder.withValues(alpha: 0.4),
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(active ? 'ACTIVE' : 'DISABLED',
                         style: TextStyle(
-                            color: active ? kEmeraldDark : kSubText,
+                            color: active ? kEmeraldDark : context.pSubText,
                             fontSize: 9,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.6)),
@@ -173,8 +173,8 @@ class _AdminReimbursementTypesScreenState
                 ]),
                 const SizedBox(height: 2),
                 Text(t['code'] as String,
-                    style: const TextStyle(
-                        color: kMuted, fontSize: 11, fontFamily: 'monospace')),
+                    style: TextStyle(
+                        color: context.pMuted, fontSize: 11, fontFamily: 'monospace')),
               ],
             ),
           ),
@@ -249,8 +249,8 @@ class _TypeFormSheetState extends State<_TypeFormSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
       child: Container(
-        decoration: const BoxDecoration(
-          color: kCard,
+        decoration: BoxDecoration(
+          color: context.pCard,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         padding: const EdgeInsets.all(20),
@@ -263,13 +263,13 @@ class _TypeFormSheetState extends State<_TypeFormSheet> {
                 width: 36,
                 height: 4,
                 decoration:
-                    BoxDecoration(color: kBorder, borderRadius: BorderRadius.circular(99)),
+                    BoxDecoration(color: context.pBorder, borderRadius: BorderRadius.circular(99)),
               ),
             ),
             const SizedBox(height: 16),
             Text(isEdit ? 'Edit type' : 'New reimbursement type',
-                style: const TextStyle(
-                    color: kText, fontSize: 18, fontWeight: FontWeight.w700)),
+                style: TextStyle(
+                    color: context.pText, fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
             TextField(
               controller: _name,

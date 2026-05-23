@@ -245,7 +245,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       barrierDismissible: false,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: kCard,
+          backgroundColor: context.pCard,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           titlePadding: EdgeInsets.zero,
@@ -291,11 +291,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ]),
           ),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Align(
+            Align(
               alignment: Alignment.centerLeft,
               child: Text(
                   'No admin approval needed — the day has been recorded. If you want to discuss it, contact your admin:',
-                  style: TextStyle(color: kSubText, fontSize: 12)),
+                  style: TextStyle(color: context.pSubText, fontSize: 12)),
             ),
             const SizedBox(height: 10),
             ...admins.map((a) {
@@ -305,16 +305,16 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: kBg,
-                  border: Border.all(color: kBorderSoft),
+                  color: context.pBg,
+                  border: Border.all(color: context.pBorderSoft),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(name,
-                          style: const TextStyle(
-                              color: kText,
+                          style: TextStyle(
+                              color: context.pText,
                               fontSize: 13,
                               fontWeight: FontWeight.w600)),
                       const SizedBox(height: 3),
@@ -323,8 +323,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                             style:
                                 const TextStyle(color: kIndigo, fontSize: 12))
                       else
-                        const Text('no phone on file',
-                            style: TextStyle(color: kMuted, fontSize: 11)),
+                        Text('no phone on file',
+                            style: TextStyle(color: context.pMuted, fontSize: 11)),
                     ]),
               );
             }),
@@ -350,7 +350,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       barrierDismissible: false,
       builder: (ctx) {
         return AlertDialog(
-          backgroundColor: kCard,
+          backgroundColor: context.pCard,
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16)),
           titlePadding: EdgeInsets.zero,
@@ -390,11 +390,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ]),
           ),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Align(
+            Align(
               alignment: Alignment.centerLeft,
               child: Text(
                   'If you have any questions, please reach out to your admin:',
-                  style: TextStyle(color: kSubText, fontSize: 12)),
+                  style: TextStyle(color: context.pSubText, fontSize: 12)),
             ),
             const SizedBox(height: 10),
             // Backend only returns admins WITH a phone now (email
@@ -407,16 +407,16 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: kBg,
-                  border: Border.all(color: kBorderSoft),
+                  color: context.pBg,
+                  border: Border.all(color: context.pBorderSoft),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(name,
-                          style: const TextStyle(
-                              color: kText,
+                          style: TextStyle(
+                              color: context.pText,
                               fontSize: 13,
                               fontWeight: FontWeight.w600)),
                       const SizedBox(height: 3),
@@ -425,8 +425,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                             style: const TextStyle(
                                 color: kIndigo, fontSize: 12))
                       else
-                        const Text('no phone on file',
-                            style: TextStyle(color: kMuted, fontSize: 11)),
+                        Text('no phone on file',
+                            style: TextStyle(color: context.pMuted, fontSize: 11)),
                     ]),
               );
             }),
@@ -460,12 +460,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, set) {
           return AlertDialog(
-            backgroundColor: kBg,
+            backgroundColor: context.pBg,
             title: const Text('Late check-in', style: TextStyle(color: kAmber)),
             content: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Text(
+              Text(
                   "You're past your shift window. Add a reason — admin will review.",
-                  style: TextStyle(color: kSubText, fontSize: 12)),
+                  style: TextStyle(color: context.pSubText, fontSize: 12)),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 6,
@@ -547,13 +547,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: kBg,
-        border: Border.all(color: kBorder),
+        color: context.pBg,
+        border: Border.all(color: context.pBorder),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('YOUR LEAVES',
-            style: TextStyle(color: kMuted, fontSize: 10, letterSpacing: 1.2)),
+        Text('YOUR LEAVES',
+            style: TextStyle(color: context.pMuted, fontSize: 10, letterSpacing: 1.2)),
         const SizedBox(height: 10),
         ...leaves.map((raw) {
           final l = raw as Map<String, dynamic>;
@@ -576,8 +576,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: kCard,
-                border: Border.all(color: kBorderSoft),
+                color: context.pCard,
+                border: Border.all(color: context.pBorderSoft),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -585,18 +585,18 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   Expanded(
                     child: Text(
                       '${sd ?? '?'} → ${ed ?? '?'} · $days day(s)',
-                      style: const TextStyle(color: kText, fontWeight: FontWeight.w600, fontSize: 13),
+                      style: TextStyle(color: context.pText, fontWeight: FontWeight.w600, fontSize: 13),
                     ),
                   ),
                   _statusPill(status),
                 ]),
                 if (typeName != null) ...[
                   const SizedBox(height: 4),
-                  Text(typeName, style: const TextStyle(color: kSubText, fontSize: 12)),
+                  Text(typeName, style: TextStyle(color: context.pSubText, fontSize: 12)),
                 ],
                 if (reason != null && reason.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(reason, style: const TextStyle(color: kSubText, fontSize: 11)),
+                  Text(reason, style: TextStyle(color: context.pSubText, fontSize: 11)),
                 ],
                 if (canWithdraw) ...[
                   const SizedBox(height: 8),
@@ -656,7 +656,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final color = switch (status) {
       'approved' => kEmerald,
       'rejected' => kRose,
-      'cancelled' => kMuted,
+      'cancelled' => context.pMuted,
       _ => kAmber,
     };
     return Container(
@@ -777,7 +777,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         label: t.tr('Days late'),
         value: '${lifetime['total_late_days'] ?? 0}',
         unit: t.tr('days'),
-        tone: (lifetime['total_late_days'] ?? 0) > 0 ? kRose : kMuted,
+        tone: (lifetime['total_late_days'] ?? 0) > 0 ? kRose : context.pMuted,
         icon: Icons.access_time,
         info: t.tr(
             'Every day you came after your shift cutoff time since you joined.'),
@@ -786,8 +786,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
     return Container(
       decoration: BoxDecoration(
-        color: kCard,
-        border: Border.all(color: kBorder),
+        color: context.pCard,
+        border: Border.all(color: context.pBorder),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -836,14 +836,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                       Text(
                         t.tr('Your attendance'),
                         style: TextStyle(
-                          color: kText,
+                          color: context.pText,
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text('${t.tr('You joined on')} $doj',
-                          style: const TextStyle(
-                              fontSize: 11, color: kSubText)),
+                          style: TextStyle(
+                              fontSize: 11, color: context.pSubText)),
                     ],
                   ),
                 ),
@@ -864,8 +864,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           // Collapsible "Since you joined" section.
           _collapsibleSection(
             label: t.tr('Since you joined'),
-            dotColor: kMuted,
-            labelColor: kSubText,
+            dotColor: context.pMuted,
+            labelColor: context.pSubText,
             expanded: _showLifetime,
             onToggle: () => setState(() => _showLifetime = !_showLifetime),
             child: _summaryGrid(lifetimeItems),
@@ -1038,8 +1038,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                 const SizedBox(height: 2),
                 Text(
                   it.label,
-                  style: const TextStyle(
-                    color: kText,
+                  style: TextStyle(
+                    color: context.pText,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -1152,7 +1152,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     if (isCurrentlyIn) {
       status = Text(
         'Checked in at ${fmtHM(active['check_in_at'])}. Remember to check out at end of day.',
-        style: const TextStyle(color: kText, fontSize: 14),
+        style: TextStyle(color: context.pText, fontSize: 14),
       );
     } else if (completedToday != null) {
       status = Column(
@@ -1171,18 +1171,18 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             const SizedBox(height: 2),
             Text(
               'In ${fmtHM(completedToday['check_in_at'])} · Out ${fmtHM(completedToday['check_out_at'])}',
-              style: const TextStyle(color: kSubText, fontSize: 12),
+              style: TextStyle(color: context.pSubText, fontSize: 12),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'See you tomorrow!',
-              style: TextStyle(color: kSubText, fontSize: 12),
+              style: TextStyle(color: context.pSubText, fontSize: 12),
             ),
           ]);
     } else {
-      status = const Text(
+      status = Text(
         "You haven't checked in yet.",
-        style: TextStyle(color: kText, fontSize: 14),
+        style: TextStyle(color: context.pText, fontSize: 14),
       );
     }
 
@@ -1240,14 +1240,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isOff ? kAmber.withValues(alpha: 0.10) : kBg,
-        border: Border.all(color: isOff ? kAmber : kBorder),
+        color: isOff ? kAmber.withValues(alpha: 0.10) : context.pBg,
+        border: Border.all(color: isOff ? kAmber : context.pBorder),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('TODAY',
+        Text('TODAY',
             style:
-                TextStyle(color: kMuted, fontSize: 10, letterSpacing: 1.2)),
+                TextStyle(color: context.pMuted, fontSize: 10, letterSpacing: 1.2)),
         const SizedBox(height: 8),
         if (shiftOverridden && !isOff) ...[
           Container(
@@ -1282,9 +1282,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ),
           ]),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'No check-in needed today.',
-            style: TextStyle(color: kSubText, fontSize: 12),
+            style: TextStyle(color: context.pSubText, fontSize: 12),
           ),
         ] else
           ..._buildClockBody(active, isOff),
@@ -1313,15 +1313,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: kBg,
-        border: Border.all(color: kBorder),
+        color: context.pBg,
+        border: Border.all(color: context.pBorder),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
           child: Row(children: [
-            Text('Your calendar', style: const TextStyle(color: kText, fontWeight: FontWeight.w600)),
+            Text('Your calendar', style: TextStyle(color: context.pText, fontWeight: FontWeight.w600)),
             const Spacer(),
             _miniStat('Present', stats['present'] ?? 0, kEmerald),
             const SizedBox(width: 6),
@@ -1338,16 +1338,16 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             _focused = d;
             _load();
           },
-          headerStyle: const HeaderStyle(
+          headerStyle: HeaderStyle(
             formatButtonVisible: false,
             titleCentered: true,
-            titleTextStyle: TextStyle(color: kText, fontWeight: FontWeight.w600),
-            leftChevronIcon: Icon(Icons.chevron_left, color: kSubText),
-            rightChevronIcon: Icon(Icons.chevron_right, color: kSubText),
+            titleTextStyle: TextStyle(color: context.pText, fontWeight: FontWeight.w600),
+            leftChevronIcon: Icon(Icons.chevron_left, color: context.pSubText),
+            rightChevronIcon: Icon(Icons.chevron_right, color: context.pSubText),
           ),
-          daysOfWeekStyle: const DaysOfWeekStyle(
-            weekdayStyle: TextStyle(color: kMuted, fontSize: 11),
-            weekendStyle: TextStyle(color: kMuted, fontSize: 11),
+          daysOfWeekStyle: DaysOfWeekStyle(
+            weekdayStyle: TextStyle(color: context.pMuted, fontSize: 11),
+            weekendStyle: TextStyle(color: context.pMuted, fontSize: 11),
           ),
           calendarBuilders: CalendarBuilders(
             defaultBuilder: (ctx, day, _) {
@@ -1355,7 +1355,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             },
             outsideBuilder: (ctx, day, _) {
               // Adjacent-month days: just a faded number, no chip.
-              return calendarChip(day.day, kMuted, faded: true);
+              return calendarChip(day.day, context.pMuted, faded: true);
             },
             todayBuilder: (ctx, day, _) {
               // No outer wrapper — pass isToday so the ring renders
@@ -1406,11 +1406,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final weeklyOff = Auth.instance.me?.weeklyOffDays ?? const [7];
     final isSunday = weeklyOff.contains(day.weekday);
 
-    Color color = kSubText;
+    Color color = context.pSubText;
     bool faded = false;
 
     if (isBeforeJoin) {
-      color = kMuted;
+      color = context.pMuted;
       faded = true;
     } else if (onLeave != null) {
       // Distinguish approved leave (planned, kViolet — matches the
@@ -1440,10 +1440,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           break;
       }
     } else if (isSunday) {
-      color = kMuted;
+      color = context.pMuted;
       faded = true;
     } else if (isFuture) {
-      color = kMuted;
+      color = context.pMuted;
       faded = true;
     } else {
       // Default-to-worked: past weekday (or today) after joining,

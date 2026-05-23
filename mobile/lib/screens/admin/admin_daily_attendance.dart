@@ -230,9 +230,9 @@ class _AdminDailyAttendanceScreenState
           ),
         ]),
         const SizedBox(height: 4),
-        const Text(
+        Text(
             'Tap names for full history. Click button again to undo.',
-            style: TextStyle(color: kSubText, fontSize: 12)),
+            style: TextStyle(color: context.pSubText, fontSize: 12)),
 
         if (_info != null) ...[
           const SizedBox(height: 12),
@@ -262,8 +262,8 @@ class _AdminDailyAttendanceScreenState
                   style: const TextStyle(
                       color: kAmberDark, fontWeight: FontWeight.w600)),
               const SizedBox(height: 4),
-              const Text('Each employee checked in past their shift window.',
-                  style: TextStyle(color: kSubText, fontSize: 11)),
+              Text('Each employee checked in past their shift window.',
+                  style: TextStyle(color: context.pSubText, fontSize: 11)),
               const SizedBox(height: 10),
               for (final p in _pending) _pendingCard(p),
             ]),
@@ -286,15 +286,15 @@ class _AdminDailyAttendanceScreenState
                 Expanded(
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                      Text('📋 Mark all present',
+                        children: [
+                      const Text('📋 Mark all present',
                           style: TextStyle(
                               color: kEmeraldDark,
                               fontWeight: FontWeight.w600)),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
                           'Tap any name afterward to switch to Half / Absent.',
-                          style: TextStyle(color: kSubText, fontSize: 11)),
+                          style: TextStyle(color: context.pSubText, fontSize: 11)),
                     ])),
                 Container(
                   padding:
@@ -344,13 +344,13 @@ class _AdminDailyAttendanceScreenState
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: kCard,
-        border: Border.all(color: kBorderSoft),
+        color: context.pCard,
+        border: Border.all(color: context.pBorderSoft),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('$title  (${rows.length})',
-            style: const TextStyle(fontWeight: FontWeight.w600, color: kText)),
+            style: TextStyle(fontWeight: FontWeight.w600, color: context.pText)),
         const SizedBox(height: 10),
         for (final r in rows) _row(r),
       ]),
@@ -371,7 +371,7 @@ class _AdminDailyAttendanceScreenState
       decoration: BoxDecoration(
         color: changed ? kIndigo.withValues(alpha: 0.06) : Colors.transparent,
         border: Border.all(
-            color: changed ? kIndigo.withValues(alpha: 0.4) : kBorderSoft),
+            color: changed ? kIndigo.withValues(alpha: 0.4) : context.pBorderSoft),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -379,13 +379,13 @@ class _AdminDailyAttendanceScreenState
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(r['name']?.toString() ?? r['employee_code'].toString(),
-                  style: const TextStyle(
-                      color: kText, fontWeight: FontWeight.w500)),
+                  style: TextStyle(
+                      color: context.pText, fontWeight: FontWeight.w500)),
               const SizedBox(height: 2),
               Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 Text(r['employee_code'].toString(),
-                    style: const TextStyle(
-                        color: kMuted, fontSize: 11, fontFamily: 'monospace')),
+                    style: TextStyle(
+                        color: context.pMuted, fontSize: 11, fontFamily: 'monospace')),
                 // Green check + time only when the log's effective
                 // status is Present or Half-day. If admin marked the
                 // row Absent the green check is misleading — the
@@ -432,8 +432,8 @@ class _AdminDailyAttendanceScreenState
                   const Text('🌴 leave',
                       style: TextStyle(color: kVioletDark, fontSize: 11)),
                 if (r['status'] == 'no_record' && isPast)
-                  const Text('❓ no record',
-                      style: TextStyle(color: kMuted, fontSize: 11)),
+                  Text('❓ no record',
+                      style: TextStyle(color: context.pMuted, fontSize: 11)),
                 // Per-day shift swap — kitchen team only. Tapping
                 // moves the employee to the other shift for THIS
                 // DATE; default is restored tomorrow.
@@ -510,11 +510,11 @@ class _AdminDailyAttendanceScreenState
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
           color: Colors.white,
-          border: Border.all(color: kBorder),
+          border: Border.all(color: context.pBorder),
           borderRadius: BorderRadius.circular(99),
         ),
-        child: const Text('✕ revert',
-            style: TextStyle(color: kSubText, fontSize: 10)),
+        child: Text('✕ revert',
+            style: TextStyle(color: context.pSubText, fontSize: 10)),
       ),
     );
   }
@@ -528,13 +528,13 @@ class _AdminDailyAttendanceScreenState
         padding: const EdgeInsets.symmetric(vertical: 8),
         decoration: BoxDecoration(
           color: active ? color : Colors.transparent,
-          border: Border.all(color: active ? color : kBorder),
+          border: Border.all(color: active ? color : context.pBorder),
           borderRadius: BorderRadius.circular(8),
         ),
         alignment: Alignment.center,
         child: Text(label,
             style: TextStyle(
-                color: active ? Colors.white : kSubText,
+                color: active ? Colors.white : context.pSubText,
                 fontSize: 12,
                 fontWeight: FontWeight.w500)),
       ),
@@ -547,7 +547,7 @@ class _AdminDailyAttendanceScreenState
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: kBorderSoft),
+        border: Border.all(color: context.pBorderSoft),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -563,8 +563,8 @@ class _AdminDailyAttendanceScreenState
                 errorBuilder: (_, __, ___) => Container(
                   width: 56,
                   height: 56,
-                  color: kBorderSoft,
-                  child: const Icon(Icons.person, color: kMuted),
+                  color: context.pBorderSoft,
+                  child: Icon(Icons.person, color: context.pMuted),
                 ),
               ),
             )
@@ -573,8 +573,8 @@ class _AdminDailyAttendanceScreenState
                 width: 56,
                 height: 56,
                 decoration: BoxDecoration(
-                    color: kBorderSoft, borderRadius: BorderRadius.circular(8)),
-                child: const Icon(Icons.person, color: kMuted)),
+                    color: context.pBorderSoft, borderRadius: BorderRadius.circular(8)),
+                child: Icon(Icons.person, color: context.pMuted)),
           const SizedBox(width: 10),
           Expanded(
               child: Column(
@@ -588,7 +588,7 @@ class _AdminDailyAttendanceScreenState
                   Expanded(
                     child: Text(
                         'In ${DateFormat('h:mm a').format(DateTime.parse(p['check_in_at'].toString()).toLocal())} · ${p['shift']}',
-                        style: const TextStyle(color: kMuted, fontSize: 11)),
+                        style: TextStyle(color: context.pMuted, fontSize: 11)),
                   ),
                   // How many minutes past the shift cutoff. Mirrors
                   // the web's `lateBy()` helper so admin sees "37m
@@ -608,7 +608,7 @@ class _AdminDailyAttendanceScreenState
                     ),
                 ]),
                 Text(p['late_reason']?.toString() ?? '—',
-                    style: const TextStyle(color: kSubText, fontSize: 12),
+                    style: TextStyle(color: context.pSubText, fontSize: 12),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis),
               ])),

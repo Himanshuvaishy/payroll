@@ -63,7 +63,7 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
     final reasonCtrl = TextEditingController();
     final picked = await showModalBottomSheet<_MarkPick>(
       context: context,
-      backgroundColor: kCard,
+      backgroundColor: context.pCard,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) {
@@ -72,8 +72,8 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
               16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(DateFormat('EEE, d MMM yyyy').format(day),
-                style: const TextStyle(
-                    color: kText, fontSize: 16, fontWeight: FontWeight.w600)),
+                style: TextStyle(
+                    color: context.pText, fontSize: 16, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
             TextField(
               controller: reasonCtrl,
@@ -163,13 +163,13 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kBg,
+      backgroundColor: context.pBg,
       appBar: AppBar(
         title: Text(widget.name),
         bottom: TabBar(
           controller: _tab,
           labelColor: kIndigo,
-          unselectedLabelColor: kSubText,
+          unselectedLabelColor: context.pSubText,
           indicatorColor: kIndigo,
           tabs: const [
             Tab(text: 'Calendar'),
@@ -215,13 +215,13 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
         _miniStat('Leave', _decToInt(stats['leave_days']), kViolet),
       ]),
       const SizedBox(height: 12),
-      const Text('Tap any date to mark present/absent/leave in advance.',
-          style: TextStyle(color: kSubText, fontSize: 11)),
+      Text('Tap any date to mark present/absent/leave in advance.',
+          style: TextStyle(color: context.pSubText, fontSize: 11)),
       const SizedBox(height: 8),
       Container(
         decoration: BoxDecoration(
-            color: kCard,
-            border: Border.all(color: kBorderSoft),
+            color: context.pCard,
+            border: Border.all(color: context.pBorderSoft),
             borderRadius: BorderRadius.circular(12)),
         child: TableCalendar(
           firstDay: DateTime(2024, 1, 1),
@@ -235,17 +235,17 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
             _focused = focused;
             _markDate(selected);
           },
-          headerStyle: const HeaderStyle(
+          headerStyle: HeaderStyle(
             formatButtonVisible: false,
             titleCentered: true,
             titleTextStyle:
-                TextStyle(color: kText, fontWeight: FontWeight.w600),
+                TextStyle(color: context.pText, fontWeight: FontWeight.w600),
           ),
           calendarBuilders: CalendarBuilders(
             defaultBuilder: (ctx, day, _) =>
                 _cell(day, logsByDate, leaves, inRange, isToday: false),
             outsideBuilder: (ctx, day, _) =>
-                calendarChip(day.day, kMuted, faded: true),
+                calendarChip(day.day, context.pMuted, faded: true),
             todayBuilder: (ctx, day, _) =>
                 // Pass isToday so the ring renders inside the chip and
                 // the cell stays the same size as its neighbours. The
@@ -292,13 +292,13 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
     final weeklyOff = Auth.instance.me?.weeklyOffDays ?? const [7];
     final isSunday = weeklyOff.contains(day.weekday);
 
-    Color color = kSubText;
+    Color color = context.pSubText;
     bool faded = false;
 
     if (isBeforeJoin) {
       // Not employed yet — leave neutral, even if there's a stale
       // log somehow.
-      color = kMuted;
+      color = context.pMuted;
       faded = true;
     } else if (onLeave != null) {
       // Approved leave (planned, kViolet) vs pending leave (waiting
@@ -323,10 +323,10 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
         color = kAmber;
       }
     } else if (isSunday) {
-      color = kMuted;
+      color = context.pMuted;
       faded = true;
     } else if (isFuture) {
-      color = kMuted;
+      color = context.pMuted;
       faded = true;
     } else {
       // Past working day (or today) after joining, no leave on file,
@@ -343,8 +343,8 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
 
   Widget _leavesTab() {
     if (_leaves.isEmpty) {
-      return const Center(
-          child: Text('No leave records.', style: TextStyle(color: kSubText)));
+      return Center(
+          child: Text('No leave records.', style: TextStyle(color: context.pSubText)));
     }
     return ListView.separated(
       padding: const EdgeInsets.all(16),
@@ -353,7 +353,7 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
       itemBuilder: (ctx, i) {
         final l = _leaves[i];
         final status = l['status']?.toString() ?? '';
-        Color tone = kMuted;
+        Color tone = context.pMuted;
         if (status == 'approved') tone = kEmerald;
         if (status == 'rejected') tone = kRose;
         if (status == 'pending') tone = kAmber;
@@ -361,8 +361,8 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
         return Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-              color: kCard,
-              border: Border.all(color: kBorderSoft),
+              color: context.pCard,
+              border: Border.all(color: context.pBorderSoft),
               borderRadius: BorderRadius.circular(10)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -370,7 +370,7 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
                 child: Text(
                     '${l['start_date']}${l['end_date'] != l['start_date'] ? " → ${l['end_date']}" : ""}',
                     style:
-                        const TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                        TextStyle(color: context.pText, fontWeight: FontWeight.w500)),
               ),
               Container(
                 padding:
@@ -385,13 +385,13 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
             const SizedBox(height: 4),
             Text(
                 '${l['days']} day(s) · ${(l['leave_type'] as Map?)?['name'] ?? "—"}',
-                style: const TextStyle(color: kMuted, fontSize: 11)),
+                style: TextStyle(color: context.pMuted, fontSize: 11)),
             if (l['reason'] != null && l['reason'].toString().isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(l['reason'].toString(),
                     style:
-                        const TextStyle(color: kSubText, fontSize: 12)),
+                        TextStyle(color: context.pSubText, fontSize: 12)),
               ),
             if (status == 'pending') ...[
               const SizedBox(height: 10),
@@ -429,15 +429,15 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
   Future<void> _showApproveSheet(int id) async {
     final cat = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: kCard,
+      backgroundColor: context.pCard,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) => Padding(
         padding: const EdgeInsets.all(16),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('How should this be paid?',
+          Text('How should this be paid?',
               style: TextStyle(
-                  color: kText, fontSize: 16, fontWeight: FontWeight.w600)),
+                  color: context.pText, fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 12),
           _markBtn('Auto (use monthly quota)', kIndigo,
               () => Navigator.pop(ctx, 'auto')),
@@ -456,7 +456,7 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
   Widget _profileTab() {
     final emp = _profile?['data']?['employee'] as Map<String, dynamic>?;
     if (emp == null) {
-      return const Center(child: Text('—', style: TextStyle(color: kSubText)));
+      return Center(child: Text('—', style: TextStyle(color: context.pSubText)));
     }
     final user = emp['user'] as Map<String, dynamic>?;
 
@@ -480,9 +480,9 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
       _kv('Status', emp['status']?.toString() ?? '—'),
       _kv('Probation ends', emp['probation_end_date']?.toString() ?? 'Not on probation'),
       const SizedBox(height: 18),
-      const Text('EMERGENCY CONTACT',
+      Text('EMERGENCY CONTACT',
           style: TextStyle(
-              color: kMuted, fontSize: 10, letterSpacing: 1.2,
+              color: context.pMuted, fontSize: 10, letterSpacing: 1.2,
               fontWeight: FontWeight.w600)),
       const SizedBox(height: 6),
       _kv('Name', emp['emergency_contact_name']?.toString() ?? 'Not set'),
@@ -538,11 +538,11 @@ class _AdminEmployeeDetailScreenState extends State<AdminEmployeeDetailScreen>
         SizedBox(
             width: 90,
             child: Text(k.toUpperCase(),
-                style: const TextStyle(
-                    color: kMuted, fontSize: 10, letterSpacing: 1.1))),
+                style: TextStyle(
+                    color: context.pMuted, fontSize: 10, letterSpacing: 1.1))),
         Expanded(
             child: Text(v,
-                style: const TextStyle(color: kText, fontSize: 14))),
+                style: TextStyle(color: context.pText, fontSize: 14))),
       ]),
     );
   }

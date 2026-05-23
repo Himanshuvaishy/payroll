@@ -104,7 +104,7 @@ class _TaxScreenState extends State<TaxScreen> {
         padding: const EdgeInsets.all(20),
         child: Text(
           t.tr('No tax data yet. Add a salary structure for an employee to see projections here.'),
-          style: const TextStyle(color: kSubText, fontSize: 13),
+          style: TextStyle(color: context.pSubText, fontSize: 13),
         ),
       ));
     }
@@ -147,7 +147,7 @@ class _TaxScreenState extends State<TaxScreen> {
       ]),
       const SizedBox(height: 16),
       Text(t.tr('Per-employee projection'),
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: kText)),
+          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: context.pText)),
       const SizedBox(height: 8),
       // Each row: name + annual_gross + tap to view employee detail
       for (final r in rows) _adminRow(t, r),
@@ -183,18 +183,18 @@ class _TaxScreenState extends State<TaxScreen> {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: kCard,
-          border: Border.all(color: kBorderSoft),
+          color: context.pCard,
+          border: Border.all(color: context.pBorderSoft),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(emp['name']?.toString() ?? emp['employee_code']?.toString() ?? '—',
-                  style: const TextStyle(fontWeight: FontWeight.w600, color: kText)),
+                  style: TextStyle(fontWeight: FontWeight.w600, color: context.pText)),
               const SizedBox(height: 2),
               Text(emp['employee_code']?.toString() ?? '—',
-                  style: const TextStyle(color: kMuted, fontSize: 11, fontFamily: 'monospace')),
+                  style: TextStyle(color: context.pMuted, fontSize: 11, fontFamily: 'monospace')),
               const SizedBox(height: 6),
               if (hasSalary)
                 Wrap(spacing: 6, runSpacing: 4, children: [
@@ -244,12 +244,12 @@ class _TaxScreenState extends State<TaxScreen> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label.toUpperCase(),
-            style: const TextStyle(color: kMuted, fontSize: 9, letterSpacing: 1)),
+            style: TextStyle(color: context.pMuted, fontSize: 9, letterSpacing: 1)),
         const SizedBox(height: 4),
         Text(value,
             style: TextStyle(color: tone, fontSize: 16, fontWeight: FontWeight.w700)),
         const SizedBox(height: 2),
-        Text(sub, style: const TextStyle(color: kMuted, fontSize: 10)),
+        Text(sub, style: TextStyle(color: context.pMuted, fontSize: 10)),
       ]),
     );
   }
@@ -273,7 +273,7 @@ class _TaxScreenState extends State<TaxScreen> {
 
     return [
       Text(t.tr('Your projection'),
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: kText)),
+          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: context.pText)),
       const SizedBox(height: 8),
       Card(
         child: Padding(
@@ -282,7 +282,7 @@ class _TaxScreenState extends State<TaxScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(t.tr('Annual tax (FY)'),
-                  style: const TextStyle(fontSize: 12, color: kSubText)),
+                  style: TextStyle(fontSize: 12, color: context.pSubText)),
               const SizedBox(height: 4),
               Text(fmtRupees(annualTax),
                   style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
@@ -304,7 +304,7 @@ class _TaxScreenState extends State<TaxScreen> {
       const SizedBox(height: 16),
       Text(
           t.tr('Numbers are projections based on your current salary structure and the selected tax regime.'),
-          style: const TextStyle(fontSize: 11, color: kMuted)),
+          style: TextStyle(fontSize: 11, color: context.pMuted)),
     ];
   }
 
