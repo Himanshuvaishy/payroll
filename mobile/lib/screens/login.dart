@@ -174,6 +174,49 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // Transparent app bar that ONLY hosts the theme toggle — keeps
+      // the hero visible underneath but still lets the user flip
+      // between light and dark before signing in.
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        toolbarHeight: 44,
+        actions: [
+          AnimatedBuilder(
+            animation: ThemeNotifier.instance,
+            builder: (ctx, _) {
+              final mode = ThemeNotifier.instance.mode;
+              final isDark = Theme.of(ctx).brightness == Brightness.dark;
+              return IconButton(
+                tooltip: 'Theme: ${mode.name}',
+                icon: Stack(clipBehavior: Clip.none, children: [
+                  Icon(isDark
+                      ? Icons.dark_mode_outlined
+                      : Icons.light_mode_outlined),
+                  if (mode == ThemeMode.system)
+                    Positioned(
+                      right: -4,
+                      bottom: -4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: ctx.pBorder,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Text('A',
+                            style: TextStyle(
+                                fontSize: 8,
+                                fontWeight: FontWeight.w700,
+                                color: ctx.pText)),
+                      ),
+                    ),
+                ]),
+                onPressed: () => ThemeNotifier.instance.toggle(),
+              );
+            },
+          ),
+        ],
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),

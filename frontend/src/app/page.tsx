@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { api, setCompanySlug, setToken, type LoginResponse } from "@/lib/api";
 import { LanguageSwitcher, useT } from "@/lib/i18n";
 import { PasswordInput } from "@/components/password-input";
+import { ThemeToggleButton } from "@/components/theme-toggle";
 
 type Step = "identify" | "password" | "otp" | "signup";
 type Mode = "email" | "phone" | "unknown";
@@ -355,7 +356,10 @@ export default function HomePage() {
                 {t("appName")}
               </span>
             </Link>
-            <LanguageSwitcher variant="compact" />
+            <div className="flex items-center gap-1">
+              <ThemeToggleButton />
+              <LanguageSwitcher variant="compact" />
+            </div>
           </div>
 
           <span className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
@@ -375,7 +379,10 @@ export default function HomePage() {
               </div>
               <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">{t("appName")}</span>
             </Link>
-            <LanguageSwitcher variant="compact" />
+            <div className="flex items-center gap-1">
+              <ThemeToggleButton />
+              <LanguageSwitcher variant="compact" />
+            </div>
           </div>
 
           {/* STEP: identify */}

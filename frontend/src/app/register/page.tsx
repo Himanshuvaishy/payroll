@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api, setToken, setCompanySlug, type LoginResponse } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { ThemeToggleButton } from "@/components/theme-toggle";
 
 type Step = "phone" | "code" | "details";
 
@@ -202,8 +203,16 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 dark:bg-slate-800">
+      {/* Theme toggle floating in the top-right corner — accessible on
+          BOTH the pitch column (desktop) and the form column (mobile),
+          so a user landing here in dark-system can flip back without
+          having to sign up first. */}
+      <div className="fixed top-3 right-3 z-50">
+        <ThemeToggleButton />
+      </div>
+
       {/* LEFT pitch */}
-      <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
+      <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900 px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
         <div className="relative">
           <Link href="/" className="inline-flex items-center gap-2 text-indigo-700/80 hover:text-slate-900 dark:hover:text-slate-100">
             <span className="text-lg">←</span>
