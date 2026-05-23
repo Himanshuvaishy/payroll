@@ -69,10 +69,13 @@ flutter_launcher_icons:
   # `flutter pub run flutter_launcher_icons:main` to slice the iOS icons.
   ios: false
   image_path: "assets/icon/app_icon.png"
-  # Solid emerald background for adaptive icons on Android 8+ — matches
-  # the new green "P$ + attendance checks" icon (Tailwind emerald-600).
-  adaptive_icon_background: "#059669"
-  adaptive_icon_foreground: "assets/icon/app_icon.png"
+  # Indigo background for the adaptive icon on Android 8+ — matches the
+  # brand gradient bar in the web shell. Foreground PNG is intentionally
+  # separate (no fill, just glyph + badge) so the adaptive-icon layers
+  # compose cleanly: bg paints the rounded indigo square, fg paints the
+  # ₹ + check on top without doubling up the body.
+  adaptive_icon_background: "#4F46E5"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
   remove_alpha_ios: true
 
 # For information on the generic Dart part of this file, see the

@@ -1,32 +1,57 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Amigo's PayRoll">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#818cf8"/>
+    <!-- Diagonal indigo gradient — slate-tinged deep top-left to
+         indigo-300 highlight bottom-right. Matches the new app
+         launcher icon (generate-icon.ps1) so favicon + launcher icon
+         look like the same logo. -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4338ca"/>
       <stop offset="55%" stop-color="#6366f1"/>
-      <stop offset="100%" stop-color="#4338ca"/>
+      <stop offset="100%" stop-color="#a5b4fc"/>
     </linearGradient>
+    <!-- Subtle top sheen — fades from translucent white to nothing
+         halfway down, gives the body a tactile, modern feel. -->
     <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
       <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
   </defs>
 
-  <!-- Rounded square body with indigo gradient (matches /dashboard accents) -->
+  <!-- Rounded-square body. r=14 keeps the corner radius proportional
+       to the 64×64 viewBox (≈22%), which mirrors the iOS launcher
+       icon shape and survives Android's circular adaptive-icon mask. -->
   <rect width="64" height="64" rx="14" fill="url(#bg)"/>
 
-  <!-- Top sheen for subtle depth -->
+  <!-- Top sheen — only the upper ~50% so the body still reads as
+       solid indigo, not a washed-out gradient. -->
   <rect width="64" height="32" rx="14" fill="url(#shine)"/>
 
-  <!-- Bold white rupee sign — uses Unicode so it stays a single glyph and
-       renders crisply down to 16x16. Font stack falls back through common
-       Unicode-aware sans-serif faces installed on every modern OS. -->
+  <!-- Bold white ₹ glyph centered. We keep this as a Unicode text
+       element rather than a path so it renders crisply at any size
+       without baking in a font-specific shape. -->
   <text
     x="32"
-    y="48"
+    y="46"
     text-anchor="middle"
     font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', 'Noto Sans Devanagari', sans-serif"
-    font-size="44"
+    font-size="42"
     font-weight="900"
     fill="#ffffff"
   >₹</text>
+
+  <!-- Emerald check badge at bottom-right — visually anchors us as
+       "payroll + attendance done" instead of a generic wallet app.
+       White ring (1px) separates the badge from the indigo body. -->
+  <g transform="translate(46 46)">
+    <circle r="10" fill="#ffffff"/>
+    <circle r="9" fill="#10b981"/>
+    <path
+      d="M -4 0 L -1 3 L 4.5 -3"
+      stroke="#ffffff"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      fill="none"
+    />
+  </g>
 </svg>
