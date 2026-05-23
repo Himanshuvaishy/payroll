@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, type Payslip, type Employee } from "@/lib/api";
+import { PageHeader } from "@/components/page-header";
 
 type Tab = "payslips" | "compensation";
 
@@ -81,12 +82,10 @@ export default function MyPayPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">My Pay</h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          View your monthly payslips and your compensation breakdown.
-        </p>
-      </div>
+      <PageHeader
+        title="My Pay"
+        subtitle="View your monthly payslips and your compensation breakdown."
+      />
 
       {/* Tabs */}
       <div className="border-b border-slate-200 dark:border-slate-700 flex gap-6 overflow-x-auto">
@@ -188,7 +187,51 @@ function PaySlipsTab({
         Click on the month to view the pay slip in detail.
       </p>
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-x-auto">
+      {/* MOBILE — tappable card list. The 640 px-min table forced a
+          sideways swipe on phones; cards keep month + amount visible
+          at any width. */}
+      <ul className="space-y-2 sm:hidden">
+        {items.length === 0 ? (
+          <li className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 text-center text-sm text-slate-500">
+            No payslips for {fy.replace("-", " – ")}.
+          </li>
+        ) : (
+          items.map((p) => (
+            <li
+              key={`m-${p.id}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => onPick(p)}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onPick(p)}
+              className="cursor-pointer rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 active:scale-[.99] transition"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-indigo-700 dark:text-indigo-300">
+                    {fmtMonth(p)}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-500 truncate">{designation}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-base font-semibold text-emerald-700 dark:text-emerald-300">
+                    ₹{Number(p.net).toLocaleString("en-IN")}
+                  </div>
+                  <div className="text-[10px] text-slate-500">in-hand</div>
+                </div>
+              </div>
+              <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+                <span>Gross</span>
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  ₹{Number(p.gross).toLocaleString("en-IN")}
+                </span>
+              </div>
+            </li>
+          ))
+        )}
+      </ul>
+
+      {/* DESKTOP — table once we have horizontal room. */}
+      <div className="hidden sm:block rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-x-auto">
         <table className="w-full text-sm min-w-[640px]">
           <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
             <tr>

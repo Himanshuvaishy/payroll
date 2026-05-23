@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import { api } from "@/lib/api";
+import { PageHeader } from "@/components/page-header";
 
 type Row = {
   phone: string;
@@ -182,16 +183,16 @@ export default function ImportPage() {
         </Link>
       </div>
 
-      <div>
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-          Import employees from Excel
-        </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Upload a <code>.xlsx</code> or <code>.csv</code> file with one row per
-          employee. We'll preview the rows below — nothing is sent until you
-          click <b>Import</b>.
-        </p>
-      </div>
+      <PageHeader
+        title="Import employees from Excel"
+        subtitle={
+          <>
+            Upload a <code>.xlsx</code> or <code>.csv</code> file with one row per
+            employee. We&apos;ll preview the rows below — nothing is sent until you
+            click <b>Import</b>.
+          </>
+        }
+      />
 
       {/* Spec card */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">

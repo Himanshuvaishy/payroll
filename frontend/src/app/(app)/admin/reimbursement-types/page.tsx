@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type ReimbursementType } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { PageHeader } from "@/components/page-header";
 
 export default function ReimbursementTypesPage() {
   const { me } = useAuth();
@@ -64,15 +65,11 @@ export default function ReimbursementTypesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-            Reimbursement types
-          </h1>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-            Categories employees can pick when filing a claim. Disable a type to hide it from the dropdown without losing past data.
-          </p>
-        </div>
+      <PageHeader
+        title="Reimbursement types"
+        subtitle="Categories employees can pick when filing a claim. Disable a type to hide it from the dropdown without losing past data."
+      />
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex items-center gap-2">
           <Link
             href="/reimbursements"

@@ -5,6 +5,7 @@ import { api, type Employee } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PasswordInput } from "@/components/password-input";
 import { formatIndianDate } from "@/lib/dates";
+import { PageHeader } from "@/components/page-header";
 
 function normalizeIndianPhone(raw: string): string {
   const v = (raw || "").trim().replace(/[\s\-()]/g, "");
@@ -106,12 +107,10 @@ export default function ProfilePage() {
 
   return (
     <div className="space-y-6 max-w-2xl">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">My profile</h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Update your name, email, phone, and password.
-        </p>
-      </div>
+      <PageHeader
+        title="My profile"
+        subtitle="Update your name, email, phone, and password."
+      />
 
       <form
         onSubmit={saveProfile}

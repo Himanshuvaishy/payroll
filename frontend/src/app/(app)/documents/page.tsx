@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
+import { PageHeader } from "@/components/page-header";
 
 type Doc = {
   id: number;
@@ -106,7 +107,7 @@ export default function DocumentsPage() {
   if (isOwner) {
     return (
       <div className="space-y-6">
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Documents</h1>
+        <PageHeader title="Documents" />
         <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm text-amber-700 dark:text-amber-300">
           Owners aren&apos;t on payroll, so there are no personal documents to upload here. To
           view employee documents, drill into an employee from{" "}
@@ -118,13 +119,10 @@ export default function DocumentsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Documents</h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Upload your PAN card and Aadhaar. PDFs and images
-          (jpg/png/webp) up to 5 MB.
-        </p>
-      </div>
+      <PageHeader
+        title="Documents"
+        subtitle="Upload your PAN card and Aadhaar. PDFs and images (jpg/png/webp) up to 5 MB."
+      />
 
       {/* Upload form */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
@@ -184,7 +182,51 @@ export default function DocumentsPage() {
             Nothing uploaded yet. Pick a type, choose a file, and tap Upload.
           </p>
         ) : (
-          <div className="overflow-x-auto -mx-5 px-5">
+          <>
+          {/* MOBILE — card list. Each doc gets a chip + filename + a
+              View / Delete row of buttons. */}
+          <ul className="space-y-2 sm:hidden">
+            {docs.map((d) => (
+              <li
+                key={`m-doc-${d.id}`}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                      {KIND_LABELS[d.kind] ?? d.kind}
+                    </span>
+                    <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100 break-all" title={d.title}>
+                      {d.title}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                  <span>{prettyBytes(d.size_bytes)}</span>
+                  <span>Uploaded {formatIndianDate(d.inserted_at)}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 dark:border-slate-700/60 pt-2">
+                  <a
+                    href={d.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-md bg-indigo-100 dark:bg-indigo-950 px-3 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+                  >
+                    View
+                  </a>
+                  <button
+                    onClick={() => remove(d.id, d.title)}
+                    className="rounded-md bg-rose-100 dark:bg-rose-950 px-3 py-1 text-xs font-medium text-rose-700 dark:text-rose-300"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* DESKTOP — table once we have horizontal room. */}
+          <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm min-w-[560px]">
               <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
                 <tr>
@@ -231,6 +273,7 @@ export default function DocumentsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 

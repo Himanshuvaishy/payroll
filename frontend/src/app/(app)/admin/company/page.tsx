@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
+import { PageHeader } from "@/components/page-header";
 
 type CompanyProfile = {
   id: number;
@@ -86,15 +87,11 @@ export default function CompanyProfilePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-            Company profile
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Basic details, tax IDs, and shift cutoffs used across the platform.
-          </p>
-        </div>
+      <PageHeader
+        title="Company profile"
+        subtitle="Basic details, tax IDs, and shift cutoffs used across the platform."
+      />
+      <div className="flex flex-wrap items-end justify-end gap-3">
         {isAdmin && !editing && (
           <button
             type="button"

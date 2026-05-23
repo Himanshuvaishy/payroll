@@ -8,6 +8,7 @@ import {
   type DepartmentDetail,
   type Employee,
 } from "@/lib/api";
+import { PageHeader } from "@/components/page-header";
 import { useAuth } from "@/lib/auth";
 
 export default function TeamsAdminPage() {
@@ -101,16 +102,18 @@ export default function TeamsAdminPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Teams</h1>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+      <PageHeader
+        title="Teams"
+        subtitle={
+          <>
             Group employees into departments (Kitchen, Tech, HR, etc.). Tap a team to see members or invite into it. <strong>Not the same as Shifts</strong> — those are attendance time windows (Kitchen AM, Kitchen PM, Tech, Ops).{" "}
             <Link href="/admin/shifts" className="text-indigo-600 dark:text-indigo-400 underline hover:text-indigo-700">
               Manage shifts →
             </Link>
-          </p>
-        </div>
+          </>
+        }
+      />
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex items-center gap-2">
           <Link
             href="/admin/employees"

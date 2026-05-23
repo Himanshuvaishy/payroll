@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type FinanceContact } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { PageHeader } from "@/components/page-header";
 
 export default function FinanceContactsPage() {
   const { me } = useAuth();
@@ -64,15 +65,11 @@ export default function FinanceContactsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-            Finance contacts
-          </h1>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-            People on your accounts team. Whenever you approve a reimbursement, every active contact here gets a WhatsApp / SMS with the claim details so they can pay externally and reply once done.
-          </p>
-        </div>
+      <PageHeader
+        title="Finance contacts"
+        subtitle="People on your accounts team. Whenever you approve a reimbursement, every active contact here gets a WhatsApp / SMS with the claim details so they can pay externally and reply once done."
+      />
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex items-center gap-2">
           <Link
             href="/reimbursements"

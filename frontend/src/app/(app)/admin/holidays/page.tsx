@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api, type Holiday } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
+import { PageHeader } from "@/components/page-header";
 
 export default function HolidaysAdminPage() {
   const { me } = useAuth();
@@ -61,13 +62,11 @@ export default function HolidaysAdminPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Holidays</h1>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-            Days marked here are treated exactly like Sundays — check-in / check-out is disabled, leave-day counts skip these dates, and the day is paid (no salary deduction).
-          </p>
-        </div>
+      <PageHeader
+        title="Holidays"
+        subtitle="Days marked here are treated exactly like Sundays — check-in / check-out is disabled, leave-day counts skip these dates, and the day is paid (no salary deduction)."
+      />
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex items-center gap-2">
           <Link
             href="/admin/attendance"

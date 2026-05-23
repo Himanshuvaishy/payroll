@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
+import { PageHeader } from "@/components/page-header";
 
 type Status =
   | "present"
@@ -682,10 +683,10 @@ export default function DailyAttendancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Daily attendance</h1>
+      <PageHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            Daily attendance
             {date === todayIso() && (
               <span
                 title="Auto-refreshes every 10 seconds — no need to F5"
@@ -698,10 +699,12 @@ export default function DailyAttendancePage() {
                 Live
               </span>
             )}
-          </div>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Bird&rsquo;s-eye view of your teams.
-          </p>
+          </span>
+        }
+        subtitle="Bird's-eye view of your teams."
+      />
+      <div className="flex flex-wrap items-end justify-end gap-3">
+        <div className="hidden">
         </div>
         <div className="flex items-end gap-2 flex-wrap">
           <label className="block">

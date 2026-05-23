@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, type Department } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
+import { PageHeader } from "@/components/page-header";
 
 function normalizeIndianPhone(raw: string): string {
   const v = (raw || "").trim().replace(/[\s\-()]/g, "");
@@ -179,9 +180,10 @@ export default function InviteWizardPage() {
         </span>
       </div>
 
-      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-        Invite an employee
-      </h1>
+      <PageHeader
+        title="Invite an employee"
+        subtitle="Send a passwordless join link via SMS so they can set up their own account."
+      />
 
       {/* Progress dots */}
       <div className="flex gap-1.5">

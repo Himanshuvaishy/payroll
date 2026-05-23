@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { PageHeader } from "@/components/page-header";
 
 type Shift = {
   id: number;
@@ -66,13 +67,15 @@ export default function ShiftsAdminPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Shifts</h1>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+      <PageHeader
+        title="Shifts"
+        subtitle={
+          <>
             Attendance windows for each working group — start time, late-after cutoff, end time. These drive the late-check-in flag on Daily Attendance. <strong>Not the same as Teams</strong> (those are org groupings for grouping employees, e.g. Kitchen / Tech / HR).
-          </p>
-        </div>
+          </>
+        }
+      />
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex items-center gap-2">
           <Link
             href="/admin/teams"

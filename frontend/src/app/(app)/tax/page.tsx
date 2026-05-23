@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { PageHeader } from "@/components/page-header";
 
 type SlabRow = {
   from: number;
@@ -129,32 +130,28 @@ export default function TaxPage() {
   if (isAdmin && effectiveView === "all" && !drilldown) {
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Tax Deductions</h1>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              FY 2025-26 / AY 2026-27 — projected tax for every employee in this company.
-            </p>
-          </div>
-          {/* Owners don't have a personal tax projection — hide the "My tax"
-              tab for them so they don't see a broken state. */}
-          {!isOwner && (
-            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-xs">
-              <Tab active onClick={() => setView("all")}>
-                All employees
-              </Tab>
-              <Tab
-                active={false}
-                onClick={() => {
-                  setDrilldown(null);
-                  setView("mine");
-                }}
-              >
-                My tax
-              </Tab>
-            </div>
-          )}
-        </div>
+        <PageHeader
+          title="Tax Deductions"
+          subtitle="FY 2025-26 / AY 2026-27 — projected tax for every employee in this company."
+          right={
+            !isOwner ? (
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-xs">
+                <Tab active onClick={() => setView("all")}>
+                  All employees
+                </Tab>
+                <Tab
+                  active={false}
+                  onClick={() => {
+                    setDrilldown(null);
+                    setView("mine");
+                  }}
+                >
+                  My tax
+                </Tab>
+              </div>
+            ) : null
+          }
+        />
 
         {!adminRows ? (
           <div className="text-sm text-slate-600 dark:text-slate-400">Loading…</div>
@@ -182,7 +179,7 @@ export default function TaxPage() {
   if (proj.annual_gross === 0) {
     return (
       <div className="space-y-6">
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Tax Deductions</h1>
+        <PageHeader title="Tax Deductions" />
         <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm text-amber-700 dark:text-amber-300">
           {isAdmin
             ? "This employee doesn't have a salary structure set yet. Set their salary first from Admin → Employees → click their row → Set salary."
@@ -225,41 +222,41 @@ export default function TaxPage() {
         </button>
       )}
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+      <PageHeader
+        title={
+          <>
             Tax Deductions
             {isAdmin && drilldown && proj.employee && (
               <span className="ml-2 text-base font-normal text-slate-600 dark:text-slate-400">
                 · {proj.employee.employee_code}
               </span>
             )}
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Indian income tax projection for FY 2025-26 / AY 2026-27.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {isAdmin && !drilldown && (
+          </>
+        }
+        subtitle="Indian income tax projection for FY 2025-26 / AY 2026-27."
+        right={
+          <div className="flex flex-wrap gap-2">
+            {isAdmin && !drilldown && (
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-xs">
+                <Tab active={view === "all"} onClick={() => setView("all")}>
+                  All employees
+                </Tab>
+                <Tab active={view === "mine"} onClick={() => setView("mine")}>
+                  My tax
+                </Tab>
+              </div>
+            )}
             <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-xs">
-              <Tab active={view === "all"} onClick={() => setView("all")}>
-                All employees
+              <Tab active={active === "new"} onClick={() => setActive("new")}>
+                New regime{cheaper === "new" && " ✦"}
               </Tab>
-              <Tab active={view === "mine"} onClick={() => setView("mine")}>
-                My tax
+              <Tab active={active === "old"} onClick={() => setActive("old")}>
+                Old regime{cheaper === "old" && " ✦"}
               </Tab>
             </div>
-          )}
-          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-xs">
-            <Tab active={active === "new"} onClick={() => setActive("new")}>
-              New regime{cheaper === "new" && " ✦"}
-            </Tab>
-            <Tab active={active === "old"} onClick={() => setActive("old")}>
-              Old regime{cheaper === "old" && " ✦"}
-            </Tab>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Summary cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

@@ -2,6 +2,7 @@
 
 import { FormEvent, Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { PageHeader } from "@/components/page-header";
 import {
   api,
   type Claim,
@@ -485,17 +486,15 @@ export default function ReimbursementsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-            Reimbursements
-          </h1>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-            {isAdmin
-              ? "Review and act on reimbursement claims submitted by employees."
-              : "Submit organisational expenses you paid out of pocket. Attach receipts and we'll route them for approval."}
-          </p>
-        </div>
+      <PageHeader
+        title="Reimbursements"
+        subtitle={
+          isAdmin
+            ? "Review and act on reimbursement claims submitted by employees."
+            : "Submit organisational expenses you paid out of pocket. Attach receipts and we'll route them for approval."
+        }
+      />
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex items-center gap-2">
           {isAdmin && (
             <Link

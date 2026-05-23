@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
+import { PageHeader } from "@/components/page-header";
 
 type Source = { label: string; url: string };
 type Section = {
@@ -38,20 +39,20 @@ export default function CompliancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-            Compliance & Labour Law
-          </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+      <PageHeader
+        title="Compliance & Labour Law"
+        subtitle={
+          <>
             Plain-English summary of laws relevant to Indian SMBs (focus: {data.state_focus}).
             Hyperlinks point to the official source — verify before acting.
-          </p>
-        </div>
-        <span className="rounded-full border border-slate-300 dark:border-slate-600 px-3 py-1 text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-400">
-          Last reviewed: {formatIndianDate(data.last_reviewed)}
-        </span>
-      </div>
+          </>
+        }
+        right={
+          <span className="rounded-full border border-slate-300 dark:border-slate-600 px-3 py-1 text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            Last reviewed: {formatIndianDate(data.last_reviewed)}
+          </span>
+        }
+      />
 
       <div className="space-y-3">
         {data.sections.map((s) => {

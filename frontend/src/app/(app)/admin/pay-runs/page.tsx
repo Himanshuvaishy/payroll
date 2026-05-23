@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { api, ApiError, type PayRun } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
+import { PageHeader } from "@/components/page-header";
 
 // Shape returned by the backend when `generate_payslips` is blocked
 // because attendance_logs in the run's period are still pending review.
@@ -124,22 +125,78 @@ export default function PayRunsAdminPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Pay Runs</h1>
-        <button
-          onClick={() => setShowForm((v) => !v)}
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
-        >
-          {showForm ? "Cancel" : "New pay run"}
-        </button>
-      </div>
+      <PageHeader
+        title="Pay Runs"
+        subtitle="Generate monthly payslips for all employees."
+        right={
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+          >
+            {showForm ? "Cancel" : "New pay run"}
+          </button>
+        }
+      />
 
       {showForm && (
         <NewRun onCreated={() => { setShowForm(false); void load(); }} />
       )}
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-        <div className="overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[560px]">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm">
+        {/* MOBILE — card list (sm:hidden). The desktop table forced a
+            560 px horizontal scroll on phones. */}
+        <ul className="space-y-2 sm:hidden">
+          {items.length === 0 ? (
+            <li className="rounded-xl border border-dashed border-slate-300 dark:border-slate-600 p-6 text-center text-sm text-slate-500">
+              No pay runs yet.
+            </li>
+          ) : (
+            items.map((r) => (
+              <li
+                key={`m-pr-${r.id}`}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {formatIndianDate(r.period_start)} → {formatIndianDate(r.period_end)}
+                    </div>
+                    <div className="mt-0.5 text-[11px] uppercase tracking-wider text-slate-500">
+                      {r.status}
+                      {r.locked_at && (
+                        <span className="ml-2 normal-case text-[11px] tracking-normal text-slate-400">
+                          · locked {formatIndianDate(r.locked_at)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 dark:border-slate-700/60 pt-2">
+                  <button
+                    className="rounded-md bg-indigo-100 dark:bg-indigo-950 px-3 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 disabled:opacity-50"
+                    onClick={() => generate(r)}
+                    disabled={r.status !== "draft" || generating === r.id}
+                  >
+                    {generating === r.id ? "Generating…" : "Generate"}
+                  </button>
+                  <button
+                    className="rounded-md bg-amber-100 dark:bg-amber-950 px-3 py-1 text-xs font-medium text-amber-700 dark:text-amber-300 disabled:opacity-50"
+                    onClick={async () => {
+                      await api(`/pay-runs/${r.id}/lock`, { method: "POST" });
+                      await load();
+                    }}
+                    disabled={r.status !== "draft"}
+                  >
+                    Lock
+                  </button>
+                </div>
+              </li>
+            ))
+          )}
+        </ul>
+
+        {/* DESKTOP — table once we have horizontal room. */}
+        <div className="hidden sm:block overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[560px]">
           <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
             <tr>
               <th className="pb-2">Period</th>
