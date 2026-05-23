@@ -278,8 +278,10 @@ export default function AttendancePage() {
           the mobile app's icon-led row design for visual parity. */}
       {summary && (
         <section className="relative overflow-hidden rounded-3xl border border-indigo-100 dark:border-indigo-900 bg-white dark:bg-slate-800 shadow-sm">
-          {/* Gradient header band — indigo tint with a soft fade */}
-          <div className="relative border-b border-indigo-100 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white px-5 py-4 sm:px-6 sm:py-5">
+          {/* Gradient header band — indigo tint with a soft fade. Dark
+              variant uses a much darker indigo over slate-800 so the
+              band is just a hint instead of a bleached-out white strip. */}
+          <div className="relative border-b border-indigo-100 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-indigo-950/40 dark:via-slate-800 dark:to-slate-800 px-5 py-4 sm:px-6 sm:py-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
@@ -289,7 +291,7 @@ export default function AttendancePage() {
                   <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                     {isAdmin ? "My attendance" : "Your attendance"}
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {isAdmin ? "Joined" : "You joined on"} {formatIndianDate(summary.date_of_joining)}
                   </p>
                 </div>

@@ -321,12 +321,12 @@ export default function EmployeeDetailPage({
       />
 
       {lifetime && (
-        <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white p-6 shadow-sm">
+        <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-6 shadow-sm">
           <div className="mb-4 flex items-baseline justify-between">
             <h2 className="text-sm font-semibold tracking-tight text-indigo-700 dark:text-indigo-300">
               Lifetime summary
             </h2>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
               Joined {formatIndianDate(lifetime.date_of_joining)}
             </span>
           </div>
@@ -1115,15 +1115,19 @@ function Tile({
   onClick?: () => void;
   active?: boolean;
 }) {
+  // Dark tile backgrounds use solid X-950 (no /40 alpha) so the
+  // saturation reads through the slate-800 container instead of
+  // muddying into beige. Text bumped one stop lighter on dark too
+  // so the value pops against the deeper fill.
   const palette =
     tone === "emerald"
-      ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+      ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-200"
       : tone === "indigo"
-        ? "border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
+        ? "border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-200"
         : tone === "amber"
-          ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+          ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-200"
           : tone === "rose"
-            ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+            ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-200"
             : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300";
 
   const ring = active
