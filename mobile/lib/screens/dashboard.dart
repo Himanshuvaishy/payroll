@@ -117,15 +117,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           Text(
             '${t.tr('Hi')}, ${(me?.name ?? '').split(' ').first}',
-            style: const TextStyle(
-                fontSize: 20, fontWeight: FontWeight.w700, color: kText),
+            style: TextStyle(
+                fontSize: 20, fontWeight: FontWeight.w700, color: context.pText),
           ),
           const SizedBox(height: 4),
           Text(
             isOwner
                 ? t.tr("You run payroll for your team.")
                 : (today['date']?.toString() ?? ''),
-            style: const TextStyle(color: kSubText, fontSize: 12),
+            style: TextStyle(color: context.pSubText, fontSize: 12),
           ),
           const SizedBox(height: 16),
 
@@ -177,12 +177,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const SizedBox(height: 10),
                   if (activeCheckIn == null)
                     Text(t.tr("You haven't checked in yet."),
-                        style: const TextStyle(color: kText, fontSize: 14))
+                        style: TextStyle(color: context.pText, fontSize: 14))
                   else
                     Row(
                       children: [
                         Text(t.tr('Checked in at'),
-                            style: const TextStyle(color: kText, fontSize: 14)),
+                            style: TextStyle(color: context.pText, fontSize: 14)),
                         const SizedBox(width: 6),
                         Text(_fmtTime(activeCheckIn['check_in_at']),
                             style: TextStyle(
@@ -773,14 +773,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: kBg,
-        border: Border.all(color: kBorder),
+        // Theme-aware so the card lifts on dark mode instead of
+        // showing as a bright white block on the slate-900 page bg.
+        color: context.pCard,
+        border: Border.all(color: context.pBorderSoft),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title.toUpperCase(),
-            style: const TextStyle(
-                color: kMuted, fontSize: 10, letterSpacing: 1.2)),
+            style: TextStyle(
+                color: context.pMuted, fontSize: 10, letterSpacing: 1.2)),
         const SizedBox(height: 8),
         child,
       ]),

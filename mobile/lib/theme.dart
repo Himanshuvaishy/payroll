@@ -369,5 +369,34 @@ ThemeData buildDarkTheme() {
     ),
     cardColor: kCardDark,
     dividerColor: kBorderSoftDark,
+    // NavigationBar labels: by default Material 3 renders the unselected
+    // labels at reduced opacity off `onSurface`, which on the new lifted
+    // slate-800 card surface comes out as nearly invisible slate-500.
+    // Pin them at slate-300 (kSubTextDark) so all four destinations are
+    // readable; selected stays indigo via labelTextStyle's
+    // MaterialState.selected variant.
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: kCardDark,
+      indicatorColor: kIndigo.withValues(alpha: 0.20),
+      labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>((states) {
+        if (states.contains(WidgetState.selected)) {
+          return const TextStyle(
+            color: kIndigoSoft,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          );
+        }
+        return const TextStyle(
+          color: kSubTextDark,
+          fontSize: 12,
+        );
+      }),
+      iconTheme: WidgetStateProperty.resolveWith<IconThemeData>((states) {
+        if (states.contains(WidgetState.selected)) {
+          return const IconThemeData(color: kIndigoSoft);
+        }
+        return const IconThemeData(color: kSubTextDark);
+      }),
+    ),
   );
 }
