@@ -201,11 +201,11 @@ export function AttendanceCalendar({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:p-5">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5">
       <div className="flex items-center justify-between gap-3 mb-3">
         <button
           onClick={() => shift(-1)}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-700"
           aria-label="Previous month"
         >
           ←
@@ -215,7 +215,7 @@ export function AttendanceCalendar({
         </h3>
         <button
           onClick={() => shift(1)}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-700"
           aria-label="Next month"
         >
           →
@@ -240,7 +240,7 @@ export function AttendanceCalendar({
 
           <div className="grid grid-cols-7 text-center text-[11px] text-slate-500 border border-slate-200 dark:border-slate-700 rounded-t-lg overflow-hidden">
             {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d, i) => (
-              <div key={i} className="py-2 border-r border-slate-200 dark:border-slate-700 last:border-r-0 bg-white dark:bg-slate-900">
+              <div key={i} className="py-2 border-r border-slate-200 dark:border-slate-700 last:border-r-0 bg-white dark:bg-slate-800">
                 {d}
               </div>
             ))}
@@ -250,7 +250,7 @@ export function AttendanceCalendar({
             {padding.map((_, i) => (
               <div
                 key={`pad-${i}`}
-                className="aspect-square border-r border-b border-slate-200 dark:border-slate-700 last:border-r-0 bg-slate-50 dark:bg-slate-900"
+                className="aspect-square border-r border-b border-slate-200 dark:border-slate-700 last:border-r-0 bg-slate-50 dark:bg-slate-800"
               />
             ))}
             {cells.map((c, i) => (
@@ -310,7 +310,7 @@ function MarkPopover({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/70 p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="text-xs text-slate-600 dark:text-slate-400">Marking attendance</div>
@@ -334,7 +334,7 @@ function MarkPopover({
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="e.g. On leave, family wedding, sick"
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
           />
         </label>
 
@@ -421,17 +421,17 @@ function CellBox({
   switch (cell.kind) {
     case "before-joining":
       textColor = "text-slate-400 dark:text-slate-500";
-      bg = "bg-slate-50 dark:bg-slate-900";
+      bg = "bg-slate-50 dark:bg-slate-800";
       title = "Before joining date";
       break;
     case "future":
       textColor = "text-slate-600 dark:text-slate-400";
-      bg = "bg-slate-50 dark:bg-slate-900";
+      bg = "bg-slate-50 dark:bg-slate-800";
       title = "Future";
       break;
     case "weekend":
       textColor = "text-slate-500";
-      bg = "bg-white dark:bg-slate-900";
+      bg = "bg-white dark:bg-slate-800";
       title = "Sunday — off day";
       break;
     case "no-record":

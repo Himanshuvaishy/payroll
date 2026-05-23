@@ -59,7 +59,7 @@ export default function CompliancePage() {
           return (
             <section
               key={s.id}
-              className={`rounded-2xl border bg-white dark:bg-slate-900 transition ${
+              className={`rounded-2xl border bg-white dark:bg-slate-800 transition ${
                 isOpen ? "border-indigo-300" : "border-slate-200 dark:border-slate-700"
               }`}
             >
@@ -92,7 +92,7 @@ export default function CompliancePage() {
                   )}
 
                   {s.sources.length > 0 && (
-                    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-3">
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3">
                       <div className="mb-2 text-[11px] uppercase tracking-wider text-slate-500">
                         Official sources
                       </div>

@@ -587,7 +587,7 @@ function Section({
     rose: "border-2 border-rose-300 dark:border-rose-800",
   }[tone];
   return (
-    <section className={`rounded-2xl border ${borderColor} bg-white dark:bg-slate-900 p-5`}>
+    <section className={`rounded-2xl border ${borderColor} bg-white dark:bg-slate-800 p-5`}>
       <div className="mb-3 flex items-baseline justify-between">
         <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</h2>
         <span className="text-xs text-slate-500">{count} pending</span>
@@ -622,7 +622,7 @@ function ApprovalRow({
   const overdue = pendingMs >= overdueThresholdHours * 3600_000;
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-4 text-base sm:flex-row sm:items-center sm:justify-between">
+    <li className="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-4 text-base sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           {primary}

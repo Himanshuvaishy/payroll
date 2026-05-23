@@ -148,7 +148,7 @@ function Pill({
   children: React.ReactNode;
 }) {
   const palette = {
-    slate: "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300",
+    slate: "bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300",
     indigo: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
     emerald: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
     amber: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
@@ -271,7 +271,7 @@ function renderDetailsInline(
 
     case "other":
       return has("purpose") ? (
-        <div className="mt-1.5 rounded-md border-l-2 border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-1.5 text-xs italic text-slate-600 dark:text-slate-400">
+        <div className="mt-1.5 rounded-md border-l-2 border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs italic text-slate-600 dark:text-slate-400">
           “{String(details.purpose)}”
         </div>
       ) : null;
@@ -500,7 +500,7 @@ export default function ReimbursementsPage() {
           {isAdmin && (
             <Link
               href="/admin/finance-contacts"
-              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
             >
               Finance contacts
             </Link>
@@ -508,7 +508,7 @@ export default function ReimbursementsPage() {
           {isAdmin && (
             <Link
               href="/admin/reimbursement-types"
-              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
             >
               Manage types
             </Link>
@@ -712,7 +712,7 @@ function AttachmentChips({ atts }: { atts?: Claim["attachments"] }) {
           href={attachmentUrl(a.path)}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-0.5 text-[11px] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[11px] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
           title={a.title}
         >
           <span aria-hidden>📎</span>
@@ -749,7 +749,7 @@ function EmployeeRollupTable({
   onReject: (id: number, reason: string) => void;
 }) {
   return (
-    <section id={id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+    <section id={id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">By employee</h2>
         <span className="text-xs text-slate-500">{rollups.length} employee(s)</span>
@@ -804,7 +804,7 @@ function EmployeeRollupTable({
                         </td>
                       </tr>
                       {isOpen && (
-                        <tr className="bg-slate-50 dark:bg-slate-900">
+                        <tr className="bg-slate-50 dark:bg-slate-800">
                           <td colSpan={6} className="p-0">
                             <div className="border-l-2 border-indigo-200 dark:border-indigo-900 px-5 py-4">
                               {claims === "loading" ? (
@@ -845,7 +845,7 @@ function EmployeeRollupTable({
               return (
                 <li
                   key={r.employee_id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
                 >
                   <button
                     type="button"
@@ -885,7 +885,7 @@ function EmployeeRollupTable({
                     </div>
                   </button>
                   {isOpen && (
-                    <div className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-3">
+                    <div className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-3">
                       {claims === "loading" ? (
                         <p className="text-xs text-slate-500">Loading claims…</p>
                       ) : !claims || claims.length === 0 ? (
@@ -970,7 +970,7 @@ function ExpandedClaimsList({
       {claims.map((c) => (
         <li
           key={c.id}
-          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3"
+          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -1069,7 +1069,7 @@ function ClaimsTable({
   );
 
   return (
-    <section id={id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+    <section id={id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Past requests</h2>
         <span className="text-xs text-slate-500">{items.length} record(s) total</span>
@@ -1159,7 +1159,7 @@ function ClaimsTable({
             {dateFiltered.map((c) => (
               <li
                 key={c.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3"
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -1349,7 +1349,7 @@ function SubFieldsSection({
                 <select
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="">Select…</option>
                   {f.options.map((opt) => (
@@ -1370,7 +1370,7 @@ function SubFieldsSection({
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
                   placeholder={f.placeholder}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1385,7 +1385,7 @@ function SubFieldsSection({
                   min={f.min}
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1398,7 +1398,7 @@ function SubFieldsSection({
                   type="date"
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1411,7 +1411,7 @@ function SubFieldsSection({
                   type="month"
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1438,7 +1438,7 @@ function SubFieldsSection({
                   onChange={(e) => onChange(f.key, e.target.value)}
                   rows={3}
                   placeholder={f.placeholder}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             );
@@ -1544,7 +1544,7 @@ function NewClaimForm({
   return (
     <form
       onSubmit={submit}
-      className="space-y-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5"
+      className="space-y-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5"
     >
       <h2 className="text-base font-semibold text-slate-800 dark:text-slate-200">Claim a reimbursement</h2>
 
@@ -1556,7 +1556,7 @@ function NewClaimForm({
           <select
             value={typeId}
             onChange={(e) => setTypeId(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           >
             <option value="">Please pick a type</option>
             {types.map((t) => (
@@ -1576,7 +1576,7 @@ function NewClaimForm({
             onChange={(e) => setExpenseDate(e.target.value)}
             max={todayIso()}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </label>
       </div>
@@ -1599,7 +1599,7 @@ function NewClaimForm({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </label>
       )}
@@ -1616,7 +1616,7 @@ function NewClaimForm({
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           required
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
 
@@ -1639,7 +1639,7 @@ function NewClaimForm({
         {files.length > 0 && (
           <ul className="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-300">
             {files.map((f, i) => (
-              <li key={i} className="flex items-center justify-between rounded bg-slate-50 dark:bg-slate-900 px-2 py-1">
+              <li key={i} className="flex items-center justify-between rounded bg-slate-50 dark:bg-slate-800 px-2 py-1">
                 <span className="truncate">{f.name}</span>
                 <span
                   className={`ml-2 shrink-0 ${

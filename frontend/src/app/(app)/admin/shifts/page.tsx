@@ -76,13 +76,13 @@ export default function ShiftsAdminPage() {
         <div className="flex items-center gap-2">
           <Link
             href="/admin/teams"
-            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
           >
             👥 Teams
           </Link>
           <Link
             href="/admin/attendance"
-            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
           >
             ← Daily attendance
           </Link>
@@ -107,7 +107,7 @@ export default function ShiftsAdminPage() {
       )}
 
       {shifts.length === 0 ? (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-600 dark:text-slate-400">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-8 text-center text-sm text-slate-600 dark:text-slate-400">
           No shifts yet. Create your first one to enable check-in/out.
         </section>
       ) : (
@@ -153,7 +153,7 @@ function ShiftCard({
   onRemove: () => void;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-base font-semibold text-slate-800 dark:text-slate-200">
@@ -207,7 +207,7 @@ function Field({
   const palette =
     tone === "amber"
       ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
-      : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300";
+      : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300";
   return (
     <div className={`rounded-lg border ${palette} px-2 py-1`}>
       <div className="text-[10px] uppercase tracking-wider opacity-80">{label}</div>
@@ -260,7 +260,7 @@ function NewShiftForm({
   return (
     <form
       onSubmit={submit}
-      className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5"
+      className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5"
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block">
@@ -272,7 +272,7 @@ function NewShiftForm({
             onChange={(e) => setName(e.target.value)}
             required
             placeholder="Kitchen AM"
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <label className="block">
@@ -285,7 +285,7 @@ function NewShiftForm({
             onChange={(e) => setCode(e.target.value)}
             required
             placeholder="kitchen_am"
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <label className="block">
@@ -294,7 +294,7 @@ function NewShiftForm({
             value={emoji}
             onChange={(e) => setEmoji(e.target.value)}
             maxLength={4}
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <div />
@@ -307,7 +307,7 @@ function NewShiftForm({
             value={startTime}
             onChange={(e) => setStartTime(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <label className="block">
@@ -319,7 +319,7 @@ function NewShiftForm({
             value={lateAfter}
             onChange={(e) => setLateAfter(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-amber-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-amber-300 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
           />
         </label>
         <label className="block">
@@ -331,7 +331,7 @@ function NewShiftForm({
             value={endTime}
             onChange={(e) => setEndTime(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
           />
         </label>
       </div>
@@ -406,32 +406,32 @@ function EditCard({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Name"
-          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
         />
         <input
           value={emoji}
           onChange={(e) => setEmoji(e.target.value)}
           maxLength={4}
           placeholder="emoji"
-          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
         />
         <input
           type="time"
           value={startTime}
           onChange={(e) => setStartTime(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
         />
         <input
           type="time"
           value={lateAfter}
           onChange={(e) => setLateAfter(e.target.value)}
-          className="rounded-lg border border-amber-300 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono"
+          className="rounded-lg border border-amber-300 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
         />
         <input
           type="time"
           value={endTime}
           onChange={(e) => setEndTime(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-mono"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
         />
       </div>
       <div className="mt-3 flex justify-end gap-3 text-xs">

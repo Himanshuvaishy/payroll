@@ -186,7 +186,7 @@ export default function RegisterPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800 text-sm text-slate-500">
         Loading…
       </div>
     );
@@ -194,14 +194,14 @@ export default function RegisterPage() {
 
   if (me) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800 text-sm text-slate-500">
         Redirecting…
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 dark:bg-slate-900">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 dark:bg-slate-800">
       {/* LEFT pitch */}
       <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
         <div className="relative">
@@ -317,7 +317,7 @@ export default function RegisterPage() {
                     required
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-center text-2xl tracking-[0.5em] font-mono text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2.5 text-center text-2xl tracking-[0.5em] font-mono text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                     placeholder="------"
                   />
                 </label>
@@ -440,7 +440,7 @@ function Field({
         autoFocus={autoFocus}
         onChange={(e) => onChange(e.target.value)}
         required={required}
-        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
       />
       {hint && <span className="mt-1 block text-[11px] text-slate-500">{hint}</span>}
     </label>

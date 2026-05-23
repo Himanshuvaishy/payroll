@@ -139,7 +139,7 @@ export default function TaxPage() {
           {/* Owners don't have a personal tax projection — hide the "My tax"
               tab for them so they don't see a broken state. */}
           {!isOwner && (
-            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs">
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-xs">
               <Tab active onClick={() => setView("all")}>
                 All employees
               </Tab>
@@ -241,7 +241,7 @@ export default function TaxPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {isAdmin && !drilldown && (
-            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs">
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-xs">
               <Tab active={view === "all"} onClick={() => setView("all")}>
                 All employees
               </Tab>
@@ -250,7 +250,7 @@ export default function TaxPage() {
               </Tab>
             </div>
           )}
-          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs">
+          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-xs">
             <Tab active={active === "new"} onClick={() => setActive("new")}>
               New regime{cheaper === "new" && " ✦"}
             </Tab>
@@ -320,7 +320,7 @@ export default function TaxPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Computation steps */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
           <h2 className="mb-4 text-sm font-semibold tracking-tight">How we got there</h2>
           <dl className="space-y-2 text-sm">
             <Row label="Annual gross" amount={r.annual_gross} />
@@ -346,7 +346,7 @@ export default function TaxPage() {
         </section>
 
         {/* Slab breakup */}
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
           <h2 className="mb-4 text-sm font-semibold tracking-tight">Slab-wise calculation</h2>
           <div className="overflow-x-auto -mx-5 px-5">
             <table className="w-full text-sm min-w-[420px]">
@@ -385,7 +385,7 @@ export default function TaxPage() {
 
       {/* Chapter VI-A details (old regime only) */}
       {active === "old" && r.chapter_via.items.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
           <h2 className="mb-4 text-sm font-semibold tracking-tight">
             Chapter VI-A deductions
           </h2>
@@ -423,7 +423,7 @@ export default function TaxPage() {
       )}
 
       {active === "new" && proj.declarations.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 text-sm text-slate-600 dark:text-slate-400">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 text-sm text-slate-600 dark:text-slate-400">
           You&apos;ve declared {proj.declarations.length} item(s) under Chapter VI-A. The new
           regime ignores those — switch to the old regime to see them applied.
         </div>
@@ -486,7 +486,7 @@ function SummaryCard({
         ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
         : tone === "emerald"
           ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
-          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200";
+          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200";
   return (
     <div className={`rounded-2xl border p-4 ${palette}`}>
       <div className="text-[11px] uppercase tracking-wider opacity-80">{label}</div>
@@ -546,7 +546,7 @@ function AdminProjectionTable({
         />
       </div>
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
         <h2 className="mb-3 text-sm font-semibold tracking-tight">Per-employee projection</h2>
         <div className="overflow-x-auto -mx-5 px-5">
           <table className="w-full text-sm min-w-[820px]">
@@ -580,7 +580,7 @@ function AdminProjectionTable({
                 return (
                   <tr
                     key={r.employee.id}
-                    className="border-b border-slate-200/50 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition"
+                    className="border-b border-slate-200/50 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition"
                     onClick={handleRowClick}
                   >
                     <td className="py-2">

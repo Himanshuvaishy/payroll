@@ -71,7 +71,7 @@ export default function HolidaysAdminPage() {
         <div className="flex items-center gap-2">
           <Link
             href="/admin/attendance"
-            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
           >
             ← Daily attendance
           </Link>
@@ -99,7 +99,7 @@ export default function HolidaysAdminPage() {
       <WeeklyOffSection />
 
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
         <h2 className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
           Upcoming ({upcoming.length})
         </h2>
@@ -134,7 +134,7 @@ export default function HolidaysAdminPage() {
       </section>
 
       {past.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
           <h2 className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
             Past ({past.length})
           </h2>
@@ -172,7 +172,7 @@ function HolidayRow({
   return (
     <li
       className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 ${
-        muted ? "bg-slate-50 dark:bg-slate-900 opacity-80" : "bg-white dark:bg-slate-900"
+        muted ? "bg-slate-50 dark:bg-slate-800 opacity-80" : "bg-white dark:bg-slate-800"
       }`}
     >
       <div>
@@ -222,7 +222,7 @@ function NewHolidayForm({ onCreated }: { onCreated: () => void }) {
   return (
     <form
       onSubmit={submit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 md:grid-cols-3"
     >
       <label className="block md:col-span-2">
         <span className="text-xs text-slate-600 dark:text-slate-400">
@@ -233,7 +233,7 @@ function NewHolidayForm({ onCreated }: { onCreated: () => void }) {
           onChange={(e) => setName(e.target.value)}
           required
           placeholder="e.g. Diwali / Republic Day / Annual closure"
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <label className="block">
@@ -245,7 +245,7 @@ function NewHolidayForm({ onCreated }: { onCreated: () => void }) {
           onChange={(e) => setDate(e.target.value)}
           required
           type="date"
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <div className="md:col-span-3 flex items-center justify-end gap-2">
@@ -301,13 +301,13 @@ function EditCard({
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="sm:col-span-2 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-sm"
+          className="sm:col-span-2 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-sm"
         />
         <input
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-sm font-mono"
+          className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-sm font-mono"
         />
       </div>
       <div className="mt-2 flex justify-end gap-3 text-xs">
@@ -404,7 +404,7 @@ function WeeklyOffSection() {
 
   if (selected === null) {
     return (
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
         <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Weekly off days</h2>
         <p className="mt-2 text-xs text-slate-500">Loading…</p>
       </section>
@@ -412,7 +412,7 @@ function WeeklyOffSection() {
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
       <div className="mb-3">
         <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Weekly off days</h2>
         <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
@@ -433,7 +433,7 @@ function WeeklyOffSection() {
               className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
                 on
                   ? "border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
-                  : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
               }`}
               title={day.long}
             >

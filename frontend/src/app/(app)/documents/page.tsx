@@ -127,14 +127,14 @@ export default function DocumentsPage() {
       </div>
 
       {/* Upload form */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
         <form onSubmit={upload} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_2fr_auto] sm:items-end">
           <label className="block">
             <span className="text-xs text-slate-600 dark:text-slate-400">Type *</span>
             <select
               value={kind}
               onChange={(e) => setKind(e.target.value as DocKind)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             >
               {(Object.keys(KIND_LABELS) as DocKind[]).map((k) => (
                 <option key={k} value={k}>
@@ -151,7 +151,7 @@ export default function DocumentsPage() {
               type="file"
               accept=".pdf,image/jpeg,image/png,image/webp"
               required
-              className="mt-1 block w-full cursor-pointer rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-200 file:mr-3 file:cursor-pointer file:border-0 file:bg-indigo-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100"
+              className="mt-1 block w-full cursor-pointer rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-200 file:mr-3 file:cursor-pointer file:border-0 file:bg-indigo-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100"
             />
           </label>
 
@@ -177,7 +177,7 @@ export default function DocumentsPage() {
       </section>
 
       {/* List */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
         <h2 className="mb-3 text-sm font-semibold tracking-tight">Your documents ({docs.length})</h2>
         {docs.length === 0 ? (
           <p className="text-sm text-slate-600 dark:text-slate-400">

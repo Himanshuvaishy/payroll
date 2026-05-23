@@ -76,7 +76,7 @@ export default function ReimbursementTypesPage() {
         <div className="flex items-center gap-2">
           <Link
             href="/reimbursements"
-            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
           >
             ← Back to claims
           </Link>
@@ -98,7 +98,7 @@ export default function ReimbursementTypesPage() {
         />
       )}
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
         {types.length === 0 ? (
           <p className="text-sm text-slate-600 dark:text-slate-400">No types yet.</p>
         ) : (
@@ -201,7 +201,7 @@ function NewTypeForm({ onCreated }: { onCreated: () => void }) {
   return (
     <form
       onSubmit={submit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 md:grid-cols-3"
     >
       <label className="block">
         <span className="text-xs text-slate-600 dark:text-slate-400">
@@ -212,7 +212,7 @@ function NewTypeForm({ onCreated }: { onCreated: () => void }) {
           onChange={(e) => setName(e.target.value)}
           required
           placeholder="e.g. Training & Development"
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <label className="block">
@@ -221,7 +221,7 @@ function NewTypeForm({ onCreated }: { onCreated: () => void }) {
           value={code}
           onChange={(e) => setCode(e.target.value)}
           placeholder="auto from name"
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <div className="md:col-span-3 flex items-center justify-between">

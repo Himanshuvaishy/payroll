@@ -19,10 +19,19 @@ const kMuted = Color(0xFF64748B); // slate-500
 // so usage at call sites is obvious. We provide both compile-time constants
 // AND a `context.payroll<Token>()` family below for widgets that DO have a
 // BuildContext and want to switch automatically without ThemeNotifier reads.
-const kBgDark = Color(0xFF020617); // slate-950
-const kCardDark = Color(0xFF0F172A); // slate-900
-const kBorderDark = Color(0xFF334155); // slate-700
-const kBorderSoftDark = Color(0xFF1E293B); // slate-800
+//
+// Palette shifted up one tier on 2026-05-22 ("dark theme too harsh / too
+// black to work in") so the page no longer reads as pure void:
+//   bg     slate-950 → slate-900
+//   card   slate-900 → slate-800
+//   border-soft slate-800 → slate-700
+// The card now visibly LIFTS off the background instead of blending.
+const kBgDark = Color(0xFF0F172A); // slate-900
+const kCardDark = Color(0xFF1E293B); // slate-800
+const kBorderDark = Color(0xFF475569); // slate-600 — was slate-700; bumped one
+                                       // up to stay visible against the new
+                                       // lighter card surface.
+const kBorderSoftDark = Color(0xFF334155); // slate-700
 const kTextDark = Color(0xFFF1F5F9); // slate-100
 const kSubTextDark = Color(0xFFCBD5E1); // slate-300
 const kMutedDark = Color(0xFF94A3B8); // slate-400
@@ -315,7 +324,10 @@ ThemeData buildDarkTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: kCardDark,
+      // Input wells sit one tier ABOVE the card (kCardDark = slate-800)
+      // so the field visibly presses out of the card surface instead of
+      // disappearing into it. slate-700 ≈ #334155.
+      fillColor: const Color(0xFF334155),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
         borderSide: const BorderSide(color: kBorderDark),

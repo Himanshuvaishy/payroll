@@ -214,7 +214,7 @@ export function CheckCaptureModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/80 p-2 sm:p-8">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xl">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-xl">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
             <h3 className="text-lg font-semibold tracking-tight">
@@ -236,7 +236,7 @@ export function CheckCaptureModal({
 
         {step === "prep" && (
           <>
-            <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
+            <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
               <video
                 ref={videoRef}
                 playsInline
@@ -265,7 +265,7 @@ export function CheckCaptureModal({
             <div className="mt-4 flex gap-2">
               <button
                 onClick={onCancel}
-                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 Cancel
               </button>
@@ -288,7 +288,7 @@ export function CheckCaptureModal({
         {step === "preview" && (
           <>
             {photoUrl && (
-              <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
+              <div className="aspect-square w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={photoUrl} alt="Selfie preview" className="h-full w-full object-cover" />
               </div>
@@ -314,7 +314,7 @@ export function CheckCaptureModal({
             <div className="mt-4 flex gap-2">
               <button
                 onClick={retake}
-                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 Retake
               </button>
@@ -354,7 +354,7 @@ export function CheckCaptureModal({
                     className={`rounded-full border px-3 py-1.5 text-xs transition ${
                       reasonChip === c
                         ? "border-indigo-400 bg-indigo-100 dark:bg-indigo-950 text-indigo-800"
-                        : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
                     }`}
                   >
                     {c}
@@ -376,7 +376,7 @@ export function CheckCaptureModal({
                     ? "What happened?"
                     : "Anything you want admin to know"
                 }
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
               />
             </label>
 
@@ -389,7 +389,7 @@ export function CheckCaptureModal({
             <div className="mt-4 flex gap-2">
               <button
                 onClick={() => setStep("preview")}
-                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 Back
               </button>
@@ -418,7 +418,7 @@ function PermPill({ label, ok }: { label: string; ok: boolean }) {
       className={`flex items-center gap-2 rounded-lg border px-2 py-1 ${
         ok
           ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
-          : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400"
+          : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400"
       }`}
     >
       <span>{ok ? "✓" : "…"}</span>

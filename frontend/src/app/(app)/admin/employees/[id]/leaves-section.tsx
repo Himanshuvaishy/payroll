@@ -83,7 +83,7 @@ export function LeavesSection({
   const rejected = filteredLeaves.filter((r) => r.status === "rejected").length;
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:p-6">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold tracking-tight">Leaves</h2>
         <span className="text-xs text-slate-500">
@@ -101,7 +101,7 @@ export function LeavesSection({
 
       {/* Quota usage by leave type */}
       {usage.length > 0 && (
-        <div className="mb-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-3">
+        <div className="mb-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3">
           <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Usage by leave type
           </h3>
@@ -112,7 +112,7 @@ export function LeavesSection({
               const mq = u.monthly_quota ? Number(u.monthly_quota) : null;
               const yq = u.annual_quota ? Number(u.annual_quota) : null;
               return (
-                <div key={u.id} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3">
+                <div key={u.id} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3">
                   <div className="flex items-baseline justify-between">
                     <span className="text-sm font-medium text-slate-900 dark:text-slate-100">{u.name}</span>
                     <span className="text-[11px] text-slate-600 dark:text-slate-400">
@@ -120,7 +120,7 @@ export function LeavesSection({
                     </span>
                   </div>
                   {yq !== null && (
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
                       <div
                         className={`h-full transition-all ${
                           y > yq ? "bg-rose-500" : y / yq > 0.75 ? "bg-amber-400" : "bg-indigo-500"
@@ -226,7 +226,7 @@ export function LeavesSection({
 
       {decision && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/70 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
             <div className="flex items-start justify-between">
               <h3 className="text-base font-semibold">Approve leave</h3>
               <button
@@ -237,7 +237,7 @@ export function LeavesSection({
               </button>
             </div>
 
-            <div className="mt-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-3 text-xs text-slate-400 dark:text-slate-500">
+            <div className="mt-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3 text-xs text-slate-400 dark:text-slate-500">
               <div>
                 <span className="text-slate-500">Date: </span>
                 {formatIndianDate(decision.request.start_date)}
@@ -284,7 +284,7 @@ export function LeavesSection({
             <div className="mt-5 flex gap-2">
               <button
                 onClick={() => setDecision(null)}
-                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 Cancel
               </button>
@@ -321,7 +321,7 @@ function CategoryRow({
       className={`block w-full rounded-lg border px-3 py-2 text-left transition ${
         active
           ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40"
-          : "border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+          : "border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
       }`}
     >
       <div className="text-sm font-medium text-slate-900 dark:text-slate-100">{title}</div>
@@ -342,7 +342,7 @@ function Stat({
   const palette =
     tone === "amber"
       ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
-      : "border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 text-slate-800 dark:text-slate-200";
+      : "border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 text-slate-800 dark:text-slate-200";
   return (
     <div className={`rounded-lg border p-3 ${palette}`}>
       <div className="text-[10px] uppercase tracking-wider opacity-80">{label}</div>

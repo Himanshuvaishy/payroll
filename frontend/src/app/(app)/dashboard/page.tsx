@@ -316,7 +316,7 @@ export default function DashboardPage() {
           there are any in the next 30 days, doesn't clutter
           dashboards for companies with no upcoming days off. */}
       {data.holiday?.upcoming && data.holiday.upcoming.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-3 sm:px-5 sm:py-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 sm:px-5 sm:py-4">
           <p className="text-xs uppercase tracking-wide text-slate-500">Upcoming holidays</p>
           <ul className="mt-2 flex flex-wrap gap-2">
             {data.holiday.upcoming.slice(0, 5).map((h) => (
@@ -645,7 +645,7 @@ export default function DashboardPage() {
               return (
                 <li
                   key={l.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-800 px-3 py-2"
                 >
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
@@ -677,7 +677,7 @@ export default function DashboardPage() {
                             l.leave_type || "leave",
                           )
                         }
-                        className="rounded-md border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 disabled:opacity-50"
+                        className="rounded-md border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-800 px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 disabled:opacity-50"
                       >
                         {withdrawingLeaveId === l.id ? "Withdrawing…" : "Withdraw"}
                       </button>
@@ -1006,7 +1006,7 @@ function StatTile({
         ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
         : tone === "emerald"
           ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
-          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200";
+          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200";
   const palette = active
     ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 ring-2 ring-indigo-300"
     : basePalette;
@@ -1056,7 +1056,7 @@ function DetailPanel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-4 sm:p-5">
+    <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-800 p-4 sm:p-5">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
@@ -1068,7 +1068,7 @@ function DetailPanel({
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 transition hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-slate-200"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 transition hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-slate-200"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -1129,7 +1129,7 @@ function Card({
 }) {
   return (
     <section
-      className={`rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-sm ${className}`}
+      className={`rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm ${className}`}
     >
       <div className="mb-3">
         <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
@@ -1171,7 +1171,7 @@ function Bar({
       <span className="w-12 shrink-0 text-[10px] uppercase tracking-wider text-slate-500">
         {label}
       </span>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
         <div
           className={`h-full transition-all ${color}`}
           style={{ width: `${pct}%` }}

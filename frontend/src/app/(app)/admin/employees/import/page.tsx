@@ -194,7 +194,7 @@ export default function ImportPage() {
       </div>
 
       {/* Spec card */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
         <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">
           📋 Required columns
         </div>
@@ -251,7 +251,7 @@ export default function ImportPage() {
       </div>
 
       {/* Picker */}
-      <div className="rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 p-8 text-center">
+      <div className="rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-8 text-center">
         <input
           type="file"
           accept=".xlsx,.xls,.csv"
@@ -280,7 +280,7 @@ export default function ImportPage() {
 
       {/* Preview */}
       {rows.length > 0 && !results && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
           <div className="flex items-center justify-between gap-3 p-4 border-b border-slate-200 dark:border-slate-700">
             <div>
               <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -301,7 +301,7 @@ export default function ImportPage() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs min-w-[640px]">
-              <thead className="bg-slate-50 dark:bg-slate-900 text-slate-500">
+              <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500">
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Phone</th>
                   <th className="px-3 py-2 text-left font-medium">Name</th>
@@ -359,13 +359,13 @@ export default function ImportPage() {
             <ResultStat label="Failed" value={summary.failed} tone="rose" />
           </div>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
             <div className="p-4 border-b border-slate-200 dark:border-slate-700 text-sm font-semibold">
               Per-row result
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs min-w-[480px]">
-                <thead className="bg-slate-50 dark:bg-slate-900 text-slate-500">
+                <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">Status</th>
                     <th className="px-3 py-2 text-left font-medium">Phone</th>

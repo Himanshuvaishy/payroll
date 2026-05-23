@@ -162,11 +162,11 @@ export function LeaveRequestsTable({
             <>
               <button
                 onClick={() => setShowMarkForm((v) => !v)}
-                className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 {showMarkForm ? "Close" : "Mark leave for employee"}
               </button>
-              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs">
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 text-xs">
                 <Tab active={view === "all"} onClick={() => setView("all")}>
                   All
                 </Tab>
@@ -427,7 +427,7 @@ function MarkLeaveForm({
   return (
     <form
       onSubmit={submit}
-      className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:grid-cols-2"
+      className="mb-4 grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:grid-cols-2"
     >
       <div className="sm:col-span-2 text-xs text-slate-600 dark:text-slate-400">
         Mark leave on behalf of an employee. Useful when someone gives you specific
@@ -439,7 +439,7 @@ function MarkLeaveForm({
         <select
           value={employeeId}
           onChange={(e) => setEmployeeId(Number(e.target.value) || "")}
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           required
         >
           <option value="">Pick employee…</option>
@@ -456,7 +456,7 @@ function MarkLeaveForm({
         <select
           value={leaveTypeId}
           onChange={(e) => setLeaveTypeId(Number(e.target.value) || "")}
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
           required
         >
           {types.length === 0 && <option value="">Add a type first</option>}
@@ -477,7 +477,7 @@ function MarkLeaveForm({
                 type="date"
                 value={d}
                 onChange={(e) => setDate(i, e.target.value)}
-                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
               />
               <button
                 type="button"
@@ -493,7 +493,7 @@ function MarkLeaveForm({
         <button
           type="button"
           onClick={addDate}
-          className="mt-2 rounded-md border border-slate-300 dark:border-slate-600 px-3 py-1 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="mt-2 rounded-md border border-slate-300 dark:border-slate-600 px-3 py-1 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
         >
           + Add another date
         </button>
@@ -505,7 +505,7 @@ function MarkLeaveForm({
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           placeholder='e.g. "Exams"'
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
         />
       </label>
 
@@ -514,7 +514,7 @@ function MarkLeaveForm({
           type="checkbox"
           checked={preApprove}
           onChange={(e) => setPreApprove(e.target.checked)}
-          className="rounded border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800"
+          className="rounded border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-700"
         />
         Pre-approve (skip the pending step — useful when you&apos;re marking leave for someone, not approving their request)
       </label>
@@ -539,7 +539,7 @@ function MarkLeaveForm({
         <button
           type="button"
           onClick={onDone}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
         >
           Cancel
         </button>

@@ -317,7 +317,7 @@ export default function EmployeeDetailPage({
         </div>
         <Link
           href="/admin/employees"
-          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 shrink-0"
         >
           ← Back to list
         </Link>
@@ -390,7 +390,7 @@ export default function EmployeeDetailPage({
 
           {/* Expanded: Leaves taken details */}
           {expanded === "leaves" && leaves.length > 0 && (
-            <div className="mt-4 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-4">
+            <div className="mt-4 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-800 p-4">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
                   All leave records ({leaves.length})
@@ -451,7 +451,7 @@ export default function EmployeeDetailPage({
 
           {/* Expanded: Late marks details */}
           {expanded === "late" && lifetime.late_reasons.length > 0 && (
-            <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-900 p-4">
+            <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-800 p-4">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">
                   All late check-ins ({lifetime.late_reasons.length})
@@ -517,7 +517,7 @@ export default function EmployeeDetailPage({
         </section>
       )}
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6">
         <div className="mb-4 flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold tracking-tight">
             Personal &amp; employment
@@ -599,7 +599,7 @@ export default function EmployeeDetailPage({
                 <select
                   value={form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
@@ -650,7 +650,7 @@ export default function EmployeeDetailPage({
                         emergency_contact_relation: e.target.value,
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   >
                     <option value="">— Select —</option>
                     <option value="spouse">Spouse</option>
@@ -678,7 +678,7 @@ export default function EmployeeDetailPage({
                   setPersonalErr(null);
                 }}
                 disabled={savingPersonal}
-                className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60"
+                className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60"
               >
                 Cancel
               </button>
@@ -745,7 +745,7 @@ export default function EmployeeDetailPage({
         }}
       />
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6">
         <h2 className="mb-4 text-sm font-semibold tracking-tight">Recent payslips</h2>
         {payslips.length === 0 ? (
           <p className="text-sm text-slate-600 dark:text-slate-400">No payslips yet.</p>
@@ -798,7 +798,7 @@ export default function EmployeeDetailPage({
           Source: GET /documents?employee_id=N (owner/admin authorised).
           Files open in a new tab; we don't expose delete here so an
           admin can't accidentally wipe an employee's PAN/Aadhaar. */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6">
         <div className="mb-4 flex items-baseline justify-between gap-3">
           <h2 className="text-sm font-semibold tracking-tight">Documents</h2>
           <span className="text-xs text-slate-500">{docs.length} on file</span>
@@ -911,7 +911,7 @@ function SalarySection({
   const net = totalEarnings - totalDeductions;
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold tracking-tight">Salary structure</h2>
@@ -1048,7 +1048,7 @@ function EditField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
       />
       {hint && (
         <span className="mt-1 block text-[10px] text-slate-500">{hint}</span>
@@ -1084,7 +1084,7 @@ function Tile({
           ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
           : tone === "rose"
             ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
-            : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300";
+            : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300";
 
   const ring = active
     ? tone === "rose"
@@ -1136,7 +1136,7 @@ function StatusBadge({ status }: { status: string }) {
         ? "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
         : status === "rejected"
           ? "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300"
-          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400";
+          : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400";
   return (
     <span
       className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${palette}`}
@@ -1277,7 +1277,7 @@ function SalaryEditor({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/70 p-2 sm:p-8">
-      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-xl">
+      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-6 shadow-xl">
         <div className="mb-5 flex items-start justify-between gap-3">
           <div>
             <h3 className="text-lg font-semibold tracking-tight">Salary structure</h3>
@@ -1297,7 +1297,7 @@ function SalaryEditor({
               type="number"
               value={ctc}
               onChange={(e) => onCtcChange(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
               placeholder="e.g. 600000"
             />
           </label>
@@ -1307,7 +1307,7 @@ function SalaryEditor({
               type="date"
               value={effectiveFrom}
               onChange={(e) => setEffectiveFrom(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
             />
           </label>
         </div>
@@ -1323,7 +1323,7 @@ function SalaryEditor({
           <button
             type="button"
             onClick={addComponent}
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
           >
             + Add component
           </button>
@@ -1356,14 +1356,14 @@ function SalaryEditor({
                       onChange={(e) =>
                         updateComponent(i, { code: e.target.value.toUpperCase() })
                       }
-                      className="w-24 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-xs"
+                      className="w-24 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 font-mono text-xs"
                     />
                   </td>
                   <td className="py-2 pr-2">
                     <input
                       value={c.label}
                       onChange={(e) => updateComponent(i, { label: e.target.value })}
-                      className="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-sm"
+                      className="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-sm"
                     />
                   </td>
                   <td className="py-2 pr-2">
@@ -1374,7 +1374,7 @@ function SalaryEditor({
                           kind: e.target.value as PayComponent["kind"],
                         })
                       }
-                      className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                      className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-xs"
                     >
                       <option value="earning">Earning</option>
                       <option value="deduction">Deduction</option>
@@ -1387,7 +1387,7 @@ function SalaryEditor({
                       onChange={(e) =>
                         updateComponent(i, { amount: Number(e.target.value) })
                       }
-                      className="w-28 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-right text-sm"
+                      className="w-28 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-right text-sm"
                     />
                   </td>
                   <td className="py-2 pl-2 text-right">
@@ -1405,7 +1405,7 @@ function SalaryEditor({
         </div>
 
         {/* Live totals — helps admin verify the breakdown adds up to CTC */}
-        <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3 sm:p-4">
+        <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 sm:p-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
             <div>
               <div className="text-slate-500">Gross monthly</div>
@@ -1456,7 +1456,7 @@ function SalaryEditor({
         <div className="mt-6 flex justify-end gap-2">
           <button
             onClick={onClose}
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
           >
             Cancel
           </button>
@@ -1537,7 +1537,7 @@ function RecentAttendanceCard({
   const totalHours = filtered.reduce((sum, l) => sum + (Number(l.hours) || 0), 0);
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6">
       <h2 className="mb-3 text-sm font-semibold tracking-tight">Recent attendance</h2>
 
       <DateRangeFilter
@@ -1586,7 +1586,7 @@ function RecentAttendanceCard({
                         />
                       </a>
                     ) : (
-                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-400 dark:text-slate-500">
+                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 dark:bg-slate-700 text-[10px] text-slate-400 dark:text-slate-500">
                         —
                       </span>
                     )}
@@ -1607,7 +1607,7 @@ function RecentAttendanceCard({
                         minute: "2-digit",
                       })
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400">
                         <span className="uppercase tracking-wider font-semibold">
                           Admin-marked
                         </span>

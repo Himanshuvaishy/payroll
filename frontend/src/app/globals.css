@@ -12,7 +12,12 @@
 }
 
 .dark {
-  --background: #020617; /* slate-950 */
+  /* slate-900 — lifted from slate-950 so the app doesn't feel like a
+     pure-black void. Cards layer on slate-800 above this; hover/
+     elevated surfaces sit on slate-700. The whole palette stays cool-
+     blue but visibly tiered, which is what "natural to work in"
+     mostly comes down to. */
+  --background: #0f172a;
   --foreground: #f1f5f9; /* slate-100 */
   color-scheme: dark;
 }
@@ -43,7 +48,9 @@ input, textarea, select {
 }
 .dark input, .dark textarea, .dark select {
   color: #f1f5f9;
-  background-color: #1e293b; /* slate-800 */
+  /* slate-700 — one notch above the new card surface (slate-800) so
+     form fields visibly press into the card rather than blending. */
+  background-color: #334155;
   caret-color: #818cf8; /* indigo-400 */
 }
 input::placeholder, textarea::placeholder {

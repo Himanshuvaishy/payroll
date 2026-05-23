@@ -220,7 +220,7 @@ export default function InviteWizardPage() {
       )}
 
       {/* Step body */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 sm:p-6">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 sm:p-6">
         {step === 0 && (
           <StepBlock
             title="How should we reach them?"
@@ -360,7 +360,7 @@ export default function InviteWizardPage() {
                         }
                       }}
                       placeholder="e.g. Front desk"
-                      className="flex-1 min-w-[180px] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                      className="flex-1 min-w-[180px] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                     />
                     <button
                       type="button"
@@ -441,7 +441,7 @@ export default function InviteWizardPage() {
             title="Review and send"
             desc="Double-check the details. Invitation link expires in 7 days."
           >
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-4">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
                 Summary
               </div>
@@ -480,7 +480,7 @@ export default function InviteWizardPage() {
             <button
               type="button"
               onClick={back}
-              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
             >
               ← Back
             </button>
@@ -510,7 +510,7 @@ export default function InviteWizardPage() {
 }
 
 const inputCls =
-  "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-4 py-3 text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200";
+  "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-4 py-3 text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200";
 
 function StepBlock({
   title,
@@ -532,7 +532,7 @@ function StepBlock({
 
 function Chip({ label }: { label: string }) {
   return (
-    <span className="rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-0.5">
+    <span className="rounded-full bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-700 px-2.5 py-0.5">
       {label}
     </span>
   );
@@ -555,7 +555,7 @@ function SelectField({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500"
       >
         {options.map(([v, l]) => (
           <option key={v} value={v}>

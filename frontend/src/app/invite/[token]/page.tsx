@@ -111,13 +111,13 @@ export default function InvitePage({
 
   if (state.status === "error") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800 px-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-8 text-center">
           <h1 className="text-xl font-semibold tracking-tight">Can't accept this invitation</h1>
           <p className="mt-3 text-sm text-rose-700 dark:text-rose-300">{state.message}</p>
           <Link
             href="/login"
-            className="mt-6 inline-block rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="mt-6 inline-block rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-700"
           >
             Go to sign in
           </Link>
@@ -129,8 +129,8 @@ export default function InvitePage({
   const inv = state.invite;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4 py-10">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 shadow-xl backdrop-blur">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800 px-4 py-10">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-8 shadow-xl backdrop-blur">
         <div className="mb-6 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
             ₹
@@ -144,7 +144,7 @@ export default function InvitePage({
           </p>
         </div>
 
-        <div className="mb-6 rounded-lg bg-slate-50 dark:bg-slate-900 px-4 py-3 text-sm">
+        <div className="mb-6 rounded-lg bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm">
           <div className="text-xs text-slate-500">{inv.email ? "Email" : "Phone"}</div>
           <div className="font-mono">{inv.email || inv.phone || "—"}</div>
         </div>
