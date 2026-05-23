@@ -143,7 +143,16 @@ defmodule Payroll.Reports do
             classify_logs(scope, emp, emp_logs, overrides, cache_agent)
 
           late_count = length(late_logs)
-          total_logged = length(emp_logs)
+          # total_logged_days = days the employee actually checked in.
+          # Excludes the cron's auto-marked absent placeholders so the
+          # late_rate denominator isn't inflated by days the employee
+          # was off the floor entirely.
+          total_logged =
+            Enum.count(emp_logs, fn l ->
+              l.review_status != "absent" and
+                not (is_binary(l.late_reason) and
+                       String.starts_with?(l.late_reason, "Auto-marked"))
+            end)
 
           recent =
             late_logs
@@ -246,17 +255,33 @@ defmodule Payroll.Reports do
       effective_shift = Map.get(overrides, log.work_date, emp.shift)
       late_after = get_or_cache_late_after(scope, effective_shift, cache_agent)
 
-      if Dashboard.late?(log.check_in_at, late_after) do
-        minutes_late = minutes_past_cutoff(log.check_in_at, late_after)
+      cond do
+        # Skip auto-marked absences. The attendance cron drops a
+        # placeholder log with check_in_at set to the cutoff time
+        # (so the day appears in attendance grids) for staff who
+        # neither checked in nor filed leave. Those aren't lates,
+        # they're absences. Matching the filter from
+        # Dashboard.late_marks_since_joining so the two surfaces
+        # agree.
+        log.review_status == "absent" ->
+          {lates_acc, mins_acc}
 
-        late_log =
-          log
-          |> Map.put(:minutes_late, minutes_late)
-          |> Map.put(:effective_shift, effective_shift)
+        is_binary(log.late_reason) and
+            String.starts_with?(log.late_reason, "Auto-marked") ->
+          {lates_acc, mins_acc}
 
-        {[late_log | lates_acc], mins_acc + minutes_late}
-      else
-        {lates_acc, mins_acc}
+        Dashboard.late?(log.check_in_at, late_after) ->
+          minutes_late = minutes_past_cutoff(log.check_in_at, late_after)
+
+          late_log =
+            log
+            |> Map.put(:minutes_late, minutes_late)
+            |> Map.put(:effective_shift, effective_shift)
+
+          {[late_log | lates_acc], mins_acc + minutes_late}
+
+        true ->
+          {lates_acc, mins_acc}
       end
     end)
   end
