@@ -233,9 +233,14 @@ export default function LateReportPage() {
         />
       </div>
 
-      {/* Summary tiles. Hidden when there's no data (avoids "—" wall). */}
+      {/* Summary tiles. Hidden when there's no data (avoids "—" wall).
+          The "worst offender" tile was removed 2026-05-23 — calling out
+          a single person by name on the headline felt too punitive for
+          a workplace dashboard. The same info is one row away in the
+          table below (sorted late-count desc by default), which gives
+          context rather than a single shaming chip. */}
       {data && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <SummaryTile
             label="Total late instances"
             value={data.summary.total_late_instances}
@@ -254,15 +259,6 @@ export default function LateReportPage() {
                 : "—"
             }
             tone="indigo"
-          />
-          <SummaryTile
-            label="Worst offender"
-            value={
-              data.summary.worst_employee
-                ? `${data.summary.worst_employee.name} (${data.summary.worst_employee.late_count})`
-                : "—"
-            }
-            tone="slate"
           />
         </div>
       )}
