@@ -74,7 +74,7 @@ export default function HomePage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800 text-sm text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 text-sm text-slate-500 dark:text-slate-400">
         Loading…
       </div>
     );
@@ -83,8 +83,8 @@ export default function HomePage() {
   // Already signed-in flash protection
   if (me) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-slate-800 px-6 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-slate-900 px-6 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-500/15 text-2xl font-bold text-indigo-600 dark:text-indigo-300 ring-1 ring-transparent dark:ring-indigo-400/30">
           ₹
         </div>
         <div className="text-lg font-semibold text-slate-900 dark:text-slate-100">
@@ -302,57 +302,71 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 dark:bg-slate-800">
-      {/* LEFT: pitch */}
-      <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 dark:bg-slate-900">
+      {/* LEFT: pitch.
+          Dark gradient: indigo-900 → indigo-950 → slate-900 with two soft
+          radial glows so the panel reads as a richly tinted "indigo room"
+          and never as a flat color wash. Light gradient kept identical to
+          before so the existing pastel pitch is unchanged on light. */}
+      <section className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-100 via-indigo-50 to-white dark:from-indigo-900 dark:via-indigo-950 dark:to-slate-900 px-6 py-12 sm:px-12 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-20">
         <div className="absolute inset-0 pointer-events-none opacity-40 [background-image:radial-gradient(circle_at_20%_10%,rgba(129,140,248,0.25),transparent_45%),radial-gradient(circle_at_80%_70%,rgba(99,102,241,0.18),transparent_55%)]" />
+        {/* Dark-only soft glows — same idea as the radial gradient overlay
+            above but visible against the deeper indigo-900 dark panel
+            (where the light radial blends to near-invisible). */}
+        <div className="pointer-events-none absolute -top-32 -left-32 hidden h-96 w-96 rounded-full bg-indigo-500/25 blur-3xl dark:block" />
+        <div className="pointer-events-none absolute -bottom-40 -right-20 hidden h-96 w-96 rounded-full bg-indigo-400/15 blur-3xl dark:block" />
 
         <div className="relative">
-          <span className="inline-flex items-center gap-2 rounded-full border border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-            <span className="text-indigo-700 dark:text-indigo-300">✦</span> {t("builtFor")}
+          <span className="inline-flex items-center gap-2 rounded-full border border-indigo-300 dark:border-indigo-400/30 bg-indigo-50 dark:bg-indigo-400/15 px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-indigo-700 dark:text-indigo-200">
+            <span className="text-indigo-700 dark:text-indigo-200">✦</span> {t("builtFor")}
           </span>
 
-          <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl lg:text-6xl">
+          {/* h1 was text-white only — invisible on the light gradient.
+              Fix: slate-900 in light, white in dark. */}
+          <h1 className="mt-6 text-4xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-5xl lg:text-6xl">
             {t("appName")}
           </h1>
 
-          <p className="mt-5 max-w-xl text-base text-indigo-700 dark:text-indigo-300 sm:text-lg">
+          <p className="mt-5 max-w-xl text-base text-indigo-700 dark:text-indigo-200 sm:text-lg">
             {t("taglineLong")}
           </p>
         </div>
 
-        <ul className="relative mt-10 space-y-3 text-sm text-indigo-700 dark:text-indigo-300">
+        <ul className="relative mt-10 space-y-3 text-sm text-indigo-700 dark:text-indigo-200">
           {[
             { icon: "🕒", title: t("feature1Title"), body: t("feature1Body") },
             { icon: "📅", title: t("feature2Title"), body: t("feature2Body") },
             { icon: "₹", title: t("feature3Title"), body: t("feature3Body") },
           ].map((f) => (
-            <li key={f.title} className="flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 text-base text-indigo-700 dark:text-indigo-300">
+            <li key={f.title} className="flex items-start gap-3 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 backdrop-blur-sm p-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-400/20 text-base text-indigo-700 dark:text-indigo-200">
                 {f.icon}
               </span>
               <div>
-                <div className="text-sm font-semibold text-white">{f.title}</div>
-                <div className="text-xs text-indigo-700 dark:text-indigo-300">{f.body}</div>
+                {/* same invisible-on-light bug as the h1 above */}
+                <div className="text-sm font-semibold text-slate-900 dark:text-white">{f.title}</div>
+                <div className="text-xs text-indigo-700 dark:text-indigo-200">{f.body}</div>
               </div>
             </li>
           ))}
         </ul>
 
-        <div className="relative mt-10 text-xs text-indigo-700/60">{t("noCardRequired")}</div>
+        <div className="relative mt-10 text-xs text-indigo-700/60 dark:text-indigo-200/70">{t("noCardRequired")}</div>
       </section>
 
       {/* RIGHT: smart sign-in */}
       <section className="flex flex-col justify-start px-5 pt-6 pb-12 sm:px-12 sm:py-12 lg:items-center lg:justify-center">
         {/* Mobile-only hero — gives the page real content at the top instead
-            of empty space. Hidden on lg where the left pitch panel takes over. */}
-        <div className="lg:hidden mb-6 -mx-5 px-5 pt-2 pb-6 bg-gradient-to-br from-indigo-100/40 via-indigo-50 to-transparent">
+            of empty space. Hidden on lg where the left pitch panel takes over.
+            Dark gradient is solid indigo-900/950 (no alpha) so the hero
+            reads as a tinted band on dark, not a faint shadow. */}
+        <div className="lg:hidden mb-6 -mx-5 px-5 pt-2 pb-6 bg-gradient-to-br from-indigo-100/40 via-indigo-50 to-transparent dark:from-indigo-900 dark:via-indigo-950 dark:to-slate-900">
           <div className="flex items-center justify-between gap-2">
             <Link href="/" className="flex items-center gap-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950 text-xl font-bold text-indigo-700 dark:text-indigo-300">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-400/20 text-xl font-bold text-indigo-700 dark:text-indigo-200 ring-1 ring-transparent dark:ring-indigo-400/30">
                 ₹
               </div>
-              <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
                 {t("appName")}
               </span>
             </Link>
@@ -362,19 +376,26 @@ export default function HomePage() {
             </div>
           </div>
 
-          <span className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+          <span className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-indigo-300 dark:border-indigo-400/30 bg-indigo-50 dark:bg-indigo-400/15 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-indigo-700 dark:text-indigo-200">
             ✦ {t("builtFor")}
           </span>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
+          {/* h1 was text-white only — invisible on the pastel light hero.
+              slate-900 light + white dark fixes both modes. */}
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
             {t("appName")}
           </h1>
-          <p className="mt-2 text-sm text-indigo-700 dark:text-indigo-300">{t("taglineShort")}</p>
+          <p className="mt-2 text-sm text-indigo-700 dark:text-indigo-200">{t("taglineShort")}</p>
         </div>
 
-        <div className="w-full max-w-md">
+        {/* On lg+ in dark mode, wrap the form column in a slate-800 card
+            with a thin border so it has visual presence against the rich
+            indigo pitch panel on the left. On mobile, the indigo hero
+            band already provides the visual anchor so we don't add card
+            chrome there (would feel boxed-in below a tinted band). */}
+        <div className="w-full max-w-md lg:dark:rounded-2xl lg:dark:border lg:dark:border-slate-700 lg:dark:bg-slate-800 lg:dark:p-7 lg:dark:shadow-[0_8px_30px_rgba(0,0,0,0.35)]">
           <div className="hidden lg:flex mb-8 items-center justify-between gap-2">
             <Link href="/" className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 text-lg font-bold text-indigo-600 dark:text-indigo-400">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-500/15 text-lg font-bold text-indigo-600 dark:text-indigo-300 ring-1 ring-transparent dark:ring-indigo-400/30">
                 ₹
               </div>
               <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">{t("appName")}</span>
@@ -415,7 +436,7 @@ export default function HomePage() {
                       placeholder="+91 98XXXXXXXX"
                       className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
                     />
-                    <span className="mt-1 block text-[11px] text-slate-500">
+                    <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">
                       We&apos;ll send a 6-digit code via SMS.
                       {!phone.trim().startsWith("+") &&
                         /^[6-9]\d{9}$/.test(phone.trim().replace(/[\s\-()]/g, "")) && (
@@ -442,7 +463,7 @@ export default function HomePage() {
                       placeholder="you@company.com"
                       className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
                     />
-                    <span className="mt-1 block text-[11px] text-slate-500">
+                    <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">
                       We&apos;ll ask for your password on the next step.
                     </span>
                   </label>
@@ -465,7 +486,7 @@ export default function HomePage() {
                 {/* Swap link — small, secondary. Lets owner/admin reach
                     the email+password path; doesn't clutter the default
                     phone-only flow that 90% of staff use. */}
-                <p className="text-center text-xs text-slate-500">
+                <p className="text-center text-xs text-slate-500 dark:text-slate-400">
                   {signInMethod === "phone" ? (
                     <button
                       type="button"
@@ -653,7 +674,7 @@ export default function HomePage() {
                     placeholder="The Salad House"
                     className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
-                  <span className="mt-1 block text-[11px] text-slate-500">
+                  <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">
                     You&apos;ll be the Owner. Add employees from the dashboard.
                   </span>
                 </label>
@@ -689,9 +710,9 @@ export default function HomePage() {
             </>
           )}
 
-          <p className="mt-8 text-center text-xs text-slate-500">
+          <p className="mt-8 text-center text-xs text-slate-500 dark:text-slate-400">
             {t("newCompany")}{" "}
-            <Link href="/register" className="text-indigo-600 dark:text-indigo-400 hover:underline">
+            <Link href="/register" className="font-medium text-indigo-600 dark:text-indigo-300 hover:underline">
               {t("ctaCreateAccount")}
             </Link>
           </p>
@@ -707,13 +728,13 @@ export default function HomePage() {
             <a
               href="/uploads/app/payroll-mobile.apk"
               download
-              className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition"
+              className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-3.5 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 transition"
             >
               <span aria-hidden>⬇</span>
               Download Android app
-              <span className="text-[10px] text-emerald-600/80">(.apk · 24 MB)</span>
+              <span className="text-[10px] text-emerald-600/80 dark:text-emerald-200/70">(.apk · 24 MB)</span>
             </a>
-            <span className="text-[10px] text-slate-500">
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">
               iPhone users — open this site in Safari for now
             </span>
           </div>

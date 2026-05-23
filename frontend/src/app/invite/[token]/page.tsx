@@ -111,9 +111,9 @@ export default function InvitePage({
 
   if (state.status === "error") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800 px-4">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-8 text-center">
-          <h1 className="text-xl font-semibold tracking-tight">Can't accept this invitation</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">Can't accept this invitation</h1>
           <p className="mt-3 text-sm text-rose-700 dark:text-rose-300">{state.message}</p>
           <Link
             href="/login"
@@ -129,13 +129,13 @@ export default function InvitePage({
   const inv = state.invite;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800 px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4 py-10">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-8 shadow-xl backdrop-blur">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950 text-2xl font-bold text-indigo-600 dark:text-indigo-400">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-500/15 text-2xl font-bold text-indigo-600 dark:text-indigo-300 ring-1 ring-transparent dark:ring-indigo-400/30">
             ₹
           </div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
             You're invited to {inv.company.name}
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
@@ -144,9 +144,11 @@ export default function InvitePage({
           </p>
         </div>
 
-        <div className="mb-6 rounded-lg bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm">
-          <div className="text-xs text-slate-500">{inv.email ? "Email" : "Phone"}</div>
-          <div className="font-mono">{inv.email || inv.phone || "—"}</div>
+        {/* Identity readout — tinted slate so it pops out of the white/
+            slate-800 card without becoming another card itself. */}
+        <div className="mb-6 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 px-4 py-3 text-sm">
+          <div className="text-xs text-slate-500 dark:text-slate-400">{inv.email ? "Email" : "Phone"}</div>
+          <div className="font-mono text-slate-900 dark:text-slate-100">{inv.email || inv.phone || "—"}</div>
         </div>
 
         <form onSubmit={submit} className="space-y-4">
@@ -161,7 +163,7 @@ export default function InvitePage({
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
-            <span className="mt-1 block text-[10px] text-slate-500">
+            <span className="mt-1 block text-[10px] text-slate-500 dark:text-slate-400">
               Minimum 8 characters
             </span>
           </label>
