@@ -349,41 +349,85 @@ export default function EmployeesAdminPage() {
       )}
 
       {pending.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-          <h2 className="mb-3 text-sm font-semibold">Pending invitations</h2>
-          <div className="overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[560px]">
-            <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="pb-2">Email</th>
-                <th className="pb-2">Role</th>
-                <th className="pb-2">Sent</th>
-                <th className="pb-2">Expires</th>
-                <th className="pb-2 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pending.map((inv) => (
-                <tr key={inv.id} className="border-b border-slate-200/50">
-                  <td className="py-2 text-sm">{inv.email || <span className="text-slate-500">—</span>}</td>
-                  <td className="py-2 text-xs uppercase tracking-wider">{inv.role}</td>
-                  <td className="py-2 text-slate-600 dark:text-slate-400 text-sm">
-                    {formatIndianDate(inv.created_at)}
-                  </td>
-                  <td className="py-2 text-slate-600 dark:text-slate-400 text-sm">
-                    {formatIndianDate(inv.expires_at)}
-                  </td>
-                  <td className="py-2 text-right">
-                    <button
-                      onClick={() => revokeInvite(inv.id)}
-                      className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
-                    >
-                      Cancel
-                    </button>
-                  </td>
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm">
+          <div className="mb-4 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+            <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              Pending invitations
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {pending.length} sent · waiting for accept
+            </p>
+          </div>
+
+          {/* MOBILE — card list. The desktop table forced a 560 px
+              horizontal scroll on phones; cards stack each invite
+              cleanly at any width. */}
+          <ul className="space-y-2 sm:hidden">
+            {pending.map((inv) => (
+              <li
+                key={`m-inv-${inv.id}`}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-medium text-sm text-slate-900 dark:text-slate-100 truncate">
+                      {inv.email || <span className="text-slate-500">No email</span>}
+                    </div>
+                    <div className="mt-0.5 text-[11px] uppercase tracking-wider text-slate-500">
+                      {inv.role}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => revokeInvite(inv.id)}
+                    className="rounded-md bg-rose-100 dark:bg-rose-950 px-2.5 py-1 text-xs font-medium text-rose-700 dark:text-rose-300"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                  <span>Sent {formatIndianDate(inv.created_at)}</span>
+                  <span>Expires {formatIndianDate(inv.expires_at)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* DESKTOP — table, only past sm where horizontal space exists. */}
+          <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
+            <table className="w-full text-sm min-w-[560px]">
+              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="pb-2">Email</th>
+                  <th className="pb-2">Role</th>
+                  <th className="pb-2">Sent</th>
+                  <th className="pb-2">Expires</th>
+                  <th className="pb-2 text-right">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table></div>
+              </thead>
+              <tbody>
+                {pending.map((inv) => (
+                  <tr key={inv.id} className="border-b border-slate-200/50">
+                    <td className="py-2 text-sm">{inv.email || <span className="text-slate-500">—</span>}</td>
+                    <td className="py-2 text-xs uppercase tracking-wider">{inv.role}</td>
+                    <td className="py-2 text-slate-600 dark:text-slate-400 text-sm">
+                      {formatIndianDate(inv.created_at)}
+                    </td>
+                    <td className="py-2 text-slate-600 dark:text-slate-400 text-sm">
+                      {formatIndianDate(inv.expires_at)}
+                    </td>
+                    <td className="py-2 text-right">
+                      <button
+                        onClick={() => revokeInvite(inv.id)}
+                        className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
+                      >
+                        Cancel
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 

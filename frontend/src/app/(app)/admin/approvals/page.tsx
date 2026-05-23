@@ -548,7 +548,7 @@ function SummaryStrip({
   // it to the front in a 4-col layout.
   const showEmergency = emergencyLeaves > 0;
   return (
-    <div className={`grid gap-3 ${showEmergency ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+    <div className={`grid gap-3 ${showEmergency ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3"}`}>
       {showEmergency && <Tile label="🚨 Emergency" value={emergencyLeaves} tone="rose" />}
       <Tile label="Leaves" value={leaves} tone="indigo" />
       <Tile label="Late check-ins" value={lateCheckIns} tone="amber" />
@@ -728,7 +728,7 @@ function ActionButton({
 function ApprovalsSkeleton() {
   return (
     <div className="space-y-6 animate-pulse">
-      <div className="grid gap-3 grid-cols-3">
+      <div className="grid gap-3 grid-cols-2 sm:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <div
             key={i}

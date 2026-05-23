@@ -213,7 +213,99 @@ export function LeaveRequestsTable({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto -mx-5 px-5">
+        <>
+        {/* MOBILE — card list. Tables forced a 700px horizontal scroll
+            on phones; stacking each leave into its own card keeps
+            every field readable at 375px and below. */}
+        <ul className="space-y-2 sm:hidden">
+          {dateFiltered.map((r) => (
+            <li
+              key={`m-${r.id}`}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  {isAdmin && view === "all" && (
+                    <div className="mb-1">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {r.employee?.name || "—"}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500">
+                        {r.employee?.employee_code}
+                      </div>
+                    </div>
+                  )}
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    {r.leave_type?.name}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    {formatIndianDate(r.start_date)} → {formatIndianDate(r.end_date)}
+                    <span className="ml-2 font-medium text-slate-700 dark:text-slate-300">
+                      {r.days} day{Number(r.days) === 1 ? "" : "s"}
+                    </span>
+                    {r.lop_days && Number(r.lop_days) > 0 ? (
+                      <span className="ml-2 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                        {Number(r.lop_days)} LOP
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                <StatusPill status={r.status} />
+              </div>
+              {r.reason && (
+                <div className="mt-2 text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+                  {r.reason}
+                </div>
+              )}
+              <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 dark:border-slate-700/60 pt-2">
+                {isAdmin ? (
+                  <>
+                    {r.status === "pending" && (
+                      <>
+                        <button
+                          disabled={busyId === r.id}
+                          onClick={() => setStatus(r, "approve")}
+                          className="rounded-md bg-emerald-100 dark:bg-emerald-950 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 disabled:opacity-50"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          disabled={busyId === r.id}
+                          onClick={() => setStatus(r, "reject")}
+                          className="rounded-md bg-rose-100 dark:bg-rose-950 px-3 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 disabled:opacity-50"
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+                    <button
+                      disabled={busyId === r.id}
+                      onClick={() => remove(r.id)}
+                      className="rounded-md bg-slate-100 dark:bg-slate-700 px-3 py-1 text-xs text-slate-600 dark:text-slate-300 disabled:opacity-50"
+                    >
+                      Delete
+                    </button>
+                  </>
+                ) : canWithdraw(r) ? (
+                  <button
+                    disabled={busyId === r.id}
+                    onClick={() => withdraw(r)}
+                    className="rounded-md bg-rose-100 dark:bg-rose-950 px-3 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 disabled:opacity-50"
+                  >
+                    Withdraw
+                  </button>
+                ) : (
+                  <span className="text-xs text-slate-400 dark:text-slate-500">—</span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        {/* DESKTOP / tablet — the table view (≥640px). Original markup
+            preserved; the min-w only kicks in once we're past sm,
+            where horizontal real estate exists. */}
+        <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
           <table className="w-full text-sm min-w-[700px]">
             <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
               <tr>
@@ -306,6 +398,7 @@ export function LeaveRequestsTable({
             </tbody>
           </table>
         </div>
+        </>
       )}
     </>
   );

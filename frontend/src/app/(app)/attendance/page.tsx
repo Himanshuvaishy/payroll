@@ -561,36 +561,77 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
       />
 
       {filtered.length === 0 ? (
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          No attendance logs in this range. Pick a wider range or click &quot;All&quot;.
-        </p>
-      ) : (
-        <div className="overflow-x-auto -mx-5 px-5">
-          <table className="w-full text-sm min-w-[460px]">
-            <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="pb-2">Date</th>
-                <th className="pb-2">Check-in</th>
-                <th className="pb-2">Check-out</th>
-                <th className="pb-2 text-right">Hours</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((l) => (
-                <tr key={l.id} className="border-b border-slate-200/50">
-                  <td className="py-2">{formatIndianDate(l.work_date)}</td>
-                  <td className="py-2 text-slate-500">
-                    {new Date(l.check_in_at).toLocaleTimeString()}
-                  </td>
-                  <td className="py-2 text-slate-500">
-                    {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
-                  </td>
-                  <td className="py-2 text-right">{l.hours ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="flex flex-col items-center gap-1 py-8 text-center">
+          <div className="text-3xl" aria-hidden>📋</div>
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+            Nothing in this range.
+          </p>
+          <p className="text-xs text-slate-500">
+            Pick a wider range or click &quot;All&quot;.
+          </p>
         </div>
+      ) : (
+        <>
+          {/* MOBILE — stacked rows. Avoids a 460 px horizontal-scroll
+              table on phones; the four columns lay out as label/value
+              pairs that fit comfortably below 375 px. */}
+          <ul className="space-y-2 sm:hidden">
+            {filtered.map((l) => (
+              <li
+                key={`m-att-${l.id}`}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-medium text-sm text-slate-900 dark:text-slate-100">
+                    {formatIndianDate(l.work_date)}
+                  </div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {l.hours ?? "—"} <span className="text-[10px] font-normal text-slate-500">hrs</span>
+                  </div>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600 dark:text-slate-400">
+                  <span>
+                    In <span className="font-mono">{new Date(l.check_in_at).toLocaleTimeString()}</span>
+                  </span>
+                  <span>
+                    Out{" "}
+                    <span className="font-mono">
+                      {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
+                    </span>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* DESKTOP — table once we have horizontal room (≥640 px). */}
+          <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
+            <table className="w-full text-sm min-w-[460px]">
+              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="pb-2">Date</th>
+                  <th className="pb-2">Check-in</th>
+                  <th className="pb-2">Check-out</th>
+                  <th className="pb-2 text-right">Hours</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((l) => (
+                  <tr key={l.id} className="border-b border-slate-200/50">
+                    <td className="py-2">{formatIndianDate(l.work_date)}</td>
+                    <td className="py-2 text-slate-500">
+                      {new Date(l.check_in_at).toLocaleTimeString()}
+                    </td>
+                    <td className="py-2 text-slate-500">
+                      {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
+                    </td>
+                    <td className="py-2 text-right">{l.hours ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </section>
   );
