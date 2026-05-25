@@ -29,7 +29,7 @@ if config_env() != :test do
       raise """
       environment variable DATABASE_URL is missing.
       Example (DigitalOcean managed PG):
-        ecto://doadmin:PASS@himanshu-cluster-do-user-XXXX-0.m.db.ondigitalocean.com:25060/payroll?ssl=true
+        ecto://doadmin:PASS@YOUR-CLUSTER-do-user-XXXXXXX-0.m.db.ondigitalocean.com:25060/payroll?ssl=true
       """
 
   ssl_enabled? = System.get_env("DATABASE_SSL", "true") == "true"

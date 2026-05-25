@@ -13,7 +13,7 @@ The original password was exposed in chat. Reset it:
 The cluster ships with `defaultdb`. Create a dedicated DB:
 
 ```bash
-psql "postgresql://doadmin:<NEW_PASSWORD>@himanshu-cluster-do-user-8094382-0.m.db.ondigitalocean.com:25060/defaultdb?sslmode=require" \
+psql "postgresql://doadmin:<NEW_PASSWORD>@YOUR-CLUSTER-do-user-XXXXXXX-0.m.db.ondigitalocean.com:25060/defaultdb?sslmode=require" \
   -c "CREATE DATABASE payroll;"
 ```
 
