@@ -75,19 +75,28 @@ export default function AttendancePage() {
   const [checkErr, setCheckErr] = useState<string | null>(null);
   const [needsReason, setNeedsReason] = useState(false);
   const [summary, setSummary] = useState<MySummary | null>(null);
+  // Late check-in that needs admin review. Greeting (kind + name)
+  // is carried through so the modal can render the friendly hello
+  // INSIDE the warning header — see the embedded greeting banner.
+  // Prior to 2026-05-25 we showed a standalone GreetingModal first
+  // and queued the warning modal 2.7s later, but the greeting only
+  // flashed for ~2s — easy to miss. Embedding guarantees it stays
+  // visible as long as the warning is on screen.
   const [pendingReviewInfo, setPendingReviewInfo] = useState<{
     admins: { name: string | null; phone: string | null; email: string | null }[];
+    kind: "in" | "out";
+    name: string | null;
   } | null>(null);
-  // Set when the backend auto-marks today's check-in as half day
-  // (3+ hours past shift start). Drives the orange info modal that
-  // tells the employee they're already marked half day and no
-  // admin action is needed — just informational.
+  // Auto-marked half day (3+ hours past shift start). Same embedded-
+  // greeting treatment as pendingReviewInfo above.
   const [autoHalfDayInfo, setAutoHalfDayInfo] = useState<{
     admins: { name: string | null; phone: string | null; email: string | null }[];
+    kind: "in" | "out";
+    name: string | null;
   } | null>(null);
-  // Set after a NORMAL on-time check-in / check-out so the green
-  // greeting modal pops with the time-of-day-aware message. Auto-
-  // dismisses after a couple of seconds OR the user can tap "Got it".
+  // Standalone happy-path greeting modal — only fires when there's
+  // no auto_half_day / needs_review (i.e. the check-in went smoothly).
+  // Auto-dismisses after ~2.5s.
   const [greeting, setGreeting] = useState<{
     kind: "in" | "out";
     name: string | null;
@@ -176,20 +185,23 @@ export default function AttendancePage() {
       setCheckMode(null);
       setNeedsReason(false);
 
-      // Greeting now shows for EVERY check-in/out (per Divya's
-      // feedback 2026-05-22: she didn't see the greeting when she
-      // was late, and missed it).  For late check-ins we still need
-      // to show the orange / yellow warning modal — we just queue
-      // it to appear ~2.7s after the greeting auto-dismisses, so the
-      // employee always gets the greet first and the warning second.
-      setGreeting({ kind, name: me?.user.name ?? null });
-
+      // Greeting visibility — rewritten 2026-05-25 after Divya
+      // again missed her "Good morning" on a late check-in (mobile
+      // bug; web had a related setTimeout race). Now:
+      //   • Happy path → standalone GreetingModal, auto-dismiss 2.5s
+      //   • auto_half_day → AutoHalfDayModal with greeting EMBEDDED
+      //     in the header. The greeting stays visible as long as the
+      //     warning is on screen, so it can't be missed.
+      //   • needs_review → PendingReviewModal, same treatment.
+      // No more setTimeout queueing — the warning modal opens
+      // immediately and carries the greeting with it.
+      const employeeName = me?.user.name ?? null;
       if (res?.auto_half_day && res.admins && res.admins.length > 0) {
-        const admins = res.admins;
-        window.setTimeout(() => setAutoHalfDayInfo({ admins }), 2700);
+        setAutoHalfDayInfo({ admins: res.admins, kind, name: employeeName });
       } else if (res?.needs_review && res.admins && res.admins.length > 0) {
-        const admins = res.admins;
-        window.setTimeout(() => setPendingReviewInfo({ admins }), 2700);
+        setPendingReviewInfo({ admins: res.admins, kind, name: employeeName });
+      } else {
+        setGreeting({ kind, name: employeeName });
       }
 
       await load();
@@ -252,6 +264,8 @@ export default function AttendancePage() {
       {pendingReviewInfo && (
         <PendingReviewModal
           admins={pendingReviewInfo.admins}
+          greetingKind={pendingReviewInfo.kind}
+          greetingName={pendingReviewInfo.name}
           onClose={() => setPendingReviewInfo(null)}
         />
       )}
@@ -259,6 +273,8 @@ export default function AttendancePage() {
       {autoHalfDayInfo && (
         <AutoHalfDayModal
           admins={autoHalfDayInfo.admins}
+          greetingKind={autoHalfDayInfo.kind}
+          greetingName={autoHalfDayInfo.name}
           onClose={() => setAutoHalfDayInfo(null)}
         />
       )}
@@ -700,6 +716,45 @@ function GreetingModal({
 }
 
 /**
+ * In-modal greeting banner used by the half-day + pending-review
+ * modals. Identical emerald palette to the standalone GreetingModal
+ * so the friendly hello reads the same regardless of whether the
+ * day got flagged.
+ *
+ * Why this exists: the standalone GreetingModal auto-dismisses
+ * after 2.5s, and the warning modal used to open 200ms later via
+ * setTimeout — so the user saw the greeting for ~2s, often missed
+ * it entirely. Embedding inside the warning means it stays on
+ * screen as long as the warning does. See 2026-05-25 fix (Divya's
+ * "no good morning popup" repro).
+ */
+function EmbeddedGreetingBanner({
+  kind,
+  name,
+}: {
+  kind: "in" | "out";
+  name: string | null;
+}) {
+  const { emoji, headline, subtitle } =
+    kind === "in" ? checkInGreeting(name) : checkOutGreeting(name);
+  return (
+    <div className="mb-4 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-3 flex items-start gap-3">
+      <span className="text-2xl leading-none mt-0.5" aria-hidden>
+        {emoji}
+      </span>
+      <div>
+        <div className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+          {headline}
+        </div>
+        <div className="text-xs text-emerald-800 dark:text-emerald-300 mt-0.5">
+          {subtitle}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Shown when the backend auto-marks today's check-in as half day
  * (3+ hours past shift start). Different from the pending-review
  * modal in tone: this is DEFINITIVE (no admin decision needed),
@@ -708,9 +763,13 @@ function GreetingModal({
  */
 function AutoHalfDayModal({
   admins,
+  greetingKind,
+  greetingName,
   onClose,
 }: {
   admins: { name: string | null; phone: string | null }[];
+  greetingKind: "in" | "out";
+  greetingName: string | null;
   onClose: () => void;
 }) {
   return (
@@ -739,6 +798,12 @@ function AutoHalfDayModal({
         </div>
 
         <div className="p-5">
+          {/* Greeting banner embedded inside the modal so the friendly
+              hello stays visible even on a half-day check-in. See the
+              2026-05-25 fix — was previously a standalone modal that
+              flashed for 2s and got missed by Divya. */}
+          <EmbeddedGreetingBanner kind={greetingKind} name={greetingName} />
+
           <p className="text-sm text-slate-700 dark:text-slate-300 mb-3">
             No admin approval needed — the day has been recorded. If you want to discuss it, reach out to your admin:
           </p>
@@ -783,12 +848,16 @@ function AutoHalfDayModal({
 
 function PendingReviewModal({
   admins,
+  greetingKind,
+  greetingName,
   onClose,
 }: {
   // Backend now returns only {name, phone}. Email was dropped per Divya
   // — the modal is for "call your manager" moments where email isn't
   // useful.
   admins: { name: string | null; phone: string | null }[];
+  greetingKind: "in" | "out";
+  greetingName: string | null;
   onClose: () => void;
 }) {
   return (
@@ -817,6 +886,11 @@ function PendingReviewModal({
         </div>
 
         <div className="p-5">
+          {/* Embedded greeting banner — same pattern as the half-day
+              modal. Guarantees the friendly hello is visible even on
+              a late check-in. See 2026-05-25 fix. */}
+          <EmbeddedGreetingBanner kind={greetingKind} name={greetingName} />
+
           <p className="text-sm text-slate-700 dark:text-slate-300 mb-3">
             If you have any questions, please reach out to your admin:
           </p>

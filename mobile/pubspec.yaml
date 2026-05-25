@@ -17,11 +17,13 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 # Bumped on 2026-05-23 from 1.0.0+1 → 1.1.0+2 to ship the in-app
-# auto-update flow. From this build forward, every release bumps the
-# build number (the +N suffix); the UpdateChecker compares THAT to the
-# build number advertised in /uploads/app/version.json. Three-segment
-# version names are for humans; build numbers are what we compare.
-version: 1.1.0+2
+# auto-update flow. Bumped 2026-05-25 → 1.2.0+3 with the
+# greeting-visibility fix (Divya's "no good morning popup" repro)
+# plus FCM scaffolding ready for push notifications. From this
+# build forward, every release bumps the build number (the +N
+# suffix); the UpdateChecker compares THAT to the build number
+# advertised in /uploads/app/version.json.
+version: 1.2.0+3
 
 environment:
   sdk: ^3.6.2
