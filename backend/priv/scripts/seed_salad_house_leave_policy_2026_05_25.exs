@@ -6,9 +6,11 @@
 #   • CL: 6/yr, monthly lapse, 2h notice, max 3 consecutive, 1 day on probation
 #   • SL: 7/yr, monthly lapse, before-shift notice, med cert ≥ 2 days, 1 day on probation
 #   • EL: 12/yr, year-end lapse, 7-day notice, min 3 consecutive, accrual 1/20 worked, 0 on probation
-#   • Other + Emergency Leave: archive (active=false). Historical
-#     leave_requests pointing at them stay intact via FK; the types
-#     just disappear from new-request dropdowns.
+#   • Other + Emergency Leave: kept active alongside CL/SL/EL.
+#     Initial run on 2026-05-25 archived them; the user reversed
+#     that direction (they want OTH/EML available as catch-all
+#     buckets for cases the formal policy doesn't cover, e.g. a
+#     same-day "I'm not feeling well, didn't pre-plan" gap).
 #
 # Run from droplet:
 #   /opt/payroll/backend/_build/prod/rel/payroll/bin/payroll rpc \
@@ -106,24 +108,32 @@ upsert.("EL", %{
     "Planned time off. Accrues at 1 day per 20 working days, post-confirmation only. Apply at least 7 days in advance. Minimum 3 consecutive days per leave. Only one employee per shift may be on EL at the same time. Unused EL carries forward until year-end, then lapses. Not encashable on exit."
 })
 
-# ----------- Archive types not in the new policy -----------
+# ----------- Keep OTH + EML active (per 2026-05-25 reversal) -----------
+# The user reversed the original archive decision so the kitchen
+# team can still tag occasional "Other" or short-notice "Emergency"
+# requests outside the formal CL/SL/EL buckets. No-op block kept
+# here as a placeholder so if the policy ever does evict them, we
+# know where the archive step lives.
 
-archive_codes = ["OTH", "EML"]
+ensure_active_codes = ["OTH", "EML"]
 
-Enum.each(archive_codes, fn code ->
+Enum.each(ensure_active_codes, fn code ->
   case Repo.get_by(LeaveType, code: code, company_id: company_id) do
     nil ->
-      IO.puts("  [.] #{code} — already absent, nothing to archive")
+      IO.puts("  [.] #{code} — not present, skipping")
+
+    %{active: true} ->
+      IO.puts("  [=] #{code} — already active")
 
     row ->
-      cs = LeaveType.changeset(row, %{active: false})
+      cs = LeaveType.changeset(row, %{active: true})
 
       case Repo.update(cs) do
         {:ok, row} ->
-          IO.puts("  [x] #{row.name} (#{code}) — archived (active=false)")
+          IO.puts("  [✓] #{row.name} (#{code}) — re-activated (active=true)")
 
         {:error, cs} ->
-          IO.puts("  [!] archive #{code} failed: #{inspect(cs.errors)}")
+          IO.puts("  [!] re-activate #{code} failed: #{inspect(cs.errors)}")
       end
   end
 end)
