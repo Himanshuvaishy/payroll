@@ -24,6 +24,7 @@ const navItems = [
   { href: "/tax", labelKey: "nav_tax", icon: "%" },
   { href: "/compliance", labelKey: "nav_compliance", icon: "⚖" },
   { href: "/documents", labelKey: "nav_documents", icon: "📄" },
+  { href: "/leave-policy", labelKey: "nav_leave_policy", icon: "📘" },
 ];
 
 const adminItems = [
@@ -34,6 +35,7 @@ const adminItems = [
   // employee pages. Sits between daily attendance (today-only) and
   // pay runs (monthly close) since that's the workflow order.
   { href: "/admin/late-report", labelKey: "nav_late_report", icon: "🚦" },
+  { href: "/admin/leave-policy", labelKey: "nav_admin_leave_policy", icon: "📋" },
   { href: "/admin/pay-runs", labelKey: "nav_pay_runs", icon: "💸" },
 ];
 

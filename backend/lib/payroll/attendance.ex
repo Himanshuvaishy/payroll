@@ -18,9 +18,24 @@ defmodule Payroll.Attendance do
 
   # ----- Leave types -----
 
-  def list_leave_types(%Scope{} = scope) do
-    from(l in LeaveType, where: l.company_id == ^Scope.company_id(scope), order_by: l.name)
-    |> Repo.all()
+  @doc """
+  Leave types for the scoped company. Default returns only `active=true`
+  rows (suitable for the apply-leave dropdown). Pass `include_archived: true`
+  for the admin /admin/leave-policy view which shows archived types too.
+  """
+  def list_leave_types(%Scope{} = scope, opts \\ []) do
+    include_archived = Keyword.get(opts, :include_archived, false)
+
+    base =
+      from l in LeaveType,
+        where: l.company_id == ^Scope.company_id(scope),
+        order_by: [desc: l.active, asc: l.code]
+
+    if include_archived do
+      Repo.all(base)
+    else
+      Repo.all(from l in base, where: l.active == true)
+    end
   end
 
   def upsert_leave_type(%Scope{} = scope, attrs) do
