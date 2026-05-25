@@ -8,6 +8,7 @@ import 'screens/documents.dart';
 import 'screens/forgot_password.dart';
 import 'screens/home_shell.dart';
 import 'screens/login.dart';
+import 'screens/notification_settings.dart';
 import 'screens/notifications.dart';
 import 'screens/tax.dart';
 import 'screens/admin/admin_company.dart';
@@ -60,6 +61,10 @@ class PayrollApp extends StatelessWidget {
             GoRoute(
               path: '/notifications',
               builder: (_, __) => const NotificationsScreen(),
+            ),
+            GoRoute(
+              path: '/notification-settings',
+              builder: (_, __) => const NotificationSettingsScreen(),
             ),
             GoRoute(
               path: '/admin/company',
