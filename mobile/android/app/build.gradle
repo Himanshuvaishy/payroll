@@ -3,10 +3,16 @@ plugins {
     id "kotlin-android"
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id "dev.flutter.flutter-gradle-plugin"
-    // Firebase config processor — reads google-services.json (must
-    // be placed at android/app/google-services.json before the
-    // release build) and wires FCM into the AndroidManifest.
-    id "com.google.gms.google-services"
+}
+
+// Apply the Firebase config processor ONLY when google-services.json
+// exists. This lets us build APKs during the bridge period before
+// the Firebase project is provisioned (push notifications are an
+// optional layer; the rest of the app should always build). Once
+// android/app/google-services.json drops in, the next build picks
+// up FCM automatically — no edits needed.
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
 }
 
 android {
