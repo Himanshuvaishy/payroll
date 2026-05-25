@@ -162,19 +162,31 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         }
       }
 
-      // Greeting now fires for EVERY check-in/out (per Divya's
-      // 2026-05-22 feedback: late employees were missing the green
-      // snack because the orange/yellow dialog took over). The snack
-      // is non-blocking, so we show it first; if the day is also
-      // late / half-day, the warning dialog then overlays on top.
+      // Show the greeting to EVERY employee per Divya's 2026-05-22
+      // feedback. But: a non-blocking snackbar is invisible the
+      // moment a warning dialog (half-day / pending-review) opens
+      // because the dialog's dimmed barrier covers it. So when a
+      // dialog is going to fire, we EMBED the greeting inside it
+      // instead. The happy path still gets the snackbar.
+      //
+      // Bug repro: Divya 2026-05-25 10:38 IST — half-day check-in.
+      // Snack fired, dialog opened ~50ms later, scrim hid the snack;
+      // she only saw the half-day warning and reported "no good
+      // morning popup".
       if (resp is Map<String, dynamic>) {
         final admins =
             (resp['admins'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-        if (mounted) _showGreetingSnack(kind);
+        final greeting = kind == 'in'
+            ? checkInGreeting(Auth.instance.me?.name)
+            : checkOutGreeting(Auth.instance.me?.name);
+
         if (resp['auto_half_day'] == true) {
-          if (mounted) await _showAutoHalfDayDialog(admins);
+          if (mounted) await _showAutoHalfDayDialog(admins, greeting);
         } else if (resp['needs_review'] == true) {
-          if (mounted) await _showPendingReviewDialog(admins);
+          if (mounted) await _showPendingReviewDialog(admins, greeting);
+        } else {
+          // Happy path — no dialog, snack stays visible for 4s.
+          if (mounted) _showGreetingSnack(kind);
         }
       }
 
@@ -239,7 +251,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   ///     decision is already made. Employee can still contact admin
   ///     to dispute, but the day is logged as half.
   Future<void> _showAutoHalfDayDialog(
-      List<Map<String, dynamic>> admins) async {
+      List<Map<String, dynamic>> admins, Greeting greeting) async {
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -291,6 +303,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ]),
           ),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
+            // Greeting banner — embedded INSIDE the dialog because
+            // a parallel snackbar would be hidden by the modal
+            // barrier. Same emerald palette as the happy-path snack
+            // so the friendly tone survives even when the day is
+            // half-day.
+            _GreetingBanner(greeting: greeting),
+            const SizedBox(height: 12),
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -344,7 +363,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   Future<void> _showPendingReviewDialog(
-      List<Map<String, dynamic>> admins) async {
+      List<Map<String, dynamic>> admins, Greeting greeting) async {
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -390,6 +409,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ]),
           ),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
+            // Greeting banner embedded in-dialog. Same reason as the
+            // half-day dialog: a sibling snackbar is invisible under
+            // the modal scrim.
+            _GreetingBanner(greeting: greeting),
+            const SizedBox(height: 12),
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -1517,4 +1541,63 @@ class _SummaryItem {
   final Color tone;
   final IconData icon;
   final String info;
+}
+
+/// Inline greeting banner used inside the late / half-day dialogs.
+/// Mirrors the visual style of the green snackbar shown on the
+/// happy path (emoji + headline + subtitle, emerald-tinted) so the
+/// experience reads as "friendly hello first, status info second"
+/// regardless of whether the day got marked half-day or pending.
+///
+/// Why this exists: the snackbar is layered BENEATH the dialog
+/// barrier, so a late employee never saw the greeting. Embedding
+/// it in the dialog content guarantees it's visible. See the
+/// 2026-05-25 Divya repro in attendance.dart check-in flow.
+class _GreetingBanner extends StatelessWidget {
+  final Greeting greeting;
+  const _GreetingBanner({required this.greeting});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: kEmerald.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: kEmerald.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(greeting.emoji, style: const TextStyle(fontSize: 20)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  greeting.headline,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: kEmeraldDark,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  greeting.subtitle,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: kEmeraldDark,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
