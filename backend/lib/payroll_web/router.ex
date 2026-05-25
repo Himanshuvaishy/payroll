@@ -61,6 +61,13 @@ defmodule PayrollWeb.Router do
     put "/me", AuthController, :update_me
     post "/me/avatar", AuthController, :upload_avatar
     delete "/me/avatar", AuthController, :delete_avatar
+
+    # Mobile app posts its FCM token here after every sign-in (and
+    # whenever Android rotates the token). One row per device per
+    # user; backend uses these to fan out shift-start push
+    # reminders via the Payroll.ShiftReminderCron.
+    post "/devices/register", DeviceController, :register
+
     get "/dashboard", DashboardController, :show
     get "/compliance", ComplianceController, :index
 

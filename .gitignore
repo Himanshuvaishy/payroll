@@ -10,6 +10,13 @@
 *.jks
 **/key.properties
 
+# Firebase service-account JSON contains a private RSA key — anyone
+# with this file can mint OAuth tokens for our Firebase project and
+# send pushes to all users. Lives on the droplet at
+# /opt/payroll/firebase-service-account.json; never in git.
+firebase-service-account*.json
+firebase-adminsdk-*.json
+
 # Editor / OS
 .DS_Store
 Thumbs.db
