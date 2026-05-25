@@ -1,0 +1,15 @@
+[Unit]
+Description=Fire shift-start push reminders every minute
+
+[Timer]
+# Every minute. The cron itself only does meaningful work when a
+# shift starts in 14-16 min from now (matched per-company), so
+# most ticks are a single SELECT and return immediately.
+OnCalendar=*-*-* *:*:00
+# Don't run while the droplet was offline — there's no point
+# delivering yesterday's "shift starts in 15 min" reminder.
+Persistent=false
+Unit=payroll-shift-reminder.service
+
+[Install]
+WantedBy=timers.target

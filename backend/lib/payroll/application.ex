@@ -14,6 +14,9 @@ defmodule Payroll.Application do
       {Phoenix.PubSub, name: Payroll.PubSub},
       Payroll.Accounts.OtpStore,
       Payroll.Reminders,
+      # Caches the FCM OAuth access token (~1h TTL) so we don't
+      # mint a new JWT + token-exchange round-trip on every push.
+      Payroll.Notifications.FCM.TokenCache,
       PayrollWeb.Endpoint
     ]
 

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../api.dart';
 import '../auth.dart';
 import '../i18n.dart';
+import '../services/push_notifications.dart';
 import '../services/update_checker.dart';
 import '../theme.dart';
 import '../widgets/update_available_sheet.dart';
@@ -40,6 +41,13 @@ class _HomeShellState extends State<HomeShell> {
     // post-frame so the version manifest GET doesn't block the first
     // paint of the dashboard.
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybePromptUpdate());
+
+    // Initialise Firebase + register the FCM token. Async and
+    // failure-tolerant — if Firebase isn't wired in yet, this is
+    // a no-op and the rest of the app doesn't care.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => PushNotifications.instance.bootstrap(),
+    );
   }
 
   Future<void> _maybePromptUpdate() async {
