@@ -6,6 +6,7 @@ import '../api.dart';
 import '../auth.dart';
 import '../i18n.dart';
 import '../theme.dart';
+import '../widgets/notification_permission_banner.dart';
 import 'admin/admin_approvals.dart';
 import 'admin/admin_employee_detail.dart';
 
@@ -127,6 +128,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 : (today['date']?.toString() ?? ''),
             style: TextStyle(color: context.pSubText, fontSize: 12),
           ),
+
+          // Permission banner — only renders when push notifications
+          // are off / not yet asked about. Quietly self-hides as
+          // soon as the user enables them. See widget for the
+          // dismiss logic.
+          const NotificationPermissionBanner(),
+
           const SizedBox(height: 16),
 
           // Top tile grid (matches the web's employee dashboard).

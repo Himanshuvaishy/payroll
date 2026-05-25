@@ -283,10 +283,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       const SizedBox(height: 12),
       _section(t.tr('Quick links'), [
-        // Per Divya — only two quick links for now. Notifications +
-        // Documents (where employees upload their PAN / Aadhaar).
+        // Notifications inbox (history of what the app has pinged
+        // you about), notification SETTINGS (OS-level permission
+        // toggle for receiving pushes — separate row so the user
+        // can find it without scrolling through messages first),
+        // Documents (PAN / Aadhaar uploads).
         _link(Icons.notifications_outlined, t.tr('Notifications'),
             () => context.push('/notifications')),
+        _link(Icons.notifications_active_outlined,
+            t.tr('Notification settings'),
+            () => context.push('/notification-settings')),
         _link(Icons.folder_outlined, t.tr('Documents'),
             () => context.push('/documents')),
         if (isAdmin)
