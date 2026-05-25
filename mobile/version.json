@@ -1,11 +1,11 @@
 {
   "_comment": "Server-side manifest the mobile UpdateChecker hits to detect new builds. Edit this every release and scp it to /opt/payroll/uploads/app/version.json next to the APK. Bump `build` to match pubspec.yaml. `min_supported_build` only moves up when an older build is hard-incompatible with the BE (e.g. a renamed endpoint). `force_update: true` is a kill-switch for emergencies — flips the dialog to non-dismissible.",
   "android": {
-    "version": "1.1.0",
-    "build": 2,
+    "version": "1.2.0",
+    "build": 3,
     "apk_url": "https://payroll.amigo.gg/uploads/app/payroll-mobile.apk",
     "min_supported_build": 1,
     "force_update": false,
-    "release_notes": "• Dark mode polish across sign-in, dashboard and admin screens.\n• New Mono Indigo app icon.\n• Auto-update detection — from this build onwards, future releases will prompt you in-app.\n• Faster attendance summary calculations."
+    "release_notes": "• Fixed: 'Good morning' greeting was invisible for late check-ins because the half-day warning dialog covered it. Greeting now appears inside the dialog itself.\n• Notification settings screen — choose what you want to be pinged about (shifts, leaves, payslips).\n• Preparation work for push notifications: 15-min shift-start reminders will fire as soon as the team enables them company-wide."
   }
 }
