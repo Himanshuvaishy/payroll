@@ -1,16 +1,123 @@
 defmodule PayrollWeb.LeaveController do
   use PayrollWeb, :controller
 
-  alias Payroll.{Attendance, HR, Notifications, Scope}
+  import Ecto.Query
 
-  def list_types(%{assigns: %{scope: scope}} = conn, _params) do
+  alias Payroll.{Attendance, HR, Notifications, Repo, Scope}
+  alias Payroll.Attendance.{LeaveRequest, LeaveType}
+
+  # Fields returned by list_types + policy endpoints. Single source
+  # so the apply-leave dropdown and the /admin/leave-policy / employee
+  # /leave-policy pages don't drift.
+  @leave_type_fields ~w(
+    id name code annual_quota monthly_quota
+    carry_forward_kind description
+    max_consecutive_days min_consecutive_days
+    min_notice_hours min_notice_days
+    requires_medical_cert_after_days probation_allowed_days
+    accrual_per_n_working_days active
+  )a
+
+  def list_types(%{assigns: %{scope: scope}} = conn, params) do
+    # Admin pages pass ?include_archived=true to render the
+    # archived "Other" / "Emergency Leave" types alongside the
+    # active CL / SL / EL.
+    include_archived = params["include_archived"] == "true"
+
+    types =
+      Attendance.list_leave_types(scope, include_archived: include_archived)
+
+    json(conn, %{data: Enum.map(types, &Map.take(&1, @leave_type_fields))})
+  end
+
+  @doc """
+  Read-only policy snapshot for the signed-in employee:
+    • The full list of ACTIVE leave types with their rules.
+    • The employee's probation status (on / past, with end date).
+    • Per-type balance for the current calendar year — annual_quota
+      minus the sum of approved leaves so far this year.
+
+  Drives the in-app /leave-policy page (both web + future mobile)
+  so the employee can see what they're entitled to + what they've
+  used + how the rules apply to them specifically.
+
+      GET /api/v1/leave/policy/me
+  """
+  def my_policy(%{assigns: %{scope: scope, current_user: user}} = conn, _params) do
+    types =
+      Attendance.list_leave_types(scope)
+      |> Enum.map(&Map.take(&1, @leave_type_fields))
+
+    emp = HR.get_employee_for_user(scope, user.id)
+
+    {probation, balances} =
+      case emp do
+        nil ->
+          {nil, []}
+
+        %{} = e ->
+          {probation_status(e), compute_balances(e.id, types)}
+      end
+
     json(conn, %{
-      data:
-        Enum.map(
-          Attendance.list_leave_types(scope),
-          &Map.take(&1, [:id, :name, :code, :annual_quota, :monthly_quota])
-        )
+      data: %{
+        leave_types: types,
+        probation: probation,
+        balances: balances,
+        year: Date.utc_today().year
+      }
     })
+  end
+
+  # Returns %{on_probation: bool, end_date: Date|nil, days_remaining: int|nil}
+  defp probation_status(%{probation_end_date: nil}), do: nil
+
+  defp probation_status(%{probation_end_date: end_date}) do
+    today = Date.utc_today()
+    days_remaining = Date.diff(end_date, today)
+
+    %{
+      on_probation: days_remaining > 0,
+      end_date: end_date,
+      days_remaining: max(0, days_remaining)
+    }
+  end
+
+  # Per-type: %{leave_type_id, used, remaining}. Used = sum of `days`
+  # over approved + pending leave_requests intersecting THIS calendar
+  # year for the employee. Phase 1 is naïve (annual only); Phase 2
+  # adds the monthly-lapse logic for CL/SL.
+  defp compute_balances(employee_id, types) do
+    year = Date.utc_today().year
+    year_start = Date.new!(year, 1, 1)
+    year_end = Date.new!(year, 12, 31)
+
+    used_by_type =
+      from(lr in LeaveRequest,
+        where:
+          lr.employee_id == ^employee_id and
+            lr.status in ["approved", "pending"] and
+            lr.start_date <= ^year_end and lr.end_date >= ^year_start,
+        group_by: lr.leave_type_id,
+        select: {lr.leave_type_id, sum(lr.days)}
+      )
+      |> Repo.all()
+      |> Map.new(fn {id, total} -> {id, total || Decimal.new(0)} end)
+
+    Enum.map(types, fn t ->
+      used = Map.get(used_by_type, t.id, Decimal.new(0))
+      quota = t.annual_quota || Decimal.new(0)
+      remaining = Decimal.sub(quota, used)
+
+      %{
+        leave_type_id: t.id,
+        code: t.code,
+        name: t.name,
+        annual_quota: quota,
+        used: used,
+        remaining: remaining
+      }
+    end)
   end
 
   @doc """
@@ -85,7 +192,7 @@ defmodule PayrollWeb.LeaveController do
         {:ok, lt} ->
           conn
           |> put_status(:created)
-          |> json(%{data: Map.take(lt, [:id, :name, :code, :annual_quota, :monthly_quota])})
+          |> json(%{data: Map.take(lt, @leave_type_fields)})
 
         {:error, cs} ->
           conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
@@ -99,7 +206,7 @@ defmodule PayrollWeb.LeaveController do
     else
       case Attendance.update_leave_type(scope, id, params) do
         {:ok, lt} ->
-          json(conn, %{data: Map.take(lt, [:id, :name, :code, :annual_quota, :monthly_quota])})
+          json(conn, %{data: Map.take(lt, @leave_type_fields)})
 
         {:error, :not_found} ->
           conn |> put_status(:not_found) |> json(%{error: "not_found"})

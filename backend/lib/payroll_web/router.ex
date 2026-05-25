@@ -168,6 +168,12 @@ defmodule PayrollWeb.Router do
     get "/salary/suggest", SalaryController, :suggest
 
     get "/leave/types", LeaveController, :list_types
+
+    # Read-only policy snapshot for the current employee — leave types
+    # with rules + probation status + this-year balance. Drives the
+    # in-app /leave-policy page so kitchen staff can see what they're
+    # entitled to without opening the HR PDF.
+    get "/leave/policy/me", LeaveController, :my_policy
     # Server-driven leave-type picker. Returns only the types the
     # caller is allowed to apply for on `?date=YYYY-MM-DD`. Emergency
     # Leave (EML) appears only if the caller has checked in today.
