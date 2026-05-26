@@ -1003,8 +1003,12 @@ defmodule PayrollWeb.AttendanceController do
   end
 
   def admin_index(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    # Drives the "Recent attendance" table on /admin/employees/[id].
+    # Loosened 2026-05-26 to Scope.viewer? so HR (Om) can see check-in/
+    # check-out history per employee. Mutating endpoints (mark, review)
+    # still gate on Scope.admin? so HR is strictly read-only.
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       opts = []
       opts = if params["employee_id"], do: Keyword.put(opts, :employee_id, params["employee_id"]), else: opts
