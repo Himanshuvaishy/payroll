@@ -26,8 +26,11 @@ defmodule PayrollWeb.ReportController do
       }
   """
   def late_coming(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    # viewer? — owner/admin/hr can read the late-coming report. The
+    # report is purely informational (no actions on individual rows
+    # from this endpoint), so loosening it to HR is safe.
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       today_ist = today_ist()
 

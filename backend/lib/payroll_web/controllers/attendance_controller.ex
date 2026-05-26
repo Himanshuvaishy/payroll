@@ -220,13 +220,16 @@ defmodule PayrollWeb.AttendanceController do
   end
 
   @doc """
-  Admin-only "daily roll call" — list all employees with their attendance
-  status for a given date.
+  Read-only "daily roll call" — list all employees with their attendance
+  status for a given date. Viewable by owner/admin/hr (HR gets read
+  access after the 2026-05-26 ask for Om to see attendance team-wide);
+  the Present/Half/Absent action buttons in the UI are still
+  admin-only (see :mark_daily below).
   GET /api/v1/admin/attendance/roll-call?date=2026-05-07
   """
   def roll_call(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       date =
         case params["date"] do
@@ -899,8 +902,11 @@ defmodule PayrollWeb.AttendanceController do
   defp parse_int(_), do: nil
 
   def pending_reviews(%{assigns: %{scope: scope}} = conn, _params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    # Read-only — viewer? (owner/admin/hr) can see the pending late
+    # check-in queue. Acting on rows (POST .../review) is still
+    # admin? only via the `:review` action below.
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       logs = Attendance.list_pending_reviews(scope)
       json(conn, %{data: Enum.map(logs, &render_pending_review/1)})

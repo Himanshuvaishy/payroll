@@ -104,8 +104,12 @@ defmodule PayrollWeb.DashboardController do
   leaves + late check-ins + reimbursements. Frontend groups by kind.
   """
   def approvals(%{assigns: %{scope: scope}} = conn, _params) do
-    if not Payroll.Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    # viewer? — owner/admin/hr can see the consolidated approvals
+    # queue. HR is read-only (the approve/reject controllers below
+    # still gate on admin?), but they can see what's pending so
+    # they can chase managers if needed.
+    if not Payroll.Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       json(conn, %{data: Dashboard.admin_pending_approvals(scope)})
     end

@@ -92,7 +92,10 @@ const TEAMS = ["all", "Kitchen", "Tech", "Ops", "HR"];
 
 export default function LateReportPage() {
   const { me, loading: authLoading } = useAuth();
-  const isAdmin = me?.role === "admin" || me?.role === "owner";
+  // HR can view this report (read-only — there are no action buttons
+  // on this page anyway). Added 2026-05-26 for Om's view-only access.
+  const isAdmin =
+    me?.role === "admin" || me?.role === "owner" || me?.role === "hr";
 
   const [from, setFrom] = useState<string>(isoDaysAgo(30));
   const [to, setTo] = useState<string>(isoToday());

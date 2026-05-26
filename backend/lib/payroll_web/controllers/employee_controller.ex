@@ -4,8 +4,11 @@ defmodule PayrollWeb.EmployeeController do
   alias Payroll.{Accounts, HR, Repo, Scope}
 
   def index(%{assigns: %{scope: scope}} = conn, _params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    # viewer? — owner/admin/hr can list employees. HR access added
+    # 2026-05-26 so Om can see the team roster (read-only; the
+    # create/update/delete actions below still require admin?).
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       json(conn, %{data: Enum.map(HR.list_employees(scope), &render_employee/1)})
     end
@@ -13,7 +16,7 @@ defmodule PayrollWeb.EmployeeController do
 
   def show(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id}) do
     cond do
-      Scope.admin?(scope) ->
+      Scope.viewer?(scope) ->
         json(conn, %{data: render_employee(HR.get_employee!(scope, id))})
 
       true ->
@@ -41,8 +44,9 @@ defmodule PayrollWeb.EmployeeController do
 
     emp = HR.get_employee!(scope, id)
 
-    # Admins see anyone in the company; employees only see themselves.
-    if not Scope.admin?(scope) and emp.user_id != user.id do
+    # Owner/admin/hr see anyone in the company; regular employees
+    # only see themselves. HR loosened 2026-05-26 — view-only access.
+    if not Scope.viewer?(scope) and emp.user_id != user.id do
       conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
 

@@ -270,13 +270,13 @@ defmodule PayrollWeb.LeaveController do
     # Non-admins always only see their own.
     opts =
       cond do
-        Scope.admin?(scope) and params["employee_id"] ->
+        Scope.viewer?(scope) and params["employee_id"] ->
           case Integer.parse(to_string(params["employee_id"])) do
             {id, _} -> [employee_id: id]
             :error -> [employee_id: -1]
           end
 
-        params["mine"] == "true" or not Scope.admin?(scope) ->
+        params["mine"] == "true" or not Scope.viewer?(scope) ->
           case HR.get_employee_for_user(scope, user.id) do
             nil -> [employee_id: -1]
             emp -> [employee_id: emp.id]
