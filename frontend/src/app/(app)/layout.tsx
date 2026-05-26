@@ -47,7 +47,11 @@ const adminItems: {
   // employee pages. Sits between daily attendance (today-only) and
   // pay runs (monthly close) since that's the workflow order.
   { href: "/admin/late-report", labelKey: "nav_late_report", icon: "🚦", hrSafe: true },
-  { href: "/admin/leave-policy", labelKey: "nav_admin_leave_policy", icon: "📋", hrSafe: true },
+  // /admin/leave-policy intentionally NOT hrSafe — that page has an
+  // Edit modal for quotas/rules and HR shouldn't be able to open it.
+  // HR sees the read-only /leave-policy in Self-Service instead;
+  // same content, no edit affordance.
+  { href: "/admin/leave-policy", labelKey: "nav_admin_leave_policy", icon: "📋" },
   { href: "/admin/pay-runs", labelKey: "nav_pay_runs", icon: "💸" },
 ];
 
@@ -273,23 +277,36 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             ))}
           </>
         ) : isHr ? (
-          // HR — same self-service section as a normal employee, plus
-          // the read-only subset of admin links (hrSafe=true). Action
-          // buttons on those pages are gated by isAdmin so HR sees
-          // data but can't approve/reject/mark. Added 2026-05-26 for
-          // Om to see team attendance + late report.
+          // HR — minimal self-service (matches the kitchen-staff
+          // sidebar per Shashank's 2026-05-26 feedback that HR was
+          // showing too many items), plus the read-only subset of
+          // admin links (hrSafe=true). Action buttons on those
+          // pages are gated by isAdmin so HR sees data but can't
+          // approve / reject / mark / edit.
           <>
             {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
-            {navItems.map((it) => (
-              <NavLink
-                key={it.href}
-                href={it.href}
-                label={t(it.labelKey)}
-                icon={it.icon}
-                active={pathname === it.href}
-                badge={it.href === "/reimbursements" ? reimbursementsBadge : undefined}
-              />
-            ))}
+            <NavLink
+              href="/dashboard"
+              label={t("nav_dashboard")}
+              icon="▦"
+              active={pathname === "/dashboard"}
+              collapsed={mode === "desktop" && collapsed}
+            />
+            <NavLink
+              href="/attendance"
+              label={t("nav_attendance")}
+              icon="🕒"
+              active={pathname === "/attendance"}
+              collapsed={mode === "desktop" && collapsed}
+            />
+            <NavLink
+              href="/reimbursements"
+              label={t("nav_reimbursements")}
+              icon="🧾"
+              active={pathname === "/reimbursements"}
+              collapsed={mode === "desktop" && collapsed}
+              badge={reimbursementsBadge}
+            />
 
             {!(mode === "desktop" && collapsed) && (
               <SectionLabel className="mt-6">{t("nav_hr_section")}</SectionLabel>
