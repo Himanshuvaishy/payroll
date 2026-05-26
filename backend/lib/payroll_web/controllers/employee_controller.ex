@@ -329,25 +329,42 @@ defmodule PayrollWeb.EmployeeController do
                   acc
 
                 true ->
-                  total_days = Date.diff(e, s) + 1
-                  overlap_days = Date.diff(ov_end, ov_start) + 1
+                  # Use WORKING-day units on both sides of the
+                  # proportion — calendar units mismatched r.days
+                  # (which is already working-day count) and produced
+                  # fractional totals for in-progress leaves that
+                  # spanned a Sunday. Mirrors the same fix in
+                  # dashboard.ex since_joining/3 so the two surfaces
+                  # always agree on "leaves taken so far".
+                  total_working =
+                    Payroll.Attendance.working_days_between(emp.company_id, s, e)
 
-                  if total_days <= 0 do
-                    acc
-                  else
-                    full_days =
-                      case r.days do
-                        %Decimal{} = d -> d
-                        n when is_integer(n) -> Decimal.new(n)
-                        n when is_float(n) -> Decimal.from_float(n)
-                        n when is_binary(n) -> Decimal.new(n)
-                        _ -> Decimal.new(0)
-                      end
+                  overlap_working =
+                    Payroll.Attendance.working_days_between(
+                      emp.company_id,
+                      ov_start,
+                      ov_end
+                    )
 
-                    fraction =
-                      Decimal.div(Decimal.new(overlap_days), Decimal.new(total_days))
+                  cond do
+                    Decimal.compare(total_working, Decimal.new(0)) == :eq ->
+                      acc
 
-                    Decimal.add(acc, Decimal.mult(full_days, fraction))
+                    Decimal.compare(overlap_working, Decimal.new(0)) == :eq ->
+                      acc
+
+                    true ->
+                      full_days =
+                        case r.days do
+                          %Decimal{} = d -> d
+                          n when is_integer(n) -> Decimal.new(n)
+                          n when is_float(n) -> Decimal.from_float(n)
+                          n when is_binary(n) -> Decimal.new(n)
+                          _ -> Decimal.new(0)
+                        end
+
+                      fraction = Decimal.div(overlap_working, total_working)
+                      Decimal.add(acc, Decimal.mult(full_days, fraction))
                   end
               end
             end

@@ -610,17 +610,36 @@ defmodule Payroll.Dashboard do
               acc
 
             true ->
-              total_days = Date.diff(r.end_date, r.start_date) + 1
-              overlap_days = Date.diff(ov_end, ov_start) + 1
+              # Use WORKING-day units on both sides of the ratio (was
+              # calendar days, which mismatched r.days's working-day
+              # semantics and produced fractional counts for in-progress
+              # leaves spanning Sundays — see Arbaz's leave 116 on
+              # 2026-05-26: 11 working days × (2 calendar / 12 calendar)
+              # = 1.833 instead of the correct 2.0).
+              #
+              # Now: total_working covers the full leave span, and
+              # overlap_working covers only the past + today portion.
+              # For non-half-day leaves the math collapses to
+              # overlap_working exactly. Half-day leaves (r.days = 0.5)
+              # still prorate cleanly because the ratio stays well-
+              # defined.
+              total_working =
+                Attendance.working_days_between(company_id, r.start_date, r.end_date)
 
-              if total_days <= 0 do
-                acc
-              else
-                full_days = to_decimal(r.days)
-                fraction =
-                  Decimal.div(Decimal.new(overlap_days), Decimal.new(total_days))
+              overlap_working =
+                Attendance.working_days_between(company_id, ov_start, ov_end)
 
-                Decimal.add(acc, Decimal.mult(full_days, fraction))
+              cond do
+                Decimal.compare(total_working, Decimal.new(0)) == :eq ->
+                  acc
+
+                Decimal.compare(overlap_working, Decimal.new(0)) == :eq ->
+                  acc
+
+                true ->
+                  full_days = to_decimal(r.days)
+                  fraction = Decimal.div(overlap_working, total_working)
+                  Decimal.add(acc, Decimal.mult(full_days, fraction))
               end
           end
         end)
