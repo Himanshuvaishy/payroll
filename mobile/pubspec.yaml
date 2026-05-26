@@ -16,14 +16,13 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-# Bumped on 2026-05-23 from 1.0.0+1 → 1.1.0+2 to ship the in-app
-# auto-update flow. Bumped 2026-05-25 → 1.2.0+3 with the greeting-
-# visibility fix. Bumped 2026-05-26 → 1.2.1+4 with the silent
-# check-in failure fix (Om's 09:26 IST repro: POST landed with 422
-# because camera/location were off, but the app only showed a tiny
-# snackbar so he thought it worked). Now a full-screen dialog with
-# "Open phone settings" appears for every check-in permission failure.
-version: 1.2.1+4
+# Bumped on 2026-05-23 from 1.0.0+1 → 1.1.0+2 (auto-update flow).
+# Bumped 2026-05-25 → 1.2.0+3 (greeting-visibility fix). Bumped
+# 2026-05-26 → 1.2.1+4 (clear permission dialog on check-in
+# failure). Bumped 2026-05-26 → 1.2.2+5 (new late-reason preset
+# "Came on time, forgot to mark attendance" — the manager flagged
+# this as the most common reason in the kitchen team).
+version: 1.2.2+5
 
 environment:
   sdk: ^3.6.2

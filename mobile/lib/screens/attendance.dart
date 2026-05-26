@@ -657,7 +657,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   Future<String?> _askReason() async {
+    // Listed first because the manager said this is the most common
+    // late-check-in reason in the kitchen team (2026-05-26): people
+    // show up on time but forget to tap check-in until 15-30 min in.
+    // Admins can use this signal to differentiate "actually late" from
+    // "punctual but forgot the app".
     final chips = const [
+      'Came on time, forgot to mark attendance',
       'Traffic / vehicle issue',
       'Public transport delay',
       'Family emergency',

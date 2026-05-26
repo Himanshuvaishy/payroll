@@ -32,6 +32,16 @@ defmodule Payroll.Scope do
   def owner?(%__MODULE__{role: "owner"}), do: true
   def owner?(_), do: false
 
+  @doc """
+  "Can view team-wide data" — owner, admin, OR hr. Added 2026-05-26
+  because the manager asked for Om (hr) to see daily attendance +
+  the late-coming report. HR is strictly read-only: every WRITE
+  endpoint still gates on admin?/owner? — only the read-side
+  attendance/report/employee-listing endpoints loosen to viewer?.
+  """
+  def viewer?(%__MODULE__{role: role}), do: role in ["owner", "admin", "hr"]
+  def viewer?(_), do: false
+
   def company_id(%__MODULE__{company: %Company{id: id}}), do: id
   def company_id(_), do: nil
 

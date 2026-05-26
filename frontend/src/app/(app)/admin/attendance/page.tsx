@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
 
@@ -162,6 +163,14 @@ function lateBy(checkInIso: string, code: string, shifts: Shift[]): string {
 }
 
 export default function DailyAttendancePage() {
+  // HR can see this page (read-only) but the Present/Half/Absent
+  // buttons + per-row Save controls are gated on isAdmin. Added
+  // 2026-05-26 — manager asked for Om to view team attendance
+  // without authority to approve / mark.
+  const { me } = useAuth();
+  const isAdmin = me?.role === "admin" || me?.role === "owner";
+  const readOnly = !isAdmin;
+
   const [date, setDate] = useState(todayIso());
   const [entries, setEntries] = useState<RollCallEntry[]>([]);
   const [edits, setEdits] = useState<Record<number, Edit>>({});
@@ -683,6 +692,22 @@ export default function DailyAttendancePage() {
 
   return (
     <div className="space-y-6">
+      {/* HR sees the same page but read-only — no Present/Half/Absent
+          buttons. Banner makes the limit obvious so they don't think
+          something is broken when buttons don't appear. */}
+      {readOnly && (
+        <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-4 py-3 text-sm text-indigo-900 dark:text-indigo-200 flex items-start gap-3">
+          <span className="text-lg leading-none">👁️</span>
+          <div>
+            <div className="font-semibold">View-only mode</div>
+            <p className="mt-0.5 text-xs text-indigo-700 dark:text-indigo-300">
+              You can see everyone&apos;s attendance and the late-coming report,
+              but marking Present / Half / Absent is reserved for admins. Ask the owner if you need a change.
+            </p>
+          </div>
+        </div>
+      )}
+
       <PageHeader
         title={
           <span className="inline-flex items-center gap-2">
@@ -807,29 +832,34 @@ export default function DailyAttendancePage() {
                   </div>
                 </div>
 
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  <button
-                    onClick={() => decide(p.id, "approved")}
-                    disabled={reviewing === p.id}
-                    className="rounded-lg bg-emerald-100 dark:bg-emerald-950 px-2 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-50"
-                  >
-                    ✓ Full day
-                  </button>
-                  <button
-                    onClick={() => decide(p.id, "half_day")}
-                    disabled={reviewing === p.id}
-                    className="rounded-lg bg-amber-100 dark:bg-amber-950 px-2 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-100 disabled:opacity-50"
-                  >
-                    ½ Half day
-                  </button>
-                  <button
-                    onClick={() => decide(p.id, "absent")}
-                    disabled={reviewing === p.id}
-                    className="rounded-lg bg-rose-100 dark:bg-rose-950 px-2 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50"
-                  >
-                    ✗ Absent
-                  </button>
-                </div>
+                {/* Late-review decision buttons. Hidden for HR
+                    (read-only) — they can see the queue + reasons
+                    + map link, but only admins/owners decide. */}
+                {!readOnly && (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    <button
+                      onClick={() => decide(p.id, "approved")}
+                      disabled={reviewing === p.id}
+                      className="rounded-lg bg-emerald-100 dark:bg-emerald-950 px-2 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      ✓ Full day
+                    </button>
+                    <button
+                      onClick={() => decide(p.id, "half_day")}
+                      disabled={reviewing === p.id}
+                      className="rounded-lg bg-amber-100 dark:bg-amber-950 px-2 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      ½ Half day
+                    </button>
+                    <button
+                      onClick={() => decide(p.id, "absent")}
+                      disabled={reviewing === p.id}
+                      className="rounded-lg bg-rose-100 dark:bg-rose-950 px-2 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      ✗ Absent
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -915,6 +945,7 @@ export default function DailyAttendancePage() {
                   onClearShiftOverride={clearShiftOverride}
                   savingId={savingOne}
                   touched={touched}
+                  readOnly={readOnly}
                   shiftRow={s}
                 />
               );
@@ -998,6 +1029,11 @@ function ShiftColumn(props: {
   savingId: number | null;
   touched: Set<number>;
   shiftRow: Shift | null;
+  // Threaded down from DailyAttendancePage. When true, hides
+  // mutation affordances (Present/Half/Absent buttons, per-row
+  // Save, ShiftChangeButton). Used for HR who can view but not
+  // mark. Added 2026-05-26.
+  readOnly: boolean;
 }) {
   const { title, count, shiftRow } = props;
 
@@ -1106,6 +1142,7 @@ function RowList({
   onClearShiftOverride,
   savingId,
   touched,
+  readOnly,
 }: {
   entries: RollCallEntry[];
   edits: Record<number, Edit>;
@@ -1124,6 +1161,7 @@ function RowList({
   onClearShiftOverride?: (empId: number) => void;
   savingId: number | null;
   touched: Set<number>;
+  readOnly: boolean;
 }) {
   return (
     <ul className="space-y-2 p-3">
@@ -1289,32 +1327,39 @@ function RowList({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
-                <StatusBtn
-                  label="Present"
-                  color="emerald"
-                  active={ed.status === "present"}
-                  onClick={() => onStatus(e.employee_id, "present")}
-                />
-                <StatusBtn
-                  label="Half"
-                  color="amber"
-                  active={ed.status === "half_day"}
-                  onClick={() => onStatus(e.employee_id, "half_day")}
-                />
-                <StatusBtn
-                  label="Absent"
-                  color="rose"
-                  active={ed.status === "absent"}
-                  onClick={() => onStatus(e.employee_id, "absent")}
-                />
-              </div>
+              {/* HR sees the same row but no action buttons —
+                  status is displayed read-only via the row's status
+                  badge / time stamp. Admins/owners see the trio
+                  below to mark Present / Half / Absent. */}
+              {!readOnly && (
+                <div className="grid grid-cols-3 gap-1.5">
+                  <StatusBtn
+                    label="Present"
+                    color="emerald"
+                    active={ed.status === "present"}
+                    onClick={() => onStatus(e.employee_id, "present")}
+                  />
+                  <StatusBtn
+                    label="Half"
+                    color="amber"
+                    active={ed.status === "half_day"}
+                    onClick={() => onStatus(e.employee_id, "half_day")}
+                  />
+                  <StatusBtn
+                    label="Absent"
+                    color="rose"
+                    active={ed.status === "absent"}
+                    onClick={() => onStatus(e.employee_id, "absent")}
+                  />
+                </div>
+              )}
 
               {/* Reason field appears only after admin picks Absent or Half.
                   Auto-save fired on the status click — the input is here
                   so admin can optionally annotate after the fact, and
                   blurring/Enter saves the reason via onSaveOne. */}
-              {isTouched &&
+              {!readOnly &&
+                isTouched &&
                 (ed.status === "absent" || ed.status === "half_day") && (
                   <input
                     value={ed.reason}
@@ -1473,30 +1518,34 @@ function ShiftSection({
                   </div>
                 </div>
 
-                {/* Action buttons row: always full-width, 3 equal columns */}
-                <div className="grid grid-cols-3 gap-1.5">
-                  <StatusBtn
-                    label="Present"
-                    color="emerald"
-                    active={ed.status === "present"}
-                    onClick={() => onStatus(e.employee_id, "present")}
-                  />
-                  <StatusBtn
-                    label="Half"
-                    color="amber"
-                    active={ed.status === "half_day"}
-                    onClick={() => onStatus(e.employee_id, "half_day")}
-                  />
-                  <StatusBtn
-                    label="Absent"
-                    color="rose"
-                    active={ed.status === "absent"}
-                    onClick={() => onStatus(e.employee_id, "absent")}
-                  />
-                </div>
+                {/* Action buttons row — admins/owners only. HR sees
+                    the same row without these (read-only view). */}
+                {!readOnly && (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <StatusBtn
+                      label="Present"
+                      color="emerald"
+                      active={ed.status === "present"}
+                      onClick={() => onStatus(e.employee_id, "present")}
+                    />
+                    <StatusBtn
+                      label="Half"
+                      color="amber"
+                      active={ed.status === "half_day"}
+                      onClick={() => onStatus(e.employee_id, "half_day")}
+                    />
+                    <StatusBtn
+                      label="Absent"
+                      color="rose"
+                      active={ed.status === "absent"}
+                      onClick={() => onStatus(e.employee_id, "absent")}
+                    />
+                  </div>
+                )}
               </div>
 
-              {touched.has(e.employee_id) &&
+              {!readOnly &&
+                touched.has(e.employee_id) &&
                 (ed.status === "absent" || ed.status === "half_day") && (
                   <input
                     value={ed.reason}
@@ -1506,7 +1555,7 @@ function ShiftSection({
                   />
                 )}
 
-              {touched.has(e.employee_id) && (
+              {!readOnly && touched.has(e.employee_id) && (
                 <button
                   type="button"
                   onClick={() => onSaveOne(e.employee_id)}

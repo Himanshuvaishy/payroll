@@ -27,15 +27,27 @@ const navItems = [
   { href: "/leave-policy", labelKey: "nav_leave_policy", icon: "📘" },
 ];
 
-const adminItems = [
-  { href: "/admin/employees", labelKey: "nav_employees", icon: "👥" },
-  { href: "/admin/attendance", labelKey: "nav_daily_attendance", icon: "✓" },
+// Admin / HR sidebar items. `hrSafe: true` means HR can see + open
+// the link (read-only); without that flag, only admin/owner see it.
+// Mutating-actions inside each page still gate on isOwner/isAdmin
+// (see /admin/attendance Present/Half/Absent and /admin/approvals
+// Approve/Reject buttons). Added the hrSafe split 2026-05-26 so Om
+// can see team attendance + late-coming report without getting
+// write authority.
+const adminItems: {
+  href: string;
+  labelKey: string;
+  icon: string;
+  hrSafe?: boolean;
+}[] = [
+  { href: "/admin/employees", labelKey: "nav_employees", icon: "👥", hrSafe: true },
+  { href: "/admin/attendance", labelKey: "nav_daily_attendance", icon: "✓", hrSafe: true },
   // Cross-employee late-coming report — added 2026-05-23 so owners
   // can spot chronic latecomers without drilling into 17 separate
   // employee pages. Sits between daily attendance (today-only) and
   // pay runs (monthly close) since that's the workflow order.
-  { href: "/admin/late-report", labelKey: "nav_late_report", icon: "🚦" },
-  { href: "/admin/leave-policy", labelKey: "nav_admin_leave_policy", icon: "📋" },
+  { href: "/admin/late-report", labelKey: "nav_late_report", icon: "🚦", hrSafe: true },
+  { href: "/admin/leave-policy", labelKey: "nav_admin_leave_policy", icon: "📋", hrSafe: true },
   { href: "/admin/pay-runs", labelKey: "nav_pay_runs", icon: "💸" },
 ];
 
@@ -62,6 +74,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   const isAdmin = me?.role === "admin" || me?.role === "owner";
   const isOwner = me?.role === "owner";
+  // HR sees a subset of admin nav (the hrSafe links) — read-only.
+  // Added 2026-05-26 so Om (hr) can view team attendance + the
+  // late-coming report without write authority. Action buttons on
+  // those pages still gate on isAdmin/isOwner — see the page-level
+  // checks for the Present/Half/Absent buttons on /admin/attendance
+  // and Approve/Reject on /admin/approvals.
+  const isHr = me?.role === "hr";
+  const canViewAdminArea = isAdmin || isHr;
 
   // Approvals badge counts for the sidebar — poll every 30s like the bell.
   const [approvals, setApprovals] = useState<ApprovalsSummary | null>(null);
@@ -103,10 +123,22 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       router.replace("/login");
       return;
     }
-    if (pathname.startsWith("/admin") && !isAdmin) {
+    // HR can access HR-safe admin routes (see adminItems above);
+    // anything else under /admin redirects them home. Regular
+    // employees redirect on any /admin/* path.
+    if (pathname.startsWith("/admin") && !canViewAdminArea) {
+      router.replace("/dashboard");
+    } else if (
+      pathname.startsWith("/admin") &&
+      isHr &&
+      !isAdmin &&
+      !adminItems.some(
+        (item) => item.hrSafe && pathname.startsWith(item.href),
+      )
+    ) {
       router.replace("/dashboard");
     }
-  }, [loading, me, isAdmin, pathname, router]);
+  }, [loading, me, isAdmin, isHr, canViewAdminArea, pathname, router]);
 
   // close drawer on route change
   useEffect(() => {
@@ -129,7 +161,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     return <div className="flex min-h-screen items-center justify-center text-slate-500 dark:text-slate-400">Loading…</div>;
   }
 
-  if (pathname.startsWith("/admin") && !isAdmin) {
+  if (pathname.startsWith("/admin") && !canViewAdminArea) {
     return <div className="flex min-h-screen items-center justify-center text-slate-500 dark:text-slate-400">Redirecting…</div>;
   }
 
@@ -239,6 +271,41 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 badge={it.href === "/admin/attendance" ? dailyAttendanceBadge : undefined}
               />
             ))}
+          </>
+        ) : isHr ? (
+          // HR — same self-service section as a normal employee, plus
+          // the read-only subset of admin links (hrSafe=true). Action
+          // buttons on those pages are gated by isAdmin so HR sees
+          // data but can't approve/reject/mark. Added 2026-05-26 for
+          // Om to see team attendance + late report.
+          <>
+            {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
+            {navItems.map((it) => (
+              <NavLink
+                key={it.href}
+                href={it.href}
+                label={t(it.labelKey)}
+                icon={it.icon}
+                active={pathname === it.href}
+                badge={it.href === "/reimbursements" ? reimbursementsBadge : undefined}
+              />
+            ))}
+
+            {!(mode === "desktop" && collapsed) && (
+              <SectionLabel className="mt-6">{t("nav_hr_section")}</SectionLabel>
+            )}
+            {adminItems
+              .filter((it) => it.hrSafe)
+              .map((it) => (
+                <NavLink
+                  key={it.href}
+                  href={it.href}
+                  label={t(it.labelKey)}
+                  icon={it.icon}
+                  active={pathname.startsWith(it.href)}
+                  badge={it.href === "/admin/attendance" ? dailyAttendanceBadge : undefined}
+                />
+              ))}
           </>
         ) : (
           // Plain employee — minimal sidebar: Dashboard + Attendance +
