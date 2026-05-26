@@ -1678,8 +1678,40 @@ function RecentAttendanceCard({
                         hour: "2-digit",
                         minute: "2-digit",
                       })
+                    ) : l.late_reason &&
+                      l.late_reason.startsWith("Auto-marked") ? (
+                      // Cron-generated absence placeholder (no human
+                      // touched it). Different from an admin-clicked
+                      // Present/Half — labelled separately so the
+                      // viewer doesn't think Divya manually marked
+                      // someone absent when really the 23:59 day-close
+                      // job did. Tone amber to convey "system noticed
+                      // the gap" rather than slate (admin action).
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 text-[10px] text-amber-800 dark:text-amber-300"
+                        title="Day-close cron at 23:59 IST recorded this absence — no one checked in and no leave was filed."
+                      >
+                        <span className="uppercase tracking-wider font-semibold">
+                          Auto-absent
+                        </span>
+                        {l.inserted_at && (
+                          <span className="font-normal normal-case">
+                            ·{" "}
+                            {new Date(l.inserted_at).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        )}
+                      </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400">
+                      // No selfie + no auto-marked reason = a real
+                      // admin clicked one of the status buttons on
+                      // /admin/attendance (Present / Half / Absent).
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400"
+                        title="An admin clicked Present / Half / Absent for this date — no selfie check-in happened."
+                      >
                         <span className="uppercase tracking-wider font-semibold">
                           Admin-marked
                         </span>
