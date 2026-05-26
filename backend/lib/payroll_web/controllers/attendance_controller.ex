@@ -518,9 +518,20 @@ defmodule PayrollWeb.AttendanceController do
         </footer>
       </div>
 
+      <!--
+        Auto-print removed 2026-05-26 — the print dialog opened in
+        the child tab too fast (400ms after load) and the parent
+        Next.js app appeared to freeze because the modal print
+        dialog grabbed focus while the parent was still mid-render
+        from the originating click handler. Solution: render a
+        prominent "Save as PDF" button at the top of the report
+        and let the admin click it when ready. One extra tap, zero
+        chance of the dashboard locking up.
+      -->
       <script>
-        // Auto-open print dialog so the user just hits "Save".
-        window.addEventListener("load", () => setTimeout(() => window.print(), 400));
+        // No-op kept so the script tag isn't orphaned if a future
+        // change adds report-only client behaviour.
+        void 0;
       </script>
     </body>
     </html>
