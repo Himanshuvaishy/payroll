@@ -400,7 +400,7 @@ export default function AttendancePage() {
                 <SummaryTile
                   icon="check"
                   label={isAdmin ? "Days worked" : "Days present"}
-                  value={summary.total_days_worked}
+                  value={fmtDays(summary.total_days_worked)}
                   tone="emerald"
                   info={
                     isAdmin
@@ -411,7 +411,7 @@ export default function AttendancePage() {
                 <SummaryTile
                   icon="palm"
                   label={isAdmin ? "Leaves taken" : "Days off taken"}
-                  value={Number(summary.total_leaves_taken)}
+                  value={fmtDays(summary.total_leaves_taken)}
                   tone="indigo"
                   info={
                     isAdmin
@@ -931,6 +931,18 @@ function PendingReviewModal({
       </div>
     </div>
   );
+}
+
+// Format a day count for the lifetime tiles. Backend serialises
+// Decimal as a string like "204.16666666666666" or "6.8333333333";
+// fmtDays rounds to 2 dp + strips trailing zeros so the tile reads
+// "204.17" / "6.83" / "8" instead of the calculator dump.
+function fmtDays(n: number | string | null | undefined): string {
+  if (n == null) return "0";
+  const num = typeof n === "number" ? n : parseFloat(n);
+  if (!Number.isFinite(num)) return "0";
+  if (Number.isInteger(num)) return String(num);
+  return String(parseFloat(num.toFixed(2)));
 }
 
 /** Modern stat tile — icon circle on top, big number, label below. */

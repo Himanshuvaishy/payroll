@@ -12,6 +12,20 @@ import { formatIndianDate } from "@/lib/dates";
  * an empty string if the check-in was at-or-before the cutoff, or if
  * either input is missing — keeps the rendering site simple.
  */
+// Backend Decimal → display string. Rounds to 2dp + drops trailing
+// zeros so the tile shows "204.17" / "6.83" / "8" instead of
+// "204.16666666666666". Same helper exists in attendance/page.tsx
+// and admin/employees/[id]/page.tsx — duplicated rather than
+// extracted because all three pages would otherwise need to import
+// from a util module that doesn't yet exist.
+function fmtDays(n: number | string | null | undefined): string {
+  if (n == null) return "0";
+  const num = typeof n === "number" ? n : parseFloat(n);
+  if (!Number.isFinite(num)) return "0";
+  if (Number.isInteger(num)) return String(num);
+  return String(parseFloat(num.toFixed(2)));
+}
+
 function lateByLabel(
   checkInIso: string | null | undefined,
   lateAfter: string | null | undefined,
@@ -420,7 +434,7 @@ export default function DashboardPage() {
           return (
             <StatTile
               label={isAdmin ? "Days worked" : "Days you worked"}
-              value={`${sj.days_worked} / ${sj.working_days}`}
+              value={`${fmtDays(sj.days_worked)} / ${fmtDays(sj.working_days)}`}
               sub={parts.join(" · ")}
               tone="emerald"
             />
