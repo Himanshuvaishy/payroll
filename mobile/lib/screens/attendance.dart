@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+// Aliased so we can call ph.openAppSettings() from the
+// permission-dialog without conflicting with image_picker's
+// own openAppSettings extension.
+import 'package:permission_handler/permission_handler.dart' as ph;
 import 'package:table_calendar/table_calendar.dart';
 
 import '../api.dart';
@@ -71,14 +75,48 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   Future<void> _check(String kind) async {
     setState(() => _busy = true);
     try {
-      // 1. Permissions
+      // 1. Location permission.
+      // After Om's 2026-05-26 09:26 IST repro (POST landed with 422
+      // because selfie/coords were missing and he never noticed the
+      // tiny snackbar), we now surface permission failures as a
+      // full-screen dialog with an "Open phone settings" button
+      // instead of throwing a string into the void.
       var locPerm = await Geolocator.checkPermission();
       if (locPerm == LocationPermission.denied) {
         locPerm = await Geolocator.requestPermission();
       }
       if (locPerm == LocationPermission.denied ||
           locPerm == LocationPermission.deniedForever) {
-        throw 'Location permission required.';
+        setState(() => _busy = false);
+        if (!mounted) return;
+        await _showPermissionDialog(
+          title: 'Location permission needed',
+          body:
+              'Your check-in needs to know you are at the workplace. '
+              'Tap "Open settings" below and turn ON Location for Amigo PayRoll, '
+              'then try check-in again.',
+          openSettingsLabel: 'Open phone settings',
+          permanent: locPerm == LocationPermission.deniedForever,
+        );
+        return;
+      }
+
+      // Location services (GPS) off at the device level — the
+      // permission can be granted but the OS toggle is off.
+      final serviceOk = await Geolocator.isLocationServiceEnabled();
+      if (!serviceOk) {
+        setState(() => _busy = false);
+        if (!mounted) return;
+        await _showPermissionDialog(
+          title: 'Turn on GPS',
+          body:
+              'Your phone\'s location service (GPS) is off. Pull down the '
+              'notification shade and tap the "Location" icon to enable it, '
+              'then try check-in again.',
+          openSettingsLabel: 'Open phone settings',
+          permanent: false,
+        );
+        return;
       }
 
       // 2. Selfie
@@ -90,7 +128,24 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         maxWidth: 1080,
       );
       if (shot == null) {
+        // Two reasons this happens: user backed out of the camera
+        // (legitimate cancel), or Android denied/swallowed the
+        // camera permission. We can't distinguish from here, so we
+        // explicitly surface a "couldn't capture selfie" message
+        // instead of silently exiting. Avoids the 2026-05-26 case
+        // where Om tapped check-in, the camera flow failed, and
+        // nothing happened on screen so he thought it succeeded.
         setState(() => _busy = false);
+        if (!mounted) return;
+        await _showPermissionDialog(
+          title: 'Selfie not captured',
+          body:
+              'Check-in needs a selfie to confirm you are on-site. '
+              'If the camera didn\'t open, please make sure Camera '
+              'permission is allowed for Amigo PayRoll, then try again.',
+          openSettingsLabel: 'Open phone settings',
+          permanent: false,
+        );
         return;
       }
 
@@ -192,14 +247,146 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
       await _load();
     } catch (e) {
-      if (mounted) {
+      // Friendlier failure UX after the 2026-05-26 Om repro:
+      //   • If the backend rejected the request with the
+      //     "enable camera and location" 422 message, treat it as
+      //     a permissions problem (server got a request with no
+      //     selfie or no coords) and route to the same dialog as
+      //     a client-side perm denial.
+      //   • Anything else still shows the snackbar, but with
+      //     extra "tap to retry" affordance so the worker isn't
+      //     left wondering whether they're checked in.
+      final msg = e.toString();
+      final permissionsLikely = msg.contains('enable camera') ||
+          msg.contains('and location to check in') ||
+          msg.contains('check_in_selfie_path') ||
+          msg.contains('check_in_latitude') ||
+          msg.contains('check_in_longitude');
+
+      if (!mounted) return;
+
+      if (permissionsLikely) {
+        await _showPermissionDialog(
+          title: 'Check-in incomplete',
+          body:
+              'Your phone did not share its camera selfie or your '
+              'location with the server. Please allow Camera AND '
+              'Location permissions for Amigo PayRoll, make sure GPS '
+              'is on, and try check-in again.',
+          openSettingsLabel: 'Open phone settings',
+          permanent: false,
+        );
+      } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
+          SnackBar(
+            backgroundColor: kRose,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 6),
+            margin: const EdgeInsets.all(12),
+            content: Text(
+              'Check-in failed: $msg',
+              style: const TextStyle(color: Colors.white),
+            ),
+            action: SnackBarAction(
+              label: 'Retry',
+              textColor: Colors.white,
+              onPressed: () => _check(kind),
+            ),
+          ),
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Full-screen dialog used by every permission-related failure
+  /// path in the check-in flow. Blocking (barrierDismissible: false)
+  /// because a small snackbar wasn't enough — Om missed it on
+  /// 2026-05-26 and thought his check-in succeeded. Two buttons:
+  ///   • "Open phone settings" — uses permission_handler to deep-link
+  ///     into the OS app-settings page where the user can flip
+  ///     Camera / Location toggles.
+  ///   • "OK" — dismisses; the next tap on Check In starts fresh.
+  Future<void> _showPermissionDialog({
+    required String title,
+    required String body,
+    required String openSettingsLabel,
+    required bool permanent,
+  }) async {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: context.pCard,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          titlePadding: EdgeInsets.zero,
+          contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+          title: Container(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+            decoration: BoxDecoration(
+              color: kRose.withValues(alpha: 0.12),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(16)),
+              border: Border(
+                bottom: BorderSide(color: kRose.withValues(alpha: 0.4)),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: kRose.withValues(alpha: 0.25),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.error_outline,
+                      color: kRose, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      color: kRose,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          content: Text(
+            body,
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.45,
+              color: context.pText,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.settings, size: 16),
+              label: Text(openSettingsLabel),
+              onPressed: () async {
+                await ph.openAppSettings();
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+            ),
+          ],
+        );
+      },
+    );
   }
 
   /// Quick green snackbar with the time-of-day greeting. Replaces
