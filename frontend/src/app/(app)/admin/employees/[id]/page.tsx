@@ -341,12 +341,15 @@ export default function EmployeeDetailPage({
               const absent = Number(lifetime.total_days_absent ?? 0);
               const subBits: string[] = [];
               if (ci > 0) subBits.push(`${ci} check-in${ci === 1 ? "" : "s"}`);
-              if (leaves > 0) subBits.push(`${leaves} leave${leaves === 1 ? "" : "s"}`);
-              if (absent > 0) subBits.push(`${absent} absent`);
+              if (leaves > 0) subBits.push(`${fmtDays(leaves)} leave${leaves === 1 ? "" : "s"}`);
+              if (absent > 0) subBits.push(`${fmtDays(absent)} absent`);
               if (subBits.length === 0 && wd > 0) subBits.push("no leaves filed");
+              // Round to 2 dp + drop trailing zeros so we don't show
+              // "204.16666666666666 / 211" anymore (fmtDays handles
+              // both whole numbers and half-day fractions cleanly).
               const value = wd > 0
-                ? `${lifetime.total_days_worked} / ${wd}`
-                : String(lifetime.total_days_worked);
+                ? `${fmtDays(lifetime.total_days_worked)} / ${fmtDays(wd)}`
+                : fmtDays(lifetime.total_days_worked);
               return (
                 <Tile
                   label="Days worked"
@@ -358,7 +361,7 @@ export default function EmployeeDetailPage({
             })()}
             <Tile
               label="Leaves taken"
-              value={`${Number(lifetime.total_leaves_taken)} days`}
+              value={`${fmtDays(lifetime.total_leaves_taken)} days`}
               tone="indigo"
               onClick={
                 leaves.length > 0
@@ -1095,6 +1098,24 @@ function EditField({
       )}
     </label>
   );
+}
+
+// Format a day count for the lifetime tiles. Backend serialises
+// Decimal as a string like "204.16666666666666" or "6.833333333333333";
+// shown as-is the UI looks like a calculator threw up. fmtDays
+// rounds to 2 dp, then strips trailing zeros so:
+//   204.16666666666666 → "204.17"
+//   6.833333333333333  → "6.83"
+//   8                  → "8"
+//   8.5                → "8.5"
+function fmtDays(n: number | string | null | undefined): string {
+  if (n == null) return "0";
+  const num = typeof n === "number" ? n : parseFloat(n);
+  if (!Number.isFinite(num)) return "0";
+  // Integer fast path so we don't render "204" as "204.00".
+  if (Number.isInteger(num)) return String(num);
+  // Round to 2dp then drop trailing zeros (parseFloat does this for us).
+  return String(parseFloat(num.toFixed(2)));
 }
 
 function Tile({
