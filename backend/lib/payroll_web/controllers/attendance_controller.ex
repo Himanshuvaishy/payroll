@@ -474,6 +474,12 @@ defmodule PayrollWeb.AttendanceController do
       <div class="actions no-print">
         <button onclick="window.print()">🖨️ Save as PDF</button>
         <button onclick="window.close()">Close</button>
+        <div class="print-hint">
+          Tip — in the print dialog, set
+          <strong>Layout: Landscape</strong> and
+          <strong>Destination: Save as PDF</strong> for the cleanest
+          download.
+        </div>
       </div>
       <div class="page">
         <header>
@@ -490,28 +496,30 @@ defmodule PayrollWeb.AttendanceController do
           </div>
         </header>
 
-        <table class="data summary">
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Name</th>
-              <th>Team</th>
-              <th>Worked</th>
-              <th>Half</th>
-              <th>Absent</th>
-              <th>Leaves</th>
-              <th>Pending</th>
-              <th>Late</th>
-              <th>Hours</th>
-              <th>Avg In</th>
-              <th>WD</th>
-              <th>Att %</th>
-            </tr>
-          </thead>
-          <tbody>
-            #{body_rows}
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="data summary">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Name</th>
+                <th>Team</th>
+                <th>Worked</th>
+                <th>Half</th>
+                <th>Absent</th>
+                <th>Leaves</th>
+                <th>Pending</th>
+                <th>Late</th>
+                <th>Hours</th>
+                <th>Avg In</th>
+                <th>WD</th>
+                <th>Att %</th>
+              </tr>
+            </thead>
+            <tbody>
+              #{body_rows}
+            </tbody>
+          </table>
+        </div>
 
         <footer>
           <span class="muted">Generated #{Date.to_iso8601(Date.utc_today())} · Amigo Payroll</span>
@@ -599,33 +607,42 @@ defmodule PayrollWeb.AttendanceController do
           </div>
         </header>
 
-        <table class="data detail">
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Code</th>
-              <th>Name</th>
-              <th>Team</th>
-              <th>Status</th>
-              <th>Check-in</th>
-              <th>Check-out</th>
-              <th>Hours</th>
-              <th>Late (min)</th>
-              <th>Reason</th>
-            </tr>
-          </thead>
-          <tbody>
-            #{body_rows}
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="data detail">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Code</th>
+                <th>Name</th>
+                <th>Team</th>
+                <th>Status</th>
+                <th>Check-in</th>
+                <th>Check-out</th>
+                <th>Hours</th>
+                <th>Late (min)</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              #{body_rows}
+            </tbody>
+          </table>
+        </div>
 
         <footer>
           <span class="muted">Generated #{Date.to_iso8601(Date.utc_today())} · Amigo Payroll</span>
         </footer>
       </div>
 
+      <!--
+        Auto-print removed 2026-05-26 (matches summary view) — the
+        client-fired window.print() was opening the print modal too
+        fast and the parent Next.js tab appeared to freeze. The
+        prominent "Save as PDF" button at the top of the page is the
+        replacement.
+      -->
       <script>
-        window.addEventListener("load", () => setTimeout(() => window.print(), 400));
+        void 0;
       </script>
     </body>
     </html>
@@ -677,11 +694,19 @@ defmodule PayrollWeb.AttendanceController do
         width: 100%;
         border-collapse: collapse;
         font-size: 11px;
+        /* table-layout: auto lets columns size to their longest cell,
+           and white-space: nowrap below prevents the dreaded
+           character-per-line wrapping when many narrow columns are
+           crammed into a single page (which made the PDF look like
+           every cell had rotated text). */
+        table-layout: auto;
       }
       table.data th, table.data td {
-        padding: 8px 10px;
+        padding: 6px 8px;
         text-align: left;
         border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap;
+        vertical-align: middle;
       }
       table.data thead th {
         background: #f1f5f9;
@@ -691,6 +716,7 @@ defmodule PayrollWeb.AttendanceController do
         font-size: 10px;
         letter-spacing: 0.5px;
         border-bottom: 2px solid #cbd5e1;
+        white-space: nowrap;
       }
       table.data tbody tr:nth-child(even) { background: #f8fafc; }
       .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -739,11 +765,51 @@ defmodule PayrollWeb.AttendanceController do
       .actions button:last-child { background: #475569; }
       .actions button:last-child:hover { background: #334155; }
 
+      .print-hint {
+        margin-top: 8px;
+        font-size: 11px;
+        color: #475569;
+        max-width: 520px;
+        margin-left: auto;
+        margin-right: auto;
+        line-height: 1.4;
+      }
+      .print-hint strong { color: #0f172a; }
+
+      /* Horizontal scroll on screen so the on-screen view never
+         squishes the table (which is what produced the
+         character-per-line "rotated" look in earlier PDFs when the
+         user hit print without switching to landscape). In print
+         the wrapper is unwrapped via @media print below. */
+      .table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+
       @media print {
-        body { background: white; padding: 0; font-size: 10px; }
-        .page { box-shadow: none; border-radius: 0; max-width: none; padding: 16px; }
+        body { background: white; padding: 0; font-size: 9px; }
+        .page { box-shadow: none; border-radius: 0; max-width: none; padding: 8px 10px; }
         .no-print { display: none !important; }
-        @page { margin: 0.5in; size: A4 landscape; }
+        .table-wrap { overflow-x: visible; }
+        /* Shrink table chrome further in print to claw back horizontal
+           room — 13 columns is a lot to fit on a single A4 sheet, even
+           in landscape. */
+        table.data { font-size: 9px; }
+        table.data th, table.data td { padding: 3px 5px; }
+        table.data thead th { font-size: 8px; letter-spacing: 0.3px; }
+        .mono { font-size: 9px; }
+        header { padding-bottom: 8px; margin-bottom: 10px; }
+        h1 { font-size: 14px; }
+        .brand-mark { width: 28px; height: 28px; font-size: 16px; border-radius: 6px; }
+        footer { margin-top: 8px; padding-top: 6px; font-size: 8px; }
+        /* size: A4 landscape forces the PDF page orientation regardless
+           of the user's print-dialog default. The browser still shows a
+           Portrait/Landscape toggle in the print preview, but the page
+           dimensions reported to the layout engine come from this
+           directive, so the table fits and no character-wrapping
+           happens. */
+        @page { margin: 0.35in; size: A4 landscape; }
       }
     </style>
     """
