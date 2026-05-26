@@ -240,12 +240,14 @@ defmodule PayrollWeb.LeaveController do
   end
 
   @doc """
-  Admin-only: leave usage for any employee in this company.
+  Viewer (owner/admin/hr): leave usage for any employee in this
+  company. Read-only — Scope.viewer? added 2026-05-26 so HR can see
+  per-employee leave breakdown on /admin/employees/[id].
   GET /leave/usage/:employee_id
   """
   def usage_for(%{assigns: %{scope: scope}} = conn, %{"employee_id" => id}) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       case Integer.parse(to_string(id)) do
         {emp_id, _} ->
