@@ -1932,17 +1932,62 @@ defmodule Payroll.Attendance do
       half_days = Enum.count(emp_logs, &(&1.review_status == "half_day"))
       absences = Enum.count(emp_logs, &(&1.review_status == "absent"))
 
+      # Clamp the leave window to MIN(period_end, today_IST) so the
+      # downloadable PDF / CSV / HTML summary never inflates the
+      # "leaves taken" column with future days. Without this, an
+      # employee currently on a 12-day approved leave that ends in
+      # June reads as "12 leaves taken" on a 1-26 May summary —
+      # misleading for payroll close. Shashank flagged this on
+      # 2026-05-26.
+      #
+      # Working-day-units throughout to match r.days's semantics (same
+      # fix shape as dashboard.ex since_joining/3 and employee_controller
+      # profile/2 — those three places agree now).
+      today_clamp =
+        DateTime.utc_now()
+        |> DateTime.add(5 * 3600 + 30 * 60, :second)
+        |> DateTime.to_date()
+
+      effective_to =
+        if Date.compare(to, today_clamp) == :gt, do: today_clamp, else: to
+
+      clamp = fn r ->
+        ov_start =
+          if Date.compare(r.start_date, effective_from) == :lt,
+            do: effective_from,
+            else: r.start_date
+
+        ov_end =
+          if Date.compare(r.end_date, effective_to) == :gt,
+            do: effective_to,
+            else: r.end_date
+
+        cond do
+          Date.compare(ov_start, ov_end) == :gt ->
+            Decimal.new(0)
+
+          true ->
+            total_w = working_days_between(company_id, r.start_date, r.end_date)
+            ov_w = working_days_between(company_id, ov_start, ov_end)
+
+            cond do
+              Decimal.compare(total_w, Decimal.new(0)) == :eq -> Decimal.new(0)
+              Decimal.compare(ov_w, Decimal.new(0)) == :eq -> Decimal.new(0)
+              true ->
+                full_days = r.days || Decimal.new(0)
+                fraction = Decimal.div(ov_w, total_w)
+                Decimal.mult(full_days, fraction)
+            end
+        end
+      end
+
       approved_leaves =
         Enum.filter(emp_leaves, &(&1.status == "approved"))
-        |> Enum.reduce(Decimal.new(0), fn r, acc ->
-          Decimal.add(acc, r.days || Decimal.new(0))
-        end)
+        |> Enum.reduce(Decimal.new(0), fn r, acc -> Decimal.add(acc, clamp.(r)) end)
 
       pending_leaves =
         Enum.filter(emp_leaves, &(&1.status == "pending"))
-        |> Enum.reduce(Decimal.new(0), fn r, acc ->
-          Decimal.add(acc, r.days || Decimal.new(0))
-        end)
+        |> Enum.reduce(Decimal.new(0), fn r, acc -> Decimal.add(acc, clamp.(r)) end)
 
       # Per-log effective late_after — caches per-shift to avoid
       # re-resolving the Shifts table 30 times for the same shift code.
@@ -2046,8 +2091,21 @@ defmodule Payroll.Attendance do
         days_worked: days_worked,
         half_days: half_days,
         absences: absences,
-        approved_leaves: Decimal.to_string(approved_leaves, :normal),
-        pending_leaves: Decimal.to_string(pending_leaves, :normal),
+        # round to 2dp + normalize so we don't render "2.0000…000" on
+        # the CSV / HTML / PDF when the working-day overlap math
+        # multiplies a whole-number Decimal through a high-precision
+        # division. Decimal.normalize strips the trailing zeros so
+        # "2" reads as "2" and a real half-day still shows as "0.5".
+        approved_leaves:
+          approved_leaves
+          |> Decimal.round(2)
+          |> Decimal.normalize()
+          |> Decimal.to_string(:normal),
+        pending_leaves:
+          pending_leaves
+          |> Decimal.round(2)
+          |> Decimal.normalize()
+          |> Decimal.to_string(:normal),
         late_marks: late_marks,
         total_hours: total_hours,
         avg_check_in_ist: avg_check_in_ist,
