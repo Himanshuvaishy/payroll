@@ -968,6 +968,7 @@ export default function DailyAttendancePage() {
                 onClearShiftOverride={clearShiftOverride}
                 savingId={savingOne}
                 touched={touched}
+                readOnly={readOnly}
                 shiftRow={null}
               />
             )}
@@ -1396,6 +1397,7 @@ function ShiftSection({
   onSaveOne,
   savingId,
   touched,
+  readOnly,
 }: {
   title: string;
   emoji: string;
@@ -1408,6 +1410,8 @@ function ShiftSection({
   onSaveOne: (empId: number) => void;
   savingId: number | null;
   touched: Set<number>;
+  // HR view-only — hides action buttons / inputs / per-row Save.
+  readOnly: boolean;
 }) {
   if (entries.length === 0) return null;
   // Header (title + count pills) lives in the top tile row now, so this
