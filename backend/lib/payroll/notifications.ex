@@ -662,6 +662,84 @@ defmodule Payroll.Notifications do
 
   def checkout_reminder(_, _, _, _), do: :ok
 
+  @doc """
+  In-app alert (no SMS) to the owners/admins of every company the requester
+  belongs to, telling them this person asked to delete their account and data
+  — the Google Play account-deletion flow. `contact` is the email or phone
+  entered on the public /account-deletion page.
+
+  Returns `{:ok, n}` (number of admins notified) or `:no_account` when the
+  contact matches no user.
+  """
+  def account_deletion_requested(contact, name \\ nil, reason \\ nil) do
+    case find_user_by_contact(contact) do
+      nil ->
+        :no_account
+
+      %User{} = user ->
+        company_ids =
+          from(m in Membership,
+            where: m.user_id == ^user.id and m.active == true,
+            select: m.company_id
+          )
+          |> Repo.all()
+          |> Enum.uniq()
+
+        who = if name in [nil, ""], do: contact, else: "#{name} (#{contact})"
+        reason_part = if reason in [nil, ""], do: "", else: " Reason: #{reason}."
+        title = "🗑️ Account deletion requested"
+
+        body =
+          "#{who} requested deletion of their account and personal data." <>
+            reason_part <> " Verify their identity and delete within 30 days."
+
+        data = %{"contact" => contact, "requested_name" => name || "", "reason" => reason || ""}
+
+        count =
+          Enum.reduce(company_ids, 0, fn company_id, acc ->
+            acc + notify_admins_inapp(company_id, "account_deletion_request", title, body, data)
+          end)
+
+        {:ok, count}
+    end
+  end
+
+  defp find_user_by_contact(contact) do
+    contact = contact |> to_string() |> String.trim()
+
+    cond do
+      contact == "" -> nil
+      String.contains?(contact, "@") -> Payroll.Accounts.get_user_by_email(String.downcase(contact))
+      true -> Payroll.Accounts.get_user_by_phone(contact)
+    end
+  end
+
+  # In-app-only fan-out to a company's owners/admins (no SMS). Used for
+  # low-volume operational alerts such as account-deletion requests.
+  defp notify_admins_inapp(company_id, type, title, body, data) do
+    admin_ids =
+      from(m in Membership,
+        join: u in User,
+        on: m.user_id == u.id,
+        where: m.company_id == ^company_id and m.active == true and m.role in ["owner", "admin"],
+        select: u.id
+      )
+      |> Repo.all()
+
+    Enum.each(admin_ids, fn user_id ->
+      create_notification(%{
+        "user_id" => user_id,
+        "company_id" => company_id,
+        "type" => type,
+        "title" => title,
+        "body" => body,
+        "data" => data
+      })
+    end)
+
+    length(admin_ids)
+  end
+
   # ----- Core fan-out -----
 
   defp notify_admins(company_id, type, title, body, data, link \\ nil, opts \\ []) do

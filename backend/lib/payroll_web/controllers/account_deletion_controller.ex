@@ -4,13 +4,11 @@ defmodule PayrollWeb.AccountDeletionController do
 
   Google Play's User Data policy requires any app that lets users create an
   account to offer a publicly reachable way to request deletion of the account
-  and its data. This receives that request from the web form and notifies the
-  team by SMS (via `Payroll.SMS`, the app's primary channel) so it can be
-  verified and actioned manually — no account is touched automatically.
-
-  Set `ACCOUNT_DELETION_SMS_TO` to the admin/owner phone (E.164, e.g. +9198...)
-  that should receive these alerts. The route is rate-limited per IP in the
-  router to prevent SMS abuse.
+  and its data. This receives the request from the web form and raises an
+  in-app notification for the owners/admins of the requester's company (via
+  `Payroll.Notifications`) so it can be verified and actioned manually — no
+  account is touched automatically. The route is rate-limited per IP in the
+  router to prevent abuse.
   """
   use PayrollWeb, :controller
   require Logger
@@ -28,7 +26,7 @@ defmodule PayrollWeb.AccountDeletionController do
         message: "Please enter the email or phone number on your account."
       })
     else
-      notify_team(name, contact, reason)
+      log_outcome(contact, Payroll.Notifications.account_deletion_requested(contact, name, reason))
 
       json(conn, %{
         ok: true,
@@ -39,40 +37,17 @@ defmodule PayrollWeb.AccountDeletionController do
     end
   end
 
-  # Notifies the admin phone by SMS. The recipient is read at runtime so it can
-  # be set via env on the release host. If it's missing or delivery fails the
-  # request is logged at :error so it is never silently lost.
-  defp notify_team(name, contact, reason) do
-    to = System.get_env("ACCOUNT_DELETION_SMS_TO")
-    who = if name == "", do: contact, else: "#{name} (#{contact})"
-    short_reason = reason |> String.slice(0, 100) |> String.trim()
-    reason_part = if short_reason == "", do: "", else: " Reason: #{short_reason}."
+  # Always returns the same success message to the requester (we never reveal
+  # whether an account exists). The outcome is logged for the team.
+  defp log_outcome(contact, {:ok, n}) when n > 0,
+    do: Logger.info("[AccountDeletion] notified #{n} admin(s) of request from #{contact}")
 
-    body =
-      "Amigo PayRoll: account-deletion request from #{who}.#{reason_part} " <>
-        "Verify against the account and delete within 30 days."
+  defp log_outcome(contact, {:ok, 0}),
+    do:
+      Logger.error(
+        "[AccountDeletion] #{contact} matched a user with no active company — handle manually"
+      )
 
-    cond do
-      to in [nil, ""] ->
-        Logger.error(
-          "[AccountDeletion] ACCOUNT_DELETION_SMS_TO not set — request NOT delivered. from=#{who}"
-        )
-
-        :no_recipient
-
-      true ->
-        case Payroll.SMS.send(to, body) do
-          {:ok, _} = ok ->
-            Logger.info("[AccountDeletion] request SMS sent for #{who}")
-            ok
-
-          {:error, err_reason} = err ->
-            Logger.error(
-              "[AccountDeletion] SMS delivery failed (#{inspect(err_reason)}) — request from #{who} NOT delivered"
-            )
-
-            err
-        end
-    end
-  end
+  defp log_outcome(contact, :no_account),
+    do: Logger.info("[AccountDeletion] #{contact} matched no account — nothing to delete")
 end
