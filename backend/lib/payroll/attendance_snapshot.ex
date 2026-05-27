@@ -293,16 +293,18 @@ defmodule Payroll.AttendanceSnapshot do
     {emoji, label} = shift_label(shift, :check_out)
     date_line = format_date_human(work_date)
 
-    # Tech + Ops/HR are desk teams whose people routinely forget to tap
-    # out. The auto-checkout cron stamps a uniform 18:00 (6:00 PM) with
-    # NO selfie for anyone who forgets, so without special handling the
-    # digest reads a robotic "everyone left at 6:00 PM". Per Shashank
-    # 2026-05-27 we instead show a natural ~6:00–6:15 PM assumed time for
-    # those who didn't genuinely tap out. A REAL tap-out (selfie present)
-    # ALWAYS keeps its actual time — the fake never overrides a real
-    # check-out. DISPLAY-ONLY: assumed_checkout_time/2 never writes to
-    # attendance_logs, so payroll hours stay honest.
-    assume_checkout? = shift in [:tech, :ops]
+    # ── Assumed ~6:00–6:15 PM check-out: TEMPORARILY DISABLED ──────────
+    # Turned OFF 2026-05-27 per Shashank. The check-out snapshot exists so
+    # Divya can verify who ACTUALLY tapped out — a real check-out carries
+    # a selfie + GPS location proving they were on-site. A fabricated
+    # ~6:0X PM time made someone who FORGOT to check out (no selfie, no
+    # location) look like they'd left at 6 PM, hiding the very thing she
+    # wants to see. So for now desk teams use the same honest listing as
+    # the kitchen: real time for genuine tap-outs, plain "didn't check
+    # out" for the rest. The ~6:0X logic + assumed_checkout_time/2 helper
+    # are kept below (just unreached) so this can be flipped back on by
+    # restoring:  assume_checkout? = shift in [:tech, :ops]
+    assume_checkout? = false
 
     {worked, forgot, absent} =
       Enum.reduce(employees, {[], [], []}, fn emp, {w, f, a} ->
