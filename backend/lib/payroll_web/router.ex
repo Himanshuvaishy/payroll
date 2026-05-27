@@ -15,6 +15,12 @@ defmodule PayrollWeb.Router do
     plug PayrollWeb.Plugs.TaskManagerAuth
   end
 
+  # Anonymous public endpoints that have a side effect (e.g. send an SMS) and
+  # therefore need abuse protection. Per-IP, 5 requests / minute.
+  pipeline :public_throttled do
+    plug PayrollWeb.Plugs.RateLimit, max: 5, window_ms: 60_000
+  end
+
   scope "/api/v1", PayrollWeb do
     pipe_through :api
 
@@ -51,6 +57,15 @@ defmodule PayrollWeb.Router do
     get "/absences", PublicApiController, :absences
     get "/vacations", PublicApiController, :vacations
     get "/attendance", PublicApiController, :attendance
+  end
+
+  # Public, rate-limited account-deletion request (no auth) — backs the
+  # /account-deletion web page required by Google Play's account-deletion
+  # policy. Notifies the team by SMS; no account is modified automatically.
+  scope "/api/v1", PayrollWeb do
+    pipe_through [:api, :public_throttled]
+
+    post "/account-deletion-requests", AccountDeletionController, :create
   end
 
   scope "/api/v1", PayrollWeb do
