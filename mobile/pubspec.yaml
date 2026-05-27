@@ -27,8 +27,11 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # declares CAMERA so the runtime grant is mandatory; previously
 # pickImage silently failed and the "open settings" dialog looped
 # even when camera was already allowed. Also: resilient GPS fix
-# falls back to last-known position on timeout).
-version: 1.2.3+6
+# falls back to last-known position on timeout). Bumped 2026-05-27
+# → 1.2.4+7 (fix: Notifications screen now respects dark mode — cards
+# were rendering as white blocks with unreadable text on the dark
+# scaffold).
+version: 1.2.4+7
 
 environment:
   sdk: ^3.6.2
@@ -56,8 +59,7 @@ dependencies:
   table_calendar: ^3.1.2
   fl_chart: ^0.69.2
   url_launcher: ^6.3.1
-  # Reads the installed APK's version + build number so the
-  # UpdateChecker can compare it against /uploads/app/version.json.
+  # Reads the installed app's version + build number.
   package_info_plus: ^8.1.1
 
   # Firebase Cloud Messaging — the app receives shift-start push
