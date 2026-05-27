@@ -283,7 +283,9 @@ defmodule Payroll.AttendanceSnapshot do
       end
 
     summary = "#{length(on_time)}/#{length(employees)} on time · #{length(not_in)} pending"
-    sections = sections ++ [summary, "View: payroll.amigo.gg/admin/attendance"]
+    # "View: …/admin/attendance" link removed 2026-05-27 per Shashank —
+    # the snapshot is just names + times now.
+    sections = sections ++ [summary]
 
     body = Enum.join(sections, "\n\n")
     {title, body}
@@ -384,14 +386,16 @@ defmodule Payroll.AttendanceSnapshot do
             ]
 
         true ->
-          # Kitchen: keep the existing "Still in" listing (just names).
-          # Admin doesn't need the "in since 9:30 AM" detail in the
-          # wrap-up — they saw check-in time in the morning snapshot.
+          # No real check-out tapped. Relabeled "Still in" → "Didn't
+          # check out" 2026-05-27 per Shashank — "Still in" wrongly
+          # implied they were on-site, when really they left without
+          # tapping out. Just names; admin saw check-in time in the
+          # morning snapshot.
           still_lines =
             Enum.map(forgot, fn {emp, _log} -> " • #{emp_name(emp)}" end)
 
           sections ++
-            ["⏳ Still in (#{length(forgot)}):\n" <> Enum.join(still_lines, "\n")]
+            ["⚠️ Didn't check out (#{length(forgot)}):\n" <> Enum.join(still_lines, "\n")]
       end
 
     sections =
@@ -419,7 +423,8 @@ defmodule Payroll.AttendanceSnapshot do
         sections
       end
 
-    sections = sections ++ ["View: payroll.amigo.gg/admin/attendance"]
+    # "View: …/admin/attendance" link removed 2026-05-27 per Shashank —
+    # the check-out snapshot is just names + check-out times now.
 
     body = Enum.join(sections, "\n\n")
     {title, body}
