@@ -119,7 +119,68 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         return;
       }
 
-      // 2. Selfie
+      // 2. Camera permission — request it EXPLICITLY before opening
+      // the camera.
+      //
+      // Why this is required: AndroidManifest.xml declares
+      // android.permission.CAMERA. Once that permission is declared,
+      // Android demands the app hold the *runtime* CAMERA grant before
+      // the camera intent will hand an image back. image_picker does
+      // NOT request it for us. Previously we just called pickImage()
+      // and, whenever the OS quietly blocked the capture, got a null
+      // and showed an "open settings" dialog — so a user who had
+      // ALREADY granted camera saw that dialog AGAIN on every retry
+      // (Shashank 2026-05-27 repro: "it asks again and again, won't let
+      // me check in"). Nothing in the flow ever actually requested or
+      // held the permission, so it never resolved.
+      //
+      // Requesting through permission_handler breaks the loop:
+      //   granted            -> camera works, we proceed.
+      //   permanently denied -> settings dialog (correct terminal step).
+      //   denied this once   -> soft retry (the OS prompt showed; let
+      //                         them tap Check In again and Allow).
+      var camStatus = await ph.Permission.camera.status;
+      if (!camStatus.isGranted) {
+        camStatus = await ph.Permission.camera.request();
+      }
+      if (camStatus.isPermanentlyDenied || camStatus.isRestricted) {
+        setState(() => _busy = false);
+        if (!mounted) return;
+        await _showPermissionDialog(
+          title: 'Camera permission needed',
+          body:
+              'Check-in needs a selfie to confirm you are on-site. '
+              'Camera access is currently blocked. Tap "Open settings" '
+              'below, turn ON Camera for Amigo PayRoll, then try again.',
+          openSettingsLabel: 'Open phone settings',
+          permanent: true,
+        );
+        return;
+      }
+      if (!camStatus.isGranted) {
+        // Denied this time but not permanently — the OS prompt was
+        // shown and dismissed. Gentle retry, NOT the settings dialog
+        // (which sent users in circles toggling a permission that was
+        // never the real blocker).
+        setState(() => _busy = false);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: kRose,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.all(12),
+            duration: const Duration(seconds: 5),
+            content: const Text(
+              'Camera permission is needed for the check-in selfie. '
+              'Tap Check In again and choose Allow.',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        );
+        return;
+      }
+
+      // 3. Selfie
       final picker = ImagePicker();
       final shot = await picker.pickImage(
         source: ImageSource.camera,
@@ -128,32 +189,63 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         maxWidth: 1080,
       );
       if (shot == null) {
-        // Two reasons this happens: user backed out of the camera
-        // (legitimate cancel), or Android denied/swallowed the
-        // camera permission. We can't distinguish from here, so we
-        // explicitly surface a "couldn't capture selfie" message
-        // instead of silently exiting. Avoids the 2026-05-26 case
-        // where Om tapped check-in, the camera flow failed, and
-        // nothing happened on screen so he thought it succeeded.
+        // Camera permission is GRANTED (verified above) yet no image
+        // came back — this is a genuine cancel (user backed out of the
+        // camera) or the camera app hiccuped. It is NOT a permission
+        // problem, so show a gentle retry instead of the scary
+        // "open settings" dialog.
         setState(() => _busy = false);
         if (!mounted) return;
-        await _showPermissionDialog(
-          title: 'Selfie not captured',
-          body:
-              'Check-in needs a selfie to confirm you are on-site. '
-              'If the camera didn\'t open, please make sure Camera '
-              'permission is allowed for Amigo PayRoll, then try again.',
-          openSettingsLabel: 'Open phone settings',
-          permanent: false,
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: context.pCard,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.all(12),
+            duration: const Duration(seconds: 5),
+            content: Text(
+              'Selfie not taken. Tap Check In and snap the photo to finish.',
+              style: TextStyle(color: context.pText),
+            ),
+            action: SnackBarAction(
+              label: 'Retry',
+              onPressed: () => _check(kind),
+            ),
+          ),
         );
         return;
       }
 
-      // 3. Location
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings:
-            const LocationSettings(accuracy: LocationAccuracy.high),
-      ).timeout(const Duration(seconds: 20));
+      // 4. Location — resilient GPS fix.
+      // A bare getCurrentPosition(high) + hard 20s timeout used to fail
+      // outright on cheaper phones / indoors, throwing TimeoutException
+      // into the catch block and looking like a failure even when every
+      // permission was fine. Now: try a high-accuracy fix, and if it
+      // times out fall back to the last known position so a slow GPS
+      // lock doesn't block an otherwise-valid check-in.
+      Position pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings:
+              const LocationSettings(accuracy: LocationAccuracy.high),
+        ).timeout(const Duration(seconds: 20));
+      } catch (_) {
+        final last = await Geolocator.getLastKnownPosition();
+        if (last == null) {
+          setState(() => _busy = false);
+          if (!mounted) return;
+          await _showPermissionDialog(
+            title: 'Could not get your location',
+            body:
+                'Your phone could not get a GPS fix. Step near a window '
+                'or go outside for a moment, make sure Location/GPS is on, '
+                'then try check-in again.',
+            openSettingsLabel: 'Open phone settings',
+            permanent: false,
+          );
+          return;
+        }
+        pos = last;
+      }
 
       // 4. Submit
       final fields = <String, String>{

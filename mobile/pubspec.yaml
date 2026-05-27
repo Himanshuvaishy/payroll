@@ -21,8 +21,14 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # 2026-05-26 → 1.2.1+4 (clear permission dialog on check-in
 # failure). Bumped 2026-05-26 → 1.2.2+5 (new late-reason preset
 # "Came on time, forgot to mark attendance" — the manager flagged
-# this as the most common reason in the kitchen team).
-version: 1.2.2+5
+# this as the most common reason in the kitchen team). Bumped
+# 2026-05-27 → 1.2.3+6 (fix: camera permission now requested via
+# permission_handler before opening the camera — the manifest
+# declares CAMERA so the runtime grant is mandatory; previously
+# pickImage silently failed and the "open settings" dialog looped
+# even when camera was already allowed. Also: resilient GPS fix
+# falls back to last-known position on timeout).
+version: 1.2.3+6
 
 environment:
   sdk: ^3.6.2
