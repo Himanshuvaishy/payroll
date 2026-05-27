@@ -1,0 +1,14 @@
+[Unit]
+Description=Payroll: ops/HR check-in attendance snapshot
+After=payroll-backend.service
+Requires=payroll-backend.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/payroll/backend
+EnvironmentFile=/opt/payroll/backend.env
+# rpc (not eval) so the running release node + Ecto Repo are available.
+ExecStart=/opt/payroll/backend/_build/prod/rel/payroll/bin/payroll rpc 'Payroll.AttendanceSnapshot.ops_check_in()'
+StandardOutput=journal
+StandardError=journal

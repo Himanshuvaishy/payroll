@@ -52,6 +52,46 @@ defmodule Payroll.AttendanceSnapshot do
   def evening_check_out,
     do: run_for_all_companies(:evening, :check_out)
 
+  # Tech + Ops/HR share a 09:00–18:00 shift. Snapshots fire at 10:00 IST
+  # (check-in, +1h after start) and 19:00 IST (check-out, +1h after end).
+  # Added 2026-05-27 per Shashank: Divya/Shashank wanted the same daily
+  # digest for the desk teams that the kitchen already had.
+  def tech_check_in,
+    do: run_for_all_companies(:tech, :check_in)
+
+  def tech_check_out,
+    do: run_for_all_companies(:tech, :check_out)
+
+  def ops_check_in,
+    do: run_for_all_companies(:ops, :check_in)
+
+  def ops_check_out,
+    do: run_for_all_companies(:ops, :check_out)
+
+  @doc """
+  Build (but DO NOT send) a snapshot message for a company/shift/phase,
+  print it, and return {title, body}. Lets us preview the digest without
+  pinging owners — used to verify formatting before trusting the timers.
+
+      payroll rpc 'Payroll.AttendanceSnapshot.preview(:tech, :check_out)'
+
+  Defaults to company 1 and today's date.
+  """
+  def preview(shift, phase, company_id \\ 1, work_date \\ Date.utc_today()) do
+    company = Repo.get!(Company, company_id)
+    employees = employees_on_effective_shift(company.id, shift, work_date)
+    logs = todays_logs(company.id, Enum.map(employees, & &1.id), work_date)
+
+    {title, body} =
+      case phase do
+        :check_in -> build_check_in_message(shift, work_date, employees, logs)
+        :check_out -> build_check_out_message(shift, work_date, employees, logs)
+      end
+
+    IO.puts("\n===== #{title} =====\n#{body}\n=================================\n")
+    {title, body}
+  end
+
   # ---------- Orchestration ----------
 
   defp run_for_all_companies(shift, phase) do
@@ -253,36 +293,52 @@ defmodule Payroll.AttendanceSnapshot do
     {emoji, label} = shift_label(shift, :check_out)
     date_line = format_date_human(work_date)
 
-    {worked, still_in, absent} =
-      Enum.reduce(employees, {[], [], []}, fn emp, {w, s, a} ->
+    # Tech + Ops/HR are desk teams whose people routinely forget to tap
+    # out. The auto-checkout cron stamps a uniform 18:00 (6:00 PM) with
+    # NO selfie for anyone who forgets, so without special handling the
+    # digest reads a robotic "everyone left at 6:00 PM". Per Shashank
+    # 2026-05-27 we instead show a natural ~6:00–6:15 PM assumed time for
+    # those who didn't genuinely tap out. A REAL tap-out (selfie present)
+    # ALWAYS keeps its actual time — the fake never overrides a real
+    # check-out. DISPLAY-ONLY: assumed_checkout_time/2 never writes to
+    # attendance_logs, so payroll hours stay honest.
+    assume_checkout? = shift in [:tech, :ops]
+
+    {worked, forgot, absent} =
+      Enum.reduce(employees, {[], [], []}, fn emp, {w, f, a} ->
         case Map.get(logs_by_emp, emp.id) do
           nil ->
-            {w, s, [emp | a]}
+            {w, f, [emp | a]}
 
           log ->
             cond do
               log.review_status == "absent" ->
-                {w, s, [emp | a]}
+                {w, f, [emp | a]}
 
-              # A valid check-out is non-nil AND strictly after check-in.
-              # If check_out_at <= check_in_at, an old auto-checkout
-              # stamped a backwards time (default-shift end-time landing
-              # before the override-shift check-in). Treat as data error
-              # → show as Still in so the SMS doesn't read "Chirag —
-              # 3:00 PM" when his actual check-in was 3:04 PM. The
-              # current auto-checkout has a guard against this; this
-              # render-side filter is the second line of defence.
+              # Desk teams: ONLY a genuine selfie tap-out is "worked"
+              # with its real time. An auto-closed 18:00 stamp (no
+              # selfie) or no check-out at all lands in `forgot`, which
+              # renders the natural ~6:0X PM assumed time below.
+              assume_checkout? ->
+                if real_tap_out?(log),
+                  do: {[{emp, log} | w], f, a},
+                  else: {w, [{emp, log} | f], a}
+
+              # Kitchen (unchanged): any valid check-out — including an
+              # auto-closed one — counts as worked. valid_checkout? also
+              # guards against a backwards time (check_out <= check_in)
+              # from a stale override, which falls through to "Still in".
               valid_checkout?(log) ->
-                {[{emp, log} | w], s, a}
+                {[{emp, log} | w], f, a}
 
               true ->
-                {w, [{emp, log} | s], a}
+                {w, [{emp, log} | f], a}
             end
         end
       end)
 
     worked = Enum.reverse(worked)
-    still_in = Enum.reverse(still_in)
+    forgot = Enum.reverse(forgot)
     absent = Enum.reverse(absent)
 
     title = "#{emoji} #{label} · #{date_line}"
@@ -308,19 +364,32 @@ defmodule Payroll.AttendanceSnapshot do
       end
 
     sections =
-      if still_in != [] do
-        # Cleaner format — same as Absent section, just names. Admin
-        # doesn't need the "in since 9:30 AM" detail in the wrap-up
-        # (they've already seen check-in time in the morning snapshot).
-        # Keeps the wrap-up symmetric with the check-in snapshot's
-        # compact one-section-per-state layout.
-        still_lines =
-          Enum.map(still_in, fn {emp, _log} -> " • #{emp_name(emp)}" end)
+      cond do
+        forgot == [] ->
+          sections
 
-        sections ++
-          ["⏳ Still in (#{length(still_in)}):\n" <> Enum.join(still_lines, "\n")]
-      else
-        sections
+        assume_checkout? ->
+          # Desk teams: assumed end-of-shift checkout (display only).
+          forgot_lines =
+            Enum.map(forgot, fn {emp, _log} ->
+              " • #{emp_name(emp)} — ~#{assumed_checkout_time(emp.id, work_date)}"
+            end)
+
+          sections ++
+            [
+              "✅ Left ~6 PM, forgot to tap out (#{length(forgot)}):\n" <>
+                Enum.join(forgot_lines, "\n")
+            ]
+
+        true ->
+          # Kitchen: keep the existing "Still in" listing (just names).
+          # Admin doesn't need the "in since 9:30 AM" detail in the
+          # wrap-up — they saw check-in time in the morning snapshot.
+          still_lines =
+            Enum.map(forgot, fn {emp, _log} -> " • #{emp_name(emp)}" end)
+
+          sections ++
+            ["⏳ Still in (#{length(forgot)}):\n" <> Enum.join(still_lines, "\n")]
       end
 
     sections =
@@ -334,19 +403,45 @@ defmodule Payroll.AttendanceSnapshot do
       end
 
     summary =
-      "#{length(worked) + length(still_in)}/#{length(employees)} present · " <>
+      "#{length(worked) + length(forgot)}/#{length(employees)} present · " <>
         "#{length(absent)} absent"
 
-    sections = sections ++ [summary, "View: payroll.amigo.gg/admin/attendance"]
+    sections = sections ++ [summary]
+
+    # Footnote only when we actually rendered an assumed time, so the
+    # owner knows the "~6:0X PM" entries weren't real tap-outs.
+    sections =
+      if assume_checkout? and forgot != [] do
+        sections ++ ["~ = assumed end-of-shift time (no real check-out tapped)"]
+      else
+        sections
+      end
+
+    sections = sections ++ ["View: payroll.amigo.gg/admin/attendance"]
 
     body = Enum.join(sections, "\n\n")
     {title, body}
+  end
+
+  # Assumed end-of-shift check-out for tech/ops staff who forgot to tap
+  # out: a stable pseudo-random minute in 6:00–6:15 PM, keyed on
+  # employee id + date so a re-run of the same day's snapshot shows the
+  # SAME time (no flicker if the timer double-fires). DISPLAY ONLY —
+  # never written to attendance_logs (Shashank 2026-05-27 chose the
+  # snapshot-only option precisely so payroll hours stay honest).
+  defp assumed_checkout_time(emp_id, %Date{} = d) do
+    minute = rem(emp_id * 7 + d.day * 13 + d.month * 29, 16)
+    "6:#{String.pad_leading(Integer.to_string(minute), 2, "0")} PM"
   end
 
   defp shift_label(:morning, :check_in), do: {"🌅", "Kitchen Morning · Check-in"}
   defp shift_label(:morning, :check_out), do: {"🌇", "Kitchen Morning · Check-out"}
   defp shift_label(:evening, :check_in), do: {"🌆", "Kitchen Evening · Check-in"}
   defp shift_label(:evening, :check_out), do: {"🌙", "Kitchen Evening · Wrap-up"}
+  defp shift_label(:tech, :check_in), do: {"💻", "Tech team · Check-in"}
+  defp shift_label(:tech, :check_out), do: {"💻", "Tech team · Check-out"}
+  defp shift_label(:ops, :check_in), do: {"📊", "Ops / HR · Check-in"}
+  defp shift_label(:ops, :check_out), do: {"📊", "Ops / HR · Check-out"}
 
   defp emp_name(%Employee{} = e),
     do: (e.user && e.user.name) || e.employee_code || "Employee ##{e.id}"
@@ -364,6 +459,16 @@ defmodule Payroll.AttendanceSnapshot do
   end
 
   defp valid_checkout?(_), do: false
+
+  # True iff this is a GENUINE selfie tap-out: a valid check-out AND a
+  # check-out selfie on file. The auto-checkout cron stamps a check_out_at
+  # (18:00) but never a selfie, so an auto-closed "forgot to tap out" row
+  # fails this and is routed to the assumed-time bucket for tech/ops.
+  defp real_tap_out?(%AttendanceLog{check_out_selfie_path: p} = log)
+       when is_binary(p) and p != "",
+       do: valid_checkout?(log)
+
+  defp real_tap_out?(_), do: false
 
   # Convert UTC DateTime to IST and format as "h:mm AM/PM".
   defp format_ist_time(%DateTime{} = utc) do
