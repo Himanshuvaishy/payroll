@@ -169,7 +169,14 @@ class Api {
 
     if (r.statusCode >= 200 && r.statusCode < 300) return body;
 
-    String msg = 'Request failed (${r.statusCode})';
+    // Default message is user-friendly (no raw HTTP code) — Play Store
+    // review on 2026-05-28 flagged screens that surfaced "Request failed
+    // (504)" / "[504]" as "incorrect placeholder content". The status
+    // code is still on ApiException.status for callers that need to
+    // differentiate (auth/forbidden/etc.); only the user-facing default
+    // changed. Backend-provided body['message']/body['error'] still wins
+    // when present so specific errors aren't lost.
+    String msg = "Couldn't load. Please check your connection and try again.";
     String? code;
     if (body is Map<String, dynamic>) {
       msg = (body['message'] as String?) ?? (body['error'] as String?) ?? msg;

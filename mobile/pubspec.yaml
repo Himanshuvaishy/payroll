@@ -30,8 +30,14 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # falls back to last-known position on timeout). Bumped 2026-05-27
 # → 1.2.4+7 (fix: Notifications screen now respects dark mode — cards
 # were rendering as white blocks with unreadable text on the dark
-# scaffold).
-version: 1.2.4+7
+# scaffold). Bumped 2026-05-28 → 1.2.5+8 (Play Store rejected 1.2.4+7 for
+# "broken functionality / incorrect placeholder content" — the reviewer
+# saw garbled strings like "Acquaintance failed [504]" from the Gemini
+# auto-translate fallback + raw status-code errors. Disabled the Gemini
+# fallback in i18n.dart so unknown strings stay English; softened
+# api.dart's default error to a user-friendly "Couldn't load. Please
+# try again." — no raw HTTP codes surface to users now).
+version: 1.2.5+8
 
 environment:
   sdk: ^3.6.2

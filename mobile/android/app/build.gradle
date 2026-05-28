@@ -50,6 +50,17 @@ android {
         versionName = flutter.versionName
     }
 
+    // Disable legacy native-library packaging so the AAB's .so files
+    // are page-aligned in the bundle — a step toward Play Console's
+    // 16 KB page-size compliance. Full alignment also requires the
+    // Flutter engine to be built for 16 KB (Flutter 3.27+ ships
+    // engines that are; bump Flutter if Play still warns).
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
     signingConfigs {
         release {
             keyAlias = keystoreProperties["keyAlias"]
