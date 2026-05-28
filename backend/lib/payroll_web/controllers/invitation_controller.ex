@@ -13,7 +13,7 @@ defmodule PayrollWeb.InvitationController do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       json(conn, %{
-        data: Enum.map(Invitations.list_for_company(scope), &render/1)
+        data: Enum.map(Invitations.list_for_company(scope), &render_inv/1)
       })
     end
   end
