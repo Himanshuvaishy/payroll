@@ -1114,21 +1114,42 @@ defmodule Payroll.Attendance do
   def check_in(employee_id, attrs \\ %{}) do
     case active_log(employee_id) do
       %AttendanceLog{} = existing ->
-        {:error, {:already_checked_in, existing}}
+        # A stale open log from a PREVIOUS operational day shouldn't
+        # block today's check-in. This happens when an employee forgot
+        # to tap out yesterday and the auto-checkout cron — disabled
+        # 2026-05-27 per Shashank — is no longer back-stamping a close.
+        # Without this guard, active_log/1 (which scans the last 48h)
+        # returns yesterday's still-open log and we'd reject today's
+        # check-in as :already_checked_in. The check-OUT path still
+        # calls active_log/1 unchanged, so late-night kitchen-evening
+        # shifts (15:00–23:59 IST → next-morning UTC tap-out, same
+        # work_date) keep working.
+        if existing.work_date && Date.compare(existing.work_date, ist_today()) == :lt do
+          check_in_fresh(employee_id, attrs)
+        else
+          {:error, {:already_checked_in, existing}}
+        end
 
       nil ->
-        # Block a SECOND check-in on the same operational day. Once
-        # the employee has checked out today, the day is sealed —
-        # they can't start a new session and inflate hours, and the
-        # attendance grid stays one-row-per-day-per-employee. If they
-        # genuinely need to come back, admin can manually adjust.
-        case completed_log_for_today(employee_id) do
-          %AttendanceLog{} = completed ->
-            {:error, {:already_completed_today, completed}}
+        check_in_fresh(employee_id, attrs)
+    end
+  end
 
-          nil ->
-            do_check_in_after_window(employee_id, attrs)
-        end
+  # Shared "no active session — proceed to check-in" path. Used both
+  # when active_log/1 returns nil and when it returns a stale log from
+  # a previous operational day (see check_in/2 comment).
+  defp check_in_fresh(employee_id, attrs) do
+    # Block a SECOND check-in on the same operational day. Once
+    # the employee has checked out today, the day is sealed —
+    # they can't start a new session and inflate hours, and the
+    # attendance grid stays one-row-per-day-per-employee. If they
+    # genuinely need to come back, admin can manually adjust.
+    case completed_log_for_today(employee_id) do
+      %AttendanceLog{} = completed ->
+        {:error, {:already_completed_today, completed}}
+
+      nil ->
+        do_check_in_after_window(employee_id, attrs)
     end
   end
 
