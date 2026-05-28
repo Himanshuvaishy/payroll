@@ -1,0 +1,23 @@
+[Unit]
+Description=Payroll STAGING Backend (Phoenix) — staging.payroll.amigo.gg
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/payroll-staging/backend
+# Staging env: distinct DB (payroll_staging), distinct SECRET_KEY_BASE,
+# port 4201, host staging.payroll.amigo.gg.
+# Deliberately NO TWILIO_*, NO RESEND_API_KEY, NO FCM credentials so a
+# stray staging snapshot / cron can never reach real staff phones or
+# emails. Generated 2026-05-28 alongside the staging.payroll.amigo.gg
+# subdomain setup.
+EnvironmentFile=/opt/payroll-staging.env
+ExecStart=/opt/payroll-staging/backend/_build/prod/rel/payroll/bin/payroll start
+ExecStop=/opt/payroll-staging/backend/_build/prod/rel/payroll/bin/payroll stop
+Restart=on-failure
+RestartSec=5
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

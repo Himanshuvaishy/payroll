@@ -1,0 +1,23 @@
+[Unit]
+Description=Payroll STAGING Frontend (Next.js) — staging.payroll.amigo.gg
+After=network.target payroll-backend-staging.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/payroll-staging/frontend
+# NODE_ENV must be production for `next start` to serve the optimized
+# build. PORT 4301 is the staging-only port (prod is 4300). The
+# NEXT_PUBLIC_API_BASE here is informational only — Next.js bakes that
+# env var into the JS bundle at BUILD time, not at runtime. Build the
+# staging frontend with:
+#   NEXT_PUBLIC_API_BASE=https://staging.payroll.amigo.gg/api/v1 npm run build
+Environment=NODE_ENV=production
+Environment=PORT=4301
+Environment=NEXT_PUBLIC_API_BASE=https://staging.payroll.amigo.gg/api/v1
+ExecStart=/usr/bin/npm run start
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
