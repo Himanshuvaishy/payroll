@@ -102,6 +102,13 @@ defmodule PayrollWeb.Router do
     put "/shifts/:id", ShiftController, :update
     delete "/shifts/:id", ShiftController, :delete
 
+    # One-day "event shifts" — custom timings for a particular date
+    # with explicitly assigned employees. Added 2026-05-28 per Shashank.
+    # See Payroll.Shifts.create_event_shift/2 for the rationale.
+    get "/shift-events", ShiftEventController, :index
+    post "/shift-events", ShiftEventController, :create
+    delete "/shift-events/:id", ShiftEventController, :delete
+
     get "/documents", DocumentController, :index
     post "/documents", DocumentController, :create
     delete "/documents/:id", DocumentController, :delete

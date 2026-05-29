@@ -13,6 +13,7 @@ defmodule Payroll.Dashboard do
   alias Payroll.Attendance.{AttendanceLog, Holiday, LeaveRequest}
   alias Payroll.Payroll, as: PayrollCtx
   alias Payroll.Payroll.Payslip
+  alias Payroll.Shifts
 
   # IST is UTC+5:30; we treat timestamps as IST when comparing to the
   # configured "work_start_time" / "late_after_time" string.
@@ -53,11 +54,18 @@ defmodule Payroll.Dashboard do
     late_after = late_after_for_shift(scope, effective_shift)
     work_start = company_work_start(scope)
 
+    # Use the cutoff frozen on each log at check-in time so a later
+    # shifts-table edit can't retroactively re-judge old check-ins.
+    # Fall back to the live `late_after` only for pre-backfill rows.
     late_logs_month =
-      Enum.filter(monthly_logs, fn l -> late?(l.check_in_at, late_after) end)
+      Enum.filter(monthly_logs, fn l ->
+        late?(l.check_in_at, l.late_after_at_check_in || late_after)
+      end)
 
     late_logs_week =
-      Enum.filter(weekly_logs, fn l -> late?(l.check_in_at, late_after) end)
+      Enum.filter(weekly_logs, fn l ->
+        late?(l.check_in_at, l.late_after_at_check_in || late_after)
+      end)
 
     leave_usage = Attendance.monthly_usage(employee.id, today)
 
@@ -112,6 +120,12 @@ defmodule Payroll.Dashboard do
       |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
       |> Decimal.to_string(:normal)
 
+    # Event shifts the employee is assigned to: today's (if any) +
+    # upcoming ones in the next 7 days. Drives the prominent amber
+    # banner on the employee dashboard ("📣 Today is Eid mubarak —
+    # your shift is 10:00 AM to 7:00 PM").
+    {event_today, event_upcoming} = event_shifts_for_employee(scope, employee, today)
+
     %{
       since_joining: since_joining_stats,
       today: %{
@@ -119,8 +133,11 @@ defmodule Payroll.Dashboard do
         active_check_in: active_log && %{id: active_log.id, check_in_at: active_log.check_in_at},
         is_late_today:
           case active_log do
-            %AttendanceLog{check_in_at: t} -> late?(t, late_after)
-            _ -> false
+            %AttendanceLog{check_in_at: t} = log ->
+              late?(t, log.late_after_at_check_in || late_after)
+
+            _ ->
+              false
           end,
         # `shift` is the EFFECTIVE shift for today (override-aware);
         # `default_shift` is the employee's permanent shift on file.
@@ -160,6 +177,16 @@ defmodule Payroll.Dashboard do
         today: today_holiday,
         # Next ~30 days of upcoming holidays for the planning card.
         upcoming: upcoming_holidays
+      },
+      event: %{
+        # The event shift the employee is on TODAY, if any. Drives the
+        # big amber banner ("📣 Today is Eid mubarak — your shift is
+        # 10:00 AM to 7:00 PM. Late after 10:15."). Nil on normal days.
+        today: event_today,
+        # Event shifts the employee is assigned to in the next 7 days
+        # (excluding today). Drives the smaller "📅 Upcoming events"
+        # card so staff can plan around them.
+        upcoming: event_upcoming
       },
       pay: %{
         latest_payslip:
@@ -732,11 +759,17 @@ defmodule Payroll.Dashboard do
           work_date: l.work_date,
           check_in_at: l.check_in_at,
           late_reason: l.late_reason,
-          review_status: l.review_status
+          review_status: l.review_status,
+          # Pulled in so the filter below uses each log's frozen cutoff
+          # rather than the live `late_after` (which changes any time
+          # admin edits the shifts table).
+          late_after_at_check_in: l.late_after_at_check_in
         }
       )
       |> Repo.all()
-      |> Enum.filter(fn l -> late?(l.check_in_at, late_after) end)
+      |> Enum.filter(fn l ->
+        late?(l.check_in_at, l.late_after_at_check_in || late_after)
+      end)
     end
   end
 
@@ -1066,6 +1099,48 @@ defmodule Payroll.Dashboard do
           do: Float.round(DateTime.diff(l.check_out_at, l.check_in_at) / 3600.0, 2),
           else: nil
         )
+    }
+  end
+
+  # Returns {today_event, upcoming_events_next_7d} for the given
+  # employee. Each is a small map with the event-shift fields the
+  # employee dashboard banner needs. `today_event` is nil on a normal
+  # (non-event) day. `upcoming_events_next_7d` is a list — may be
+  # empty when nothing's scheduled.
+  defp event_shifts_for_employee(scope, %Employee{} = employee, today) do
+    upper = Date.add(today, 7)
+
+    all = Shifts.list_event_shifts(scope, today, upper)
+
+    mine =
+      Enum.filter(all, fn %{employee_ids: ids} -> employee.id in ids end)
+
+    {today_list, upcoming_list} =
+      Enum.split_with(mine, fn %{shift: s} -> s.event_date == today end)
+
+    today_event =
+      case today_list do
+        [first | _] -> render_event_shift(first.shift)
+        [] -> nil
+      end
+
+    upcoming =
+      upcoming_list
+      |> Enum.sort_by(fn %{shift: s} -> s.event_date end, Date)
+      |> Enum.map(fn %{shift: s} -> render_event_shift(s) end)
+
+    {today_event, upcoming}
+  end
+
+  defp render_event_shift(s) do
+    %{
+      id: s.id,
+      name: s.name,
+      emoji: s.emoji || "🎉",
+      event_date: s.event_date,
+      start_time: s.start_time,
+      end_time: s.end_time,
+      late_after_time: s.late_after_time
     }
   end
 end

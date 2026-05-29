@@ -259,7 +259,11 @@ defmodule PayrollWeb.EmployeeController do
                 {v, cache}
             end
 
-          if Payroll.Dashboard.late?(l.check_in_at, la) do
+          # Use the cutoff frozen on the log at check-in so future
+          # shifts-table edits can't retroactively re-evaluate this row.
+          cutoff = l.late_after_at_check_in || la
+
+          if Payroll.Dashboard.late?(l.check_in_at, cutoff) do
             {[l | acc], cache}
           else
             {acc, cache}

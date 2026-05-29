@@ -426,10 +426,15 @@ export default function EmployeeDetailPage({
                           </td>
                           <td className="py-2 pr-3">{l.leave_type?.name || "—"}</td>
                           <td className="py-2 pr-3 text-right tabular-nums">
-                            {l.days}
+                            {/* fmtDays normalises mixed int / decimal output
+                                from the backend — some rows come back as
+                                `1`, others as `1.0` depending on the leave's
+                                origin row type. fmtDays makes them all read
+                                consistently ("1", "1.5", "0.5"). */}
+                            {fmtDays(l.days)}
                             {l.lop_days && Number(l.lop_days) > 0 ? (
                               <span className="ml-1 text-[10px] text-rose-700 dark:text-rose-300">
-                                ({l.lop_days} LOP)
+                                ({fmtDays(l.lop_days)} LOP)
                               </span>
                             ) : null}
                           </td>

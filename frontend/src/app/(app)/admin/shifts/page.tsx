@@ -400,44 +400,94 @@ function EditCard({
   }
 
   return (
-    <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/30 p-5">
-      <div className="text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-2">
-        Editing · code <span className="font-mono">{shift.code}</span>
+    <div className="rounded-2xl border-2 border-indigo-300 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 p-5">
+      {/* Prominent header so the owner can never confuse which card
+          is being edited — name + emoji + code, big enough to read. */}
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-indigo-200 dark:border-indigo-800/60 pb-2">
+        <div className="min-w-0">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+            Editing shift
+          </div>
+          <div className="mt-0.5 flex items-baseline gap-1.5">
+            <span className="text-base">{shift.emoji || "🗓️"}</span>
+            <h3 className="truncate text-sm font-semibold text-indigo-900 dark:text-indigo-100">
+              {shift.name}
+            </h3>
+            <span className="ml-1 rounded bg-indigo-100 dark:bg-indigo-900/50 px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 dark:text-indigo-300">
+              {shift.code}
+            </span>
+          </div>
+        </div>
       </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Name"
-          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-        />
-        <input
-          value={emoji}
-          onChange={(e) => setEmoji(e.target.value)}
-          maxLength={4}
-          placeholder="emoji"
-          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-        />
-        <input
-          type="time"
-          value={startTime}
-          onChange={(e) => setStartTime(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
-        />
-        <input
-          type="time"
-          value={lateAfter}
-          onChange={(e) => setLateAfter(e.target.value)}
-          className="rounded-lg border border-amber-300 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
-        />
-        <input
-          type="time"
-          value={endTime}
-          onChange={(e) => setEndTime(e.target.value)}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
-        />
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            Shift name
+          </span>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Kitchen AM"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+          />
+        </label>
+        <label className="block">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            Emoji
+          </span>
+          <input
+            value={emoji}
+            onChange={(e) => setEmoji(e.target.value)}
+            maxLength={4}
+            placeholder="🌅"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+          />
+        </label>
+        <label className="block">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            Start time
+          </span>
+          <input
+            type="time"
+            value={startTime}
+            onChange={(e) => setStartTime(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
+          />
+          <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+            When the shift begins
+          </span>
+        </label>
+        <label className="block">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-amber-700 dark:text-amber-400">
+            Late after
+          </span>
+          <input
+            type="time"
+            value={lateAfter}
+            onChange={(e) => setLateAfter(e.target.value)}
+            className="mt-1 w-full rounded-lg border-2 border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
+          />
+          <span className="mt-0.5 block text-[10px] text-amber-700 dark:text-amber-400">
+            Anyone tapping in after this is marked Late
+          </span>
+        </label>
+        <label className="block">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            End time
+          </span>
+          <input
+            type="time"
+            value={endTime}
+            onChange={(e) => setEndTime(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
+          />
+          <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+            When auto-checkout reminder fires
+          </span>
+        </label>
       </div>
-      <div className="mt-3 flex justify-end gap-3 text-xs">
+      <div className="mt-4 flex justify-end gap-3 text-xs">
         <button
           disabled={busy}
           onClick={onCancel}
@@ -448,9 +498,9 @@ function EditCard({
         <button
           disabled={busy}
           onClick={save}
-          className="rounded bg-indigo-500 px-3 py-1 font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+          className="rounded-lg bg-indigo-500 px-4 py-1.5 font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
         >
-          {busy ? "Saving…" : "Save"}
+          {busy ? "Saving…" : "Save changes"}
         </button>
       </div>
     </div>

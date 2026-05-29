@@ -19,6 +19,10 @@ defmodule Payroll.HR.ShiftOverride do
   use Ecto.Schema
   import Ecto.Changeset
 
+  # Legacy seed of stock shift codes — kept so callers asking
+  # `ShiftOverride.valid_shifts/0` for "the four built-ins" still get a
+  # sensible answer. NOT used to gate the changeset anymore — see the
+  # changeset comment for why.
   @valid_shifts ~w(morning evening tech ops)
 
   schema "shift_overrides" do
@@ -34,8 +38,14 @@ defmodule Payroll.HR.ShiftOverride do
     override
     |> cast(attrs, [:employee_id, :date, :shift])
     |> validate_required([:employee_id, :date, :shift])
-    |> validate_inclusion(:shift, @valid_shifts,
-      message: "must be one of: #{Enum.join(@valid_shifts, ", ")}"
+    # Format-only validation (lowercase letters / digits / underscores).
+    # Loosened 2026-05-28 from the hardcoded list of four built-in
+    # codes so one-day "event shift" codes (e.g. event_20260530_x7p2)
+    # can be assigned via the same overrides table. Downstream lookups
+    # (Shifts.get_active_shift/2) fall back to nil if the code doesn't
+    # actually exist, so the trust boundary is still safe.
+    |> validate_format(:shift, ~r/^[a-z0-9_]+$/,
+      message: "must be lowercase letters / digits / underscores only"
     )
     |> unique_constraint([:employee_id, :date],
       name: :shift_overrides_employee_id_date_index,

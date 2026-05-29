@@ -62,6 +62,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  // Transient hover-peek: when the user hovers a collapsed sidebar
+  // we visually expand it (showing labels) WITHOUT touching the
+  // persistent `collapsed` preference. Discoverability fix for the
+  // case where a user (e.g. Om) collapsed the sidebar once long ago
+  // and got stuck not knowing how to find the expand button.
+  // See payroll_state_2026_05_29 — Om sidebar stuck-collapsed issue.
+  const [peeked, setPeeked] = useState(false);
+  const effectiveCollapsed = collapsed && !peeked;
 
   // Persist collapsed state across reloads
   useEffect(() => {
@@ -173,7 +181,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     <>
       <div
         className={`px-4 py-5 ${
-          mode === "desktop" && collapsed ? "px-2" : ""
+          mode === "desktop" && effectiveCollapsed ? "px-2" : ""
         }`}
       >
         {/* Top row: icon + full app name (no language switcher
@@ -181,7 +189,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             optional drawer close button. */}
         <div
           className={`flex items-center gap-2 ${
-            mode === "desktop" && collapsed
+            mode === "desktop" && effectiveCollapsed
               ? "justify-center"
               : "justify-between"
           }`}
@@ -190,7 +198,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950 font-bold text-indigo-600 dark:text-indigo-400">
               ₹
             </div>
-            {!(mode === "desktop" && collapsed) && (
+            {!(mode === "desktop" && effectiveCollapsed) && (
               <span className="text-base font-semibold tracking-tight whitespace-nowrap">
                 {t("appName")}
               </span>
@@ -212,7 +220,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         {/* Language switcher gets its own row below the title so the
             name "Amigo's PayRoll" never truncates. Hidden on the
             collapsed desktop sidebar. */}
-        {!(mode === "desktop" && collapsed) && (
+        {!(mode === "desktop" && effectiveCollapsed) && (
           <div className="mt-3">
             <LanguageSwitcher variant="compact" />
           </div>
@@ -223,8 +231,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         {isOwner ? (
           // Owners only get the management views — no self-service items.
           <>
-            {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_admin_section")}</SectionLabel>}
-            <NavLink href="/dashboard" label={t("nav_dashboard")} icon="▦" active={pathname === "/dashboard"} collapsed={mode === "desktop" && collapsed} />
+            {!(mode === "desktop" && effectiveCollapsed) && <SectionLabel>{t("nav_admin_section")}</SectionLabel>}
+            <NavLink href="/dashboard" label={t("nav_dashboard")} icon="▦" active={pathname === "/dashboard"} collapsed={mode === "desktop" && effectiveCollapsed} />
             {adminItems.map((it) => (
               <NavLink
                 key={it.href}
@@ -232,25 +240,25 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 label={t(it.labelKey)}
                 icon={it.icon}
                 active={pathname.startsWith(it.href)}
-                collapsed={mode === "desktop" && collapsed}
+                collapsed={mode === "desktop" && effectiveCollapsed}
                 badge={it.href === "/admin/attendance" ? dailyAttendanceBadge : undefined}
               />
             ))}
-            <NavLink href="/tax" label={t("nav_tax")} icon="%" active={pathname === "/tax"} collapsed={mode === "desktop" && collapsed} />
+            <NavLink href="/tax" label={t("nav_tax")} icon="%" active={pathname === "/tax"} collapsed={mode === "desktop" && effectiveCollapsed} />
             <NavLink
               href="/reimbursements"
               label={t("nav_reimbursements")}
               icon="🧾"
               active={pathname === "/reimbursements"}
-              collapsed={mode === "desktop" && collapsed}
+              collapsed={mode === "desktop" && effectiveCollapsed}
               badge={reimbursementsBadge}
             />
-            <NavLink href="/compliance" label={t("nav_compliance")} icon="⚖" active={pathname === "/compliance"} collapsed={mode === "desktop" && collapsed} />
+            <NavLink href="/compliance" label={t("nav_compliance")} icon="⚖" active={pathname === "/compliance"} collapsed={mode === "desktop" && effectiveCollapsed} />
           </>
         ) : isAdmin ? (
           // Admin (not owner) — full self-service + admin sections.
           <>
-            {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
+            {!(mode === "desktop" && effectiveCollapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
             {navItems.map((it) => (
               <NavLink
                 key={it.href}
@@ -262,7 +270,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               />
             ))}
 
-            {!(mode === "desktop" && collapsed) && (
+            {!(mode === "desktop" && effectiveCollapsed) && (
               <SectionLabel className="mt-6">{t("nav_admin_section")}</SectionLabel>
             )}
             {adminItems.map((it) => (
@@ -284,31 +292,31 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           // pages are gated by isAdmin so HR sees data but can't
           // approve / reject / mark / edit.
           <>
-            {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
+            {!(mode === "desktop" && effectiveCollapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
             <NavLink
               href="/dashboard"
               label={t("nav_dashboard")}
               icon="▦"
               active={pathname === "/dashboard"}
-              collapsed={mode === "desktop" && collapsed}
+              collapsed={mode === "desktop" && effectiveCollapsed}
             />
             <NavLink
               href="/attendance"
               label={t("nav_attendance")}
               icon="🕒"
               active={pathname === "/attendance"}
-              collapsed={mode === "desktop" && collapsed}
+              collapsed={mode === "desktop" && effectiveCollapsed}
             />
             <NavLink
               href="/reimbursements"
               label={t("nav_reimbursements")}
               icon="🧾"
               active={pathname === "/reimbursements"}
-              collapsed={mode === "desktop" && collapsed}
+              collapsed={mode === "desktop" && effectiveCollapsed}
               badge={reimbursementsBadge}
             />
 
-            {!(mode === "desktop" && collapsed) && (
+            {!(mode === "desktop" && effectiveCollapsed) && (
               <SectionLabel className="mt-6">{t("nav_hr_section")}</SectionLabel>
             )}
             {adminItems
@@ -332,27 +340,27 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           // Reimbursements is the exception — every employee can file a
           // claim, so it lives in the sidebar.
           <>
-            {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
+            {!(mode === "desktop" && effectiveCollapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
             <NavLink
               href="/dashboard"
               label={t("nav_dashboard")}
               icon="▦"
               active={pathname === "/dashboard"}
-              collapsed={mode === "desktop" && collapsed}
+              collapsed={mode === "desktop" && effectiveCollapsed}
             />
             <NavLink
               href="/attendance"
               label={t("nav_attendance")}
               icon="🕒"
               active={pathname === "/attendance"}
-              collapsed={mode === "desktop" && collapsed}
+              collapsed={mode === "desktop" && effectiveCollapsed}
             />
             <NavLink
               href="/reimbursements"
               label={t("nav_reimbursements")}
               icon="🧾"
               active={pathname === "/reimbursements"}
-              collapsed={mode === "desktop" && collapsed}
+              collapsed={mode === "desktop" && effectiveCollapsed}
               badge={reimbursementsBadge}
             />
           </>
@@ -360,7 +368,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       </nav>
 
       <div className="border-t border-slate-200 dark:border-slate-700 px-4 py-4 text-xs text-slate-600 dark:text-slate-400">
-        {mode === "desktop" && collapsed ? (
+        {mode === "desktop" && effectiveCollapsed ? (
           <div className="flex flex-col items-center gap-2">
             <Link
               href="/profile"
@@ -414,11 +422,16 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-slate-50 dark:bg-slate-800 dark:bg-slate-900">
-      {/* Desktop sidebar — only on lg (≥1024px). Below that, use the drawer. */}
+      {/* Desktop sidebar — only on lg (≥1024px). Below that, use the drawer.
+          Hover-peek: when collapsed, mouse-enter transiently expands to w-64
+          and reveals labels (Slack / VS Code pattern). Mouse-leave snaps back.
+          The persistent `collapsed` preference is untouched — only `peeked`. */}
       <aside
+        onMouseEnter={() => collapsed && setPeeked(true)}
+        onMouseLeave={() => collapsed && setPeeked(false)}
         className={`hidden lg:flex flex-col border-r border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800 transition-[width] duration-200 ${
-          collapsed ? "w-16" : "w-64"
-        }`}
+          effectiveCollapsed ? "w-16" : "w-64"
+        } ${collapsed && peeked ? "shadow-xl" : ""}`}
       >
         {sidebar("desktop")}
       </aside>

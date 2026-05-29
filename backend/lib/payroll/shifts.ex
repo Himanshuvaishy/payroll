@@ -13,18 +13,23 @@ defmodule Payroll.Shifts do
   alias Payroll.Repo
   alias Payroll.Scope
   alias Payroll.Shifts.Shift
-  alias Payroll.HR.Employee
+  alias Payroll.HR.{Employee, ShiftOverride}
 
   @doc """
-  List active shifts for the scope's company, ordered by sort_order
-  then name. The Daily Attendance page and the Team Timings panel
-  both use this — they should always render shifts in the same order.
+  List active RECURRING shifts for the scope's company, ordered by
+  sort_order then name. The Daily Attendance page and the Team Timings
+  panel both use this — they should always render shifts in the same
+  order. One-day "event shifts" (event_date IS NOT NULL) are excluded
+  here so the regular picker stays clean; use `list_event_shifts/3` to
+  fetch those.
   """
   def list_active(%Scope{} = scope) do
     company_id = Scope.company_id(scope)
 
     from(s in Shift,
-      where: s.company_id == ^company_id and s.active == true,
+      where:
+        s.company_id == ^company_id and s.active == true and
+          is_nil(s.event_date),
       order_by: [asc: s.sort_order, asc: s.name]
     )
     |> Repo.all()
@@ -190,4 +195,251 @@ defmodule Payroll.Shifts do
     |> Enum.reject(fn {k, _} -> k in ["__meta__", "__struct__"] end)
     |> Map.new()
   end
+
+  # ───────────────────────────────────────────────────────────────────
+  # Event shifts — one-day-only shifts with explicitly assigned
+  # employees. Per Shashank 2026-05-28: the owner needs to spin up a
+  # special-event shift ("Catering 10–7 on Saturday, these 8 staff")
+  # without disturbing the regular AM/PM definitions. Tomorrow the
+  # default shifts resume automatically (the per-day override falls
+  # off the next day).
+  #
+  # Implementation: an event shift is a row in `shifts` with
+  # `event_date` set. Per-employee participation rides on the existing
+  # `shift_overrides` table — so the snapshot, late-detection, and
+  # check-in flows that already respect overrides pick up the new
+  # times with zero further wiring.
+  # ───────────────────────────────────────────────────────────────────
+
+  @doc """
+  Event shifts for the scope's company between `from` and `to`
+  (inclusive). Each map carries the shift itself plus the list of
+  employee_ids assigned via shift_overrides for that date.
+
+  Used by the Teams page to render "upcoming event shifts" so the
+  owner can see/edit/delete the special days they've set up.
+  """
+  def list_event_shifts(%Scope{} = scope, %Date{} = from, %Date{} = to) do
+    company_id = Scope.company_id(scope)
+
+    shifts =
+      Repo.all(
+        from s in Shift,
+          where:
+            s.company_id == ^company_id and not is_nil(s.event_date) and
+              s.event_date >= ^from and s.event_date <= ^to and s.active == true,
+          order_by: [asc: s.event_date, asc: s.start_time]
+      )
+
+    if shifts == [] do
+      []
+    else
+      codes = Enum.map(shifts, & &1.code)
+
+      # (code, date) → [employee_id] map. We key on both because the
+      # same event code is also keyed by date; pairing is paranoia
+      # against a stray override that points at an event code for a
+      # different date (shouldn't happen, but the schema doesn't FK
+      # the pair).
+      participants_by_key =
+        Repo.all(
+          from o in ShiftOverride,
+            where: o.shift in ^codes,
+            select: {o.shift, o.date, o.employee_id}
+        )
+        |> Enum.group_by(
+          fn {code, date, _} -> {code, date} end,
+          fn {_, _, emp_id} -> emp_id end
+        )
+
+      Enum.map(shifts, fn s ->
+        %{
+          shift: s,
+          employee_ids: Map.get(participants_by_key, {s.code, s.event_date}, [])
+        }
+      end)
+    end
+  end
+
+  @doc """
+  Atomically create a one-day event shift + per-employee day overrides.
+  Admin-only. Returns `{:ok, shift}` or `{:error, reason}`.
+
+  Required attrs (string- or atom-keyed):
+    * `event_date`        — %Date{}
+    * `name`              — display label, e.g. "Catering Saturday"
+    * `start_time`        — "HH:MM" 24h
+    * `end_time`          — "HH:MM" 24h
+    * `employee_ids`      — list of int
+
+  Optional:
+    * `late_after_time`   — defaults to start_time + 15 min
+    * `emoji`             — defaults to "🎉"
+
+  The generated shift `code` is internal: `event_YYYYMMDD_<4 hex>`.
+  Existing overrides on the same (employee, date) are replaced — the
+  event-shift assignment wins, by design (the owner is intentionally
+  overriding any prior per-day move).
+  """
+  def create_event_shift(%Scope{} = scope, attrs) do
+    unless Scope.admin?(scope), do: raise("admin_only")
+    company_id = Scope.company_id(scope)
+
+    attrs = stringify(attrs)
+    event_date = attrs["event_date"]
+    employee_ids = attrs["employee_ids"] || []
+    start_time = attrs["start_time"]
+
+    cond do
+      not match?(%Date{}, event_date) ->
+        {:error, "event_date must be a Date"}
+
+      not (is_binary(start_time) and is_binary(attrs["end_time"])) ->
+        {:error, "start_time and end_time are required (HH:MM)"}
+
+      not is_list(employee_ids) or employee_ids == [] ->
+        {:error, "at least one employee must be assigned"}
+
+      true ->
+        code = generate_event_code(event_date)
+        late_after = attrs["late_after_time"] || derive_late_after(start_time)
+
+        shift_attrs = %{
+          "company_id" => company_id,
+          "code" => code,
+          "name" => attrs["name"] || "Event #{Date.to_string(event_date)}",
+          "emoji" => attrs["emoji"] || "🎉",
+          "start_time" => start_time,
+          "late_after_time" => late_after,
+          "end_time" => attrs["end_time"],
+          "active" => true,
+          "event_date" => event_date,
+          # Optional per-event snapshot fire times (HH:MM IST). NULL ⇒
+          # EventSnapshotCron falls back to start_time + 1h / end_time + 1h.
+          "check_in_snapshot_at" => normalize_hhmm(attrs["check_in_snapshot_at"]),
+          "check_out_snapshot_at" => normalize_hhmm(attrs["check_out_snapshot_at"]),
+          # Event shifts pushed far down the sort order so they never
+          # appear above the recurring shifts even if filtering breaks.
+          "sort_order" => 10_000
+        }
+
+        Repo.transaction(fn ->
+          case %Shift{} |> Shift.changeset(shift_attrs) |> Repo.insert() do
+            {:ok, shift} ->
+              now =
+                DateTime.utc_now()
+                |> DateTime.truncate(:second)
+
+              # Upsert overrides — replace any existing one for the
+              # same (employee, date) so the event assignment wins.
+              rows =
+                Enum.map(employee_ids, fn emp_id ->
+                  %{
+                    employee_id: emp_id,
+                    date: event_date,
+                    shift: code,
+                    inserted_at: now,
+                    updated_at: now
+                  }
+                end)
+
+              Repo.insert_all(ShiftOverride, rows,
+                on_conflict: {:replace, [:shift, :updated_at]},
+                conflict_target: [:employee_id, :date]
+              )
+
+              shift
+
+            {:error, cs} ->
+              Repo.rollback(cs)
+          end
+        end)
+    end
+  end
+
+  @doc """
+  Soft-delete an event shift: mark its row inactive AND remove all
+  per-employee overrides pointing at it for its event_date. Returns
+  `{:ok, shift}` or `{:error, :not_found | :not_event_shift}`.
+  Admin-only.
+  """
+  def delete_event_shift(%Scope{} = scope, id) do
+    unless Scope.admin?(scope), do: raise("admin_only")
+    company_id = Scope.company_id(scope)
+
+    case Repo.get_by(Shift, id: id, company_id: company_id) do
+      nil ->
+        {:error, :not_found}
+
+      %Shift{event_date: nil} ->
+        # Recurring shift — must go through delete_shift/2, not here.
+        {:error, :not_event_shift}
+
+      %Shift{} = shift ->
+        Repo.transaction(fn ->
+          Repo.delete_all(
+            from o in ShiftOverride,
+              where: o.shift == ^shift.code and o.date == ^shift.event_date
+          )
+
+          shift
+          |> Ecto.Changeset.change(active: false)
+          |> Repo.update!()
+        end)
+    end
+  end
+
+  # ───────────────────────── private helpers ─────────────────────────
+
+  defp generate_event_code(%Date{year: y, month: m, day: d}) do
+    pad = &String.pad_leading(Integer.to_string(&1), 2, "0")
+    date_compact = "#{y}#{pad.(m)}#{pad.(d)}"
+    rand = :crypto.strong_rand_bytes(2) |> Base.encode16(case: :lower)
+    "event_#{date_compact}_#{rand}"
+  end
+
+  # start_time + 15 min, wrapping past 23:59 just back to start_time
+  # (shouldn't happen for any realistic shift but cheap to guard).
+  defp derive_late_after(start_time) when is_binary(start_time) do
+    case String.split(start_time, ":") do
+      [h, m] ->
+        with {hi, ""} <- Integer.parse(h),
+             {mi, ""} <- Integer.parse(m) do
+          total = hi * 60 + mi + 15
+
+          if total >= 24 * 60 do
+            start_time
+          else
+            hh = div(total, 60)
+            mm = rem(total, 60)
+            pad = &String.pad_leading(Integer.to_string(&1), 2, "0")
+            "#{pad.(hh)}:#{pad.(mm)}"
+          end
+        else
+          _ -> start_time
+        end
+
+      _ ->
+        start_time
+    end
+  end
+
+  defp derive_late_after(_), do: "00:00"
+
+  # Coerce an optional HH:MM picker value into either a clean HH:MM
+  # string or nil. Empty / whitespace / unparseable inputs become nil
+  # so the cron's fallback path kicks in (start + 1h / end + 1h).
+  defp normalize_hhmm(nil), do: nil
+
+  defp normalize_hhmm(s) when is_binary(s) do
+    trimmed = String.trim(s)
+
+    cond do
+      trimmed == "" -> nil
+      Regex.match?(~r/^([01]?\d|2[0-3]):[0-5]\d$/, trimmed) -> trimmed
+      true -> trimmed
+    end
+  end
+
+  defp normalize_hhmm(_), do: nil
 end

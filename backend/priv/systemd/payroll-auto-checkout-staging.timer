@@ -1,0 +1,13 @@
+[Unit]
+Description=Tick the auto-checkout cron on STAGING every 15 minutes
+
+[Timer]
+# Every 15 min, on the wall clock (00, 15, 30, 45). Same cadence as
+# the existing prod payroll-auto-checkout.timer template. Cheap
+# query — only walks open logs whose shift_end + 3h has passed.
+OnCalendar=*-*-* *:00/15:00
+Persistent=true
+Unit=payroll-auto-checkout-staging.service
+
+[Install]
+WantedBy=timers.target

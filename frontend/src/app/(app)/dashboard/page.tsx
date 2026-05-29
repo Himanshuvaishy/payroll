@@ -87,6 +87,32 @@ type ApprovalsSummary = {
   reimbursements: number;
 };
 
+// "HH:MM" (24h) → "h:MM AM/PM" for the event-shift banner.
+// e.g. "10:00" → "10:00 AM"   "19:00" → "7:00 PM"
+function formatTime12h(hhmm: string): string {
+  if (!hhmm || !hhmm.includes(":")) return hhmm || "";
+  const [hStr, mStr] = hhmm.split(":");
+  const h = parseInt(hStr, 10);
+  const m = mStr;
+  if (Number.isNaN(h)) return hhmm;
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${m} ${period}`;
+}
+
+// One-day "event shift" surfaced on the employee dashboard. Backend
+// populates from Payroll.Shifts.list_event_shifts/3 filtered to the
+// rows where this employee is assigned via shift_overrides.
+type EventShift = {
+  id: number;
+  name: string;
+  emoji: string;
+  event_date: string; // YYYY-MM-DD
+  start_time: string; // HH:MM
+  end_time: string;
+  late_after_time: string;
+};
+
 type DashboardData = {
   owner?: boolean;
   employee_count?: number;
@@ -170,6 +196,16 @@ type DashboardData = {
     // Next ~30 days of upcoming holidays — small list shown under
     // the leave section so staff can plan around them.
     upcoming: { id: number; name: string; date: string }[];
+  };
+  event?: {
+    // The one-day "event shift" the employee is on TODAY (if any).
+    // Drives a big amber banner showing custom shift timings:
+    // "📣 Today is Eid mubarak — your shift is 10:00 AM to 7:00 PM,
+    // late after 10:15 AM." Null on normal days.
+    today: EventShift | null;
+    // Event shifts the employee is assigned to in the next 7 days
+    // (excluding today). Drives a smaller "📅 Upcoming events" card.
+    upcoming: EventShift[];
   };
   pay: {
     latest_payslip: {
@@ -332,6 +368,66 @@ export default function DashboardPage() {
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Event shift TODAY — prominent amber banner with the custom
+          timings, so the staff member knows their shift is different
+          today. Reads from Dashboard.event_shifts_for_employee/3
+          (server-driven, stays in sync if admin edits the event). */}
+      {data.event?.today && (
+        <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-gradient-to-r from-amber-50 to-amber-100 dark:from-amber-950/50 dark:to-amber-900/30 px-4 py-3 sm:px-5 sm:py-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="text-2xl" aria-hidden>
+              {data.event.today.emoji || "📣"}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm sm:text-base font-semibold text-amber-900 dark:text-amber-100">
+                Today is <span className="font-bold">{data.event.today.name}</span>
+              </p>
+              <p className="mt-1 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+                Your shift today is{" "}
+                <span className="font-semibold">
+                  {formatTime12h(data.event.today.start_time)}
+                </span>{" "}
+                –{" "}
+                <span className="font-semibold">
+                  {formatTime12h(data.event.today.end_time)}
+                </span>
+                . Late after{" "}
+                <span className="font-semibold">
+                  {formatTime12h(data.event.today.late_after_time)}
+                </span>
+                .
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upcoming event shifts — pill list, just like upcoming holidays.
+          Only shows if there's at least one in the next 7 days, so
+          staff know about an event before the day arrives. */}
+      {data.event?.upcoming && data.event.upcoming.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-800 px-4 py-3 sm:px-5 sm:py-4">
+          <p className="text-xs uppercase tracking-wide text-amber-700 dark:text-amber-400">
+            📅 Upcoming events
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {data.event.upcoming.map((ev) => (
+              <li
+                key={ev.id}
+                className="rounded-full border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-1 text-xs text-amber-900 dark:text-amber-200"
+                title={`Late after ${ev.late_after_time}`}
+              >
+                <span className="mr-1">{ev.emoji || "🎉"}</span>
+                <span className="font-medium">{ev.name}</span>
+                <span className="ml-1.5 text-amber-700 dark:text-amber-300">
+                  · {formatIndianDate(ev.event_date)} · {ev.start_time}–{ev.end_time}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

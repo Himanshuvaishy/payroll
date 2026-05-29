@@ -241,11 +241,11 @@ export function LeaveRequestsTable({
                   <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                     {formatIndianDate(r.start_date)} → {formatIndianDate(r.end_date)}
                     <span className="ml-2 font-medium text-slate-700 dark:text-slate-300">
-                      {r.days} day{Number(r.days) === 1 ? "" : "s"}
+                      {fmtDays(r.days)} day{Number(r.days) === 1 ? "" : "s"}
                     </span>
                     {r.lop_days && Number(r.lop_days) > 0 ? (
                       <span className="ml-2 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                        {Number(r.lop_days)} LOP
+                        {fmtDays(r.lop_days)} LOP
                       </span>
                     ) : null}
                   </div>
@@ -333,11 +333,11 @@ export function LeaveRequestsTable({
                   <td className="py-2">{r.leave_type?.name}</td>
                   <td className="py-2">{formatIndianDate(r.start_date)}</td>
                   <td className="py-2">{formatIndianDate(r.end_date)}</td>
-                  <td className="py-2">
-                    {r.days}
+                  <td className="py-2 pr-3 tabular-nums">
+                    {fmtDays(r.days)}
                     {r.lop_days && Number(r.lop_days) > 0 ? (
                       <span className="ml-2 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                        {Number(r.lop_days)} LOP
+                        {fmtDays(r.lop_days)} LOP
                       </span>
                     ) : null}
                   </td>
@@ -438,6 +438,19 @@ function StatusPill({ status }: { status: string }) {
       {status}
     </span>
   );
+}
+
+// Normalises Decimal-string ("1.0", "1.50") and int ("1") to a single
+// human form: "1", "1.5", "0.5". Local copy (same helper also lives in
+// employees/[id]/page.tsx, employees/[id]/leaves-section.tsx, and
+// admin/approvals/page.tsx) — Shashank 2026-05-29 wanted uniform reads
+// across every leave-record view.
+function fmtDays(n: number | string | null | undefined): string {
+  if (n == null) return "0";
+  const num = typeof n === "number" ? n : parseFloat(n);
+  if (!Number.isFinite(num)) return "0";
+  if (Number.isInteger(num)) return String(num);
+  return String(parseFloat(num.toFixed(2)));
 }
 
 // ---------------- Admin: mark leave on behalf of an employee ----------------

@@ -69,6 +69,70 @@ defmodule Payroll.AttendanceSnapshot do
     do: run_for_all_companies(:ops, :check_out)
 
   @doc """
+  Dispatch a one-day event-shift snapshot. Called from
+  `Payroll.EventSnapshotCron.tick/0` when an event's `start_time + 1h`
+  (check-in) or `end_time + 1h` (check-out) has passed and the
+  corresponding `snapshot_check_*_fired_at` column on the shift is
+  still NULL.
+
+  Builds the same on-time / late / not-in or worked / didn't-check-out
+  / absent sections as the recurring snapshots, but uses the event
+  shift's own emoji + name in the header ("🎉 Eid mubarak · Check-in").
+  """
+  def dispatch_event_shift(shift_id, phase) when phase in [:check_in, :check_out] do
+    case Repo.get(Payroll.Shifts.Shift, shift_id) |> Repo.preload(:company) do
+      %Payroll.Shifts.Shift{
+        active: true,
+        event_date: %Date{} = wd,
+        code: code,
+        company: %Company{} = company
+      } = shift ->
+        employees = employees_on_effective_shift(company.id, code, wd)
+
+        if employees == [] do
+          Logger.info(
+            "[EventSnapshot] #{company.name}: #{shift.name}/#{phase} skipped — 0 employees assigned"
+          )
+
+          :skipped_empty
+        else
+          logs = todays_logs(company.id, Enum.map(employees, & &1.id), wd)
+          label_tuple = event_shift_label(shift, phase)
+
+          {title, body} =
+            case phase do
+              :check_in -> build_check_in_message(label_tuple, wd, employees, logs)
+              :check_out -> build_check_out_message(label_tuple, wd, employees, logs)
+            end
+
+          Notifications.attendance_snapshot(company.id, %{
+            title: title,
+            body: body,
+            shift: code,
+            phase: to_string(phase),
+            work_date: to_string(wd)
+          })
+
+          Logger.info(
+            "[EventSnapshot] #{company.name}: dispatched #{shift.name}/#{phase} for #{wd} (#{length(employees)} employees)"
+          )
+
+          :ok
+        end
+
+      _ ->
+        Logger.warning("[EventSnapshot] shift #{shift_id} missing / inactive / not an event")
+        :skipped
+    end
+  end
+
+  defp event_shift_label(shift, :check_in),
+    do: {shift.emoji || "🎉", "#{shift.name} · Check-in"}
+
+  defp event_shift_label(shift, :check_out),
+    do: {shift.emoji || "🎉", "#{shift.name} · Check-out"}
+
+  @doc """
   Build (but DO NOT send) a snapshot message for a company/shift/phase,
   print it, and return {title, body}. Lets us preview the digest without
   pinging owners — used to verify formatting before trusting the timers.
@@ -84,8 +148,11 @@ defmodule Payroll.AttendanceSnapshot do
 
     {title, body} =
       case phase do
-        :check_in -> build_check_in_message(shift, work_date, employees, logs)
-        :check_out -> build_check_out_message(shift, work_date, employees, logs)
+        :check_in ->
+          build_check_in_message(shift_label(shift, :check_in), work_date, employees, logs)
+
+        :check_out ->
+          build_check_out_message(shift_label(shift, :check_out), work_date, employees, logs)
       end
 
     IO.puts("\n===== #{title} =====\n#{body}\n=================================\n")
@@ -189,8 +256,11 @@ defmodule Payroll.AttendanceSnapshot do
 
     {title, body} =
       case phase do
-        :check_in -> build_check_in_message(shift, work_date, employees, logs)
-        :check_out -> build_check_out_message(shift, work_date, employees, logs)
+        :check_in ->
+          build_check_in_message(shift_label(shift, :check_in), work_date, employees, logs)
+
+        :check_out ->
+          build_check_out_message(shift_label(shift, :check_out), work_date, employees, logs)
       end
 
     Notifications.attendance_snapshot(company.id, %{
@@ -220,8 +290,10 @@ defmodule Payroll.AttendanceSnapshot do
 
   # ---------- Message formatting ----------
 
-  defp build_check_in_message(shift, work_date, employees, logs_by_emp) do
-    {emoji, label} = shift_label(shift, :check_in)
+  # First arg is the {emoji, label} tuple for the snapshot header.
+  # Recurring-shift callers resolve it via shift_label/2; event-shift
+  # callers pass {shift.emoji, "🎉 #{shift.name} · Check-in"} directly.
+  defp build_check_in_message({emoji, label}, work_date, employees, logs_by_emp) do
     date_line = format_date_human(work_date)
 
     {on_time, late, not_in} =
@@ -291,8 +363,7 @@ defmodule Payroll.AttendanceSnapshot do
     {title, body}
   end
 
-  defp build_check_out_message(shift, work_date, employees, logs_by_emp) do
-    {emoji, label} = shift_label(shift, :check_out)
+  defp build_check_out_message({emoji, label}, work_date, employees, logs_by_emp) do
     date_line = format_date_human(work_date)
 
     # ── Assumed ~6:00–6:15 PM check-out: TEMPORARILY DISABLED ──────────
