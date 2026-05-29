@@ -1,5 +1,33 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:4100/api/v1";
 
+// Turn `%{errors: %{phone: ["is already...", "..."]}}` into a single
+// human sentence. Returns null if the shape doesn't match so the caller
+// can fall through to other friendly-field lookups.
+//   { phone: ["is already a member of this company"] }
+//     → "Phone: is already a member of this company"
+//   { phone: ["a"], email: ["b"] }
+//     → "Phone: a • Email: b"
+function flattenChangesetErrors(maybeErrors: unknown): string | null {
+  if (!maybeErrors || typeof maybeErrors !== "object") return null;
+  const entries = Object.entries(maybeErrors as Record<string, unknown>);
+  if (entries.length === 0) return null;
+
+  const parts: string[] = [];
+  for (const [field, raw] of entries) {
+    const msgs = Array.isArray(raw)
+      ? raw.filter((m): m is string => typeof m === "string")
+      : typeof raw === "string"
+        ? [raw]
+        : [];
+    if (msgs.length === 0) continue;
+    const label = field.charAt(0).toUpperCase() + field.slice(1);
+    parts.push(`${label}: ${msgs.join(", ")}`);
+  }
+
+  return parts.length > 0 ? parts.join(" • ") : null;
+}
+
+
 const TOKEN_KEY = "payroll_token";
 const COMPANY_KEY = "payroll_company_slug";
 
@@ -84,13 +112,19 @@ export async function api<T = unknown>(
       parsed = JSON.parse(text);
     } catch {}
 
-    // Prefer human-friendly fields when present.
+    // Prefer human-friendly fields when present. The backend uses three
+    // shapes — `%{message: "..."}`, `%{error: "..."}`, or the Ecto
+    // changeset shape `%{errors: %{field: ["msg1", "msg2"]}}`. The third
+    // shape was previously falling through to JSON.stringify, which
+    // surfaced raw `{"errors":{"phone":["is already linked..."]}}`
+    // strings in UI alerts. Now we flatten it into a sentence.
     let friendly: string | null = null;
     if (parsed && typeof parsed === "object") {
       const obj = parsed as Record<string, unknown>;
       friendly =
         (typeof obj.message === "string" && obj.message) ||
         (typeof obj.error === "string" && obj.error) ||
+        flattenChangesetErrors(obj.errors) ||
         null;
     }
 
