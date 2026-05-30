@@ -1139,6 +1139,18 @@ defmodule Payroll.Attendance do
   # when active_log/1 returns nil and when it returns a stale log from
   # a previous operational day (see check_in/2 comment).
   defp check_in_fresh(employee_id, attrs) do
+    # Auto-shift detection — BEFORE the window check / late-stamp.
+    # If the employee's permanent shift is Evening but they're tapping
+    # at 06:50, we upsert a shift_overrides row to Morning. Every
+    # downstream call (check_attendance_window, late_after stamp,
+    # auto-checkout, snapshot SMS, dashboard, admin grid) routes
+    # through Payroll.HR.shift_for_date/2, so this single decision
+    # cascades through the whole system. See
+    # Payroll.HR.maybe_auto_assign_shift/3 for the decision matrix —
+    # in particular, an existing manual override (admin-set or event
+    # shift) always wins.
+    _ = maybe_auto_assign_shift_for_today(employee_id)
+
     # Block a SECOND check-in on the same operational day. Once
     # the employee has checked out today, the day is sealed —
     # they can't start a new session and inflate hours, and the
@@ -1151,6 +1163,25 @@ defmodule Payroll.Attendance do
       nil ->
         do_check_in_after_window(employee_id, attrs)
     end
+  end
+
+  defp maybe_auto_assign_shift_for_today(employee_id) do
+    case Repo.get(Employee, employee_id) do
+      %Employee{} = emp ->
+        Payroll.HR.maybe_auto_assign_shift(emp, ist_today(), current_ist_minutes())
+
+      _ ->
+        {:keep, :no_employee}
+    end
+  end
+
+  # Current IST clock as minutes since 00:00. IST = UTC + 5h30m.
+  defp current_ist_minutes do
+    ist =
+      DateTime.utc_now()
+      |> DateTime.add(19_800, :second)
+
+    ist.hour * 60 + ist.minute
   end
 
   defp do_check_in_after_window(employee_id, attrs) do

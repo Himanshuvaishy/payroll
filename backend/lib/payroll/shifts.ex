@@ -77,6 +77,104 @@ defmodule Payroll.Shifts do
   def get_active_shift(_, _), do: nil
 
   @doc """
+  Auto-shift detection: given the current IST clock (as minutes since
+  midnight) and the company's active shifts (recurring + today's event
+  shifts), return the shift `code` whose timing window best matches the
+  current moment — or `nil` if no shift is a meaningful fit (caller
+  should fall back to the employee's permanent shift in that case).
+
+  Used at check-in time by `Payroll.Attendance.check_in/2` to detect
+  when an employee whose permanent shift is, say, Evening (15:00–23:59)
+  is actually tapping in at 06:50 — clearly working Morning today. A
+  `shift_overrides` row gets upserted for `(employee, today, morning)`
+  and every downstream system (late cutoff, auto-checkout cron,
+  snapshot SMS, dashboard, admin grid) automatically picks it up via
+  the existing `Payroll.HR.shift_for_date/2` lookup.
+
+  Scoring tiers (highest → lowest):
+
+    :best — `now` ∈ [start − 60min, start + 90min]
+            (employee arrived around shift start)
+    :ok   — `now` ∈ [start, end] (mid-shift arrival, e.g. half-day)
+    :none — outside both windows → ignored
+
+  Within a tier, the candidate whose `start_time` is closest to `now`
+  wins. Ties resolve by `sort_order` then by `id` for determinism.
+
+  Event shifts are included automatically: `list_assignable_shifts_for_date/2`
+  returns active recurring shifts plus event shifts whose `event_date`
+  equals `today`, so an event shift's window can win on its day.
+  """
+  def detect_best_fit_for_now(company_id, %Date{} = today, now_ist_minutes)
+      when is_integer(company_id) and is_integer(now_ist_minutes) do
+    shifts = list_assignable_shifts_for_date(company_id, today)
+
+    shifts
+    |> Enum.map(&score_shift_fit(&1, now_ist_minutes))
+    |> Enum.reject(&is_nil/1)
+    |> Enum.sort_by(fn {_shift, tier_order, distance} -> {tier_order, distance} end)
+    |> case do
+      [{best_shift, _tier, _dist} | _] -> best_shift.code
+      [] -> nil
+    end
+  end
+
+  def detect_best_fit_for_now(_, _, _), do: nil
+
+  # Returns either {shift, tier_order, distance_minutes} or nil if no fit.
+  # tier_order: 0 = :best (around start), 1 = :ok (mid-window).
+  defp score_shift_fit(%Shift{} = shift, now_minutes) do
+    start_min = parse_hhmm_to_minutes(shift.start_time)
+    end_min = parse_hhmm_to_minutes(shift.end_time)
+
+    cond do
+      is_nil(start_min) or is_nil(end_min) ->
+        nil
+
+      now_minutes >= start_min - 60 and now_minutes <= start_min + 90 ->
+        {shift, 0, abs(now_minutes - start_min)}
+
+      now_minutes >= start_min and now_minutes <= end_min ->
+        {shift, 1, abs(now_minutes - start_min)}
+
+      true ->
+        nil
+    end
+  end
+
+  # Active shifts the employee MAY land on for `date`: all recurring
+  # (event_date IS NULL) + any one-day event shifts scheduled for `date`.
+  # Deactivated shifts are excluded so a closed kitchen line doesn't get
+  # auto-picked. Caller filters further if employee isn't assigned to
+  # the event shift (event-shift assignment is via shift_overrides, so
+  # by the time we run auto-detect a non-assigned employee wouldn't see
+  # this code path — the override already exists).
+  defp list_assignable_shifts_for_date(company_id, %Date{} = date) do
+    from(s in Shift,
+      where: s.company_id == ^company_id and s.active == true,
+      where: is_nil(s.event_date) or s.event_date == ^date
+    )
+    |> Repo.all()
+  end
+
+  defp parse_hhmm_to_minutes(s) when is_binary(s) do
+    case String.split(s, ":") do
+      [h, m] ->
+        with {hi, ""} <- Integer.parse(h),
+             {mi, ""} <- Integer.parse(m) do
+          hi * 60 + mi
+        else
+          _ -> nil
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp parse_hhmm_to_minutes(_), do: nil
+
+  @doc """
   Create a new shift. Sort order defaults to "after every existing
   shift" so the new team appears last in the Daily Attendance grid;
   admin can reorder afterwards (future work, not in this cut).

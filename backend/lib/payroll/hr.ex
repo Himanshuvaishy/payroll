@@ -294,6 +294,84 @@ defmodule Payroll.HR do
   end
 
   @doc """
+  Called from `Payroll.Attendance.check_in/2` at the moment of tap-in.
+  Detects whether the employee's current IST clock obviously matches a
+  shift OTHER than their permanent one and, if so, upserts a
+  `shift_overrides` row for today. Every downstream system reads
+  through `shift_for_date/2`, so this single decision cascades:
+
+    * Late cutoff (`late_after_at_check_in` stamp)
+    * Auto-checkout cron (end_time + 3h grace)
+    * Snapshot SMS dispatch (Kitchen AM/PM column membership)
+    * Employee dashboard (effective shift label + cutoff)
+    * Admin attendance grid (which shift column they appear under)
+
+  Returns `{:auto_assigned, shift_code}` if a new override was created,
+  `{:keep, reason}` otherwise. The `:keep` reasons are diagnostic only —
+  caller doesn't branch on them, but tests/logs find them useful.
+
+  Reasons we DON'T auto-assign:
+
+    * `:manual_override_exists` — admin or event-shift assignment
+      already set a `shift_overrides` row for today. Manual wins.
+    * `:matches_permanent` — detected shift IS the employee's default.
+      No override needed.
+    * `:no_match` — current time doesn't fit any active shift's window.
+      Fall back to permanent (existing behavior).
+    * `:no_employee` — employee row missing (shouldn't happen).
+  """
+  def maybe_auto_assign_shift(%Employee{} = emp, %Date{} = today, now_ist_minutes)
+      when is_integer(now_ist_minutes) do
+    existing =
+      Repo.one(
+        from o in ShiftOverride,
+          where: o.employee_id == ^emp.id and o.date == ^today,
+          limit: 1
+      )
+
+    case existing do
+      %ShiftOverride{} ->
+        {:keep, :manual_override_exists}
+
+      nil ->
+        case Payroll.Shifts.detect_best_fit_for_now(emp.company_id, today, now_ist_minutes) do
+          nil ->
+            {:keep, :no_match}
+
+          code when code == emp.shift ->
+            {:keep, :matches_permanent}
+
+          code ->
+            # on_conflict :nothing protects against the rare race where
+            # an admin creates the override in a parallel request between
+            # our nil-check and this insert. The conflict_target matches
+            # the (employee_id, date) unique index from migration
+            # 20260515090000_add_shift_overrides.
+            now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+            Repo.insert_all(
+              ShiftOverride,
+              [
+                %{
+                  employee_id: emp.id,
+                  date: today,
+                  shift: code,
+                  inserted_at: now,
+                  updated_at: now
+                }
+              ],
+              on_conflict: :nothing,
+              conflict_target: [:employee_id, :date]
+            )
+
+            {:auto_assigned, code}
+        end
+    end
+  end
+
+  def maybe_auto_assign_shift(_, _, _), do: {:keep, :no_employee}
+
+  @doc """
   Bulk fetch overrides for a date. Returns a `%{employee_id => shift}`
   map — useful in daily_roll_call where we want one query for the
   whole company instead of N+1.
