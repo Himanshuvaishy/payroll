@@ -76,12 +76,41 @@ defmodule Payroll.Shifts do
 
   def get_active_shift(_, _), do: nil
 
+  # Shifts that auto-detect treats as part of the same "team". Kitchen
+  # is a pair (morning + evening) — an evening-permanent employee who
+  # shows up at 7 AM is clearly working morning. Tech and Ops are
+  # single-shift teams; auto-detect never moves them sideways into
+  # kitchen because the staff are domain-specific (cook vs developer).
+  #
+  # Per Shashank 2026-05-30: "shift change only in kitchen team, do not
+  # touch other team". Bug that prompted this: Dilbar (permanent=evening)
+  # tapped at 11:32 AM and the bare distance heuristic picked Tech
+  # (start 09:00 → 152min away) over Morning (start 07:00 → 272min away).
+  # The fix narrows candidates to same-team BEFORE scoring.
+  @kitchen_codes ~w(morning evening)
+
+  defp shift_team(code) when is_binary(code) do
+    cond do
+      code in @kitchen_codes -> :kitchen
+      code == "tech" -> :tech
+      code == "ops" -> :ops
+      # Event shifts (event_YYYYMMDD_xxxx) + any custom codes: their
+      # own team, so they never get auto-swapped TO from a different
+      # permanent. Event-shift assignment uses explicit shift_overrides
+      # rows at create time anyway, so auto-detect doesn't need to
+      # touch them.
+      true -> :other
+    end
+  end
+
+  defp shift_team(_), do: :other
+
   @doc """
   Auto-shift detection: given the current IST clock (as minutes since
   midnight) and the company's active shifts (recurring + today's event
   shifts), return the shift `code` whose timing window best matches the
-  current moment — or `nil` if no shift is a meaningful fit (caller
-  should fall back to the employee's permanent shift in that case).
+  current moment — constrained to the **same team** as the employee's
+  permanent shift — or `nil` if no shift is a meaningful fit.
 
   Used at check-in time by `Payroll.Attendance.check_in/2` to detect
   when an employee whose permanent shift is, say, Evening (15:00–23:59)
@@ -91,7 +120,15 @@ defmodule Payroll.Shifts do
   snapshot SMS, dashboard, admin grid) automatically picks it up via
   the existing `Payroll.HR.shift_for_date/2` lookup.
 
-  Scoring tiers (highest → lowest):
+  Team boundary (kitchen ⇄ kitchen only, tech/ops single-team):
+
+    permanent = morning  → candidates = [morning, evening]
+    permanent = evening  → candidates = [morning, evening]
+    permanent = tech     → candidates = [tech]    (never auto-moved)
+    permanent = ops      → candidates = [ops]     (never auto-moved)
+    permanent = event_*  → candidates = []        (explicit assignment only)
+
+  Scoring tiers (within team — highest → lowest):
 
     :best — `now` ∈ [start − 60min, start + 90min]
             (employee arrived around shift start)
@@ -99,17 +136,14 @@ defmodule Payroll.Shifts do
     :none — outside both windows → ignored
 
   Within a tier, the candidate whose `start_time` is closest to `now`
-  wins. Ties resolve by `sort_order` then by `id` for determinism.
-
-  Event shifts are included automatically: `list_assignable_shifts_for_date/2`
-  returns active recurring shifts plus event shifts whose `event_date`
-  equals `today`, so an event shift's window can win on its day.
+  wins.
   """
-  def detect_best_fit_for_now(company_id, %Date{} = today, now_ist_minutes)
+  def detect_best_fit_for_now(company_id, %Date{} = today, now_ist_minutes, permanent_shift_code)
       when is_integer(company_id) and is_integer(now_ist_minutes) do
-    shifts = list_assignable_shifts_for_date(company_id, today)
+    permanent_team = shift_team(permanent_shift_code)
 
-    shifts
+    list_assignable_shifts_for_date(company_id, today)
+    |> Enum.filter(fn s -> shift_team(s.code) == permanent_team end)
     |> Enum.map(&score_shift_fit(&1, now_ist_minutes))
     |> Enum.reject(&is_nil/1)
     |> Enum.sort_by(fn {_shift, tier_order, distance} -> {tier_order, distance} end)
@@ -119,6 +153,12 @@ defmodule Payroll.Shifts do
     end
   end
 
+  def detect_best_fit_for_now(_, _, _, _), do: nil
+
+  # Legacy 3-arity kept for any callers that didn't pass a permanent
+  # shift code. Without the constraint, this would re-introduce the
+  # cross-team bug, so we just return nil — caller falls back to
+  # permanent shift, which is the safe default.
   def detect_best_fit_for_now(_, _, _), do: nil
 
   # Returns either {shift, tier_order, distance_minutes} or nil if no fit.

@@ -334,7 +334,18 @@ defmodule Payroll.HR do
         {:keep, :manual_override_exists}
 
       nil ->
-        case Payroll.Shifts.detect_best_fit_for_now(emp.company_id, today, now_ist_minutes) do
+        # Pass emp.shift so detection only considers shifts in the same
+        # team (kitchen↔kitchen, tech alone, ops alone). Prevents the
+        # cross-team bug where a kitchen-evening employee tapping mid-
+        # morning got auto-moved to Tech because Tech's start was the
+        # nearest in raw minute distance. See @kitchen_codes in
+        # Payroll.Shifts.
+        case Payroll.Shifts.detect_best_fit_for_now(
+               emp.company_id,
+               today,
+               now_ist_minutes,
+               emp.shift
+             ) do
           nil ->
             {:keep, :no_match}
 
