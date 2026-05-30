@@ -28,7 +28,29 @@ defmodule Payroll.Dashboard do
     {month_start, month_end} = month_bounds(today)
     {week_start, week_end} = week_bounds(today)
 
-    active_log = Attendance.active_log(employee.id)
+    # A log only counts as "active for today's dashboard" if its
+    # work_date equals today's IST date. Without this filter, an
+    # employee who forgot to tap out yesterday sees a phantom session
+    # carried into today ("You started at 9:42 AM" when she didn't
+    # actually check in today). The check-in endpoint already has a
+    # parallel guard — see Attendance.check_in/2 lines ~1127 — so
+    # tapping Check In creates a clean fresh log for today even if a
+    # stale open log lingers in the DB until AutoCheckout closes it.
+    # This makes the dashboard self-heal without depending on the
+    # AutoCheckout cron running (which is disabled on prod).
+    ist_today_for_dashboard =
+      DateTime.utc_now()
+      |> DateTime.add(19_800, :second)
+      |> DateTime.to_date()
+
+    active_log =
+      case Attendance.active_log(employee.id) do
+        %{work_date: %Date{} = wd} = log ->
+          if Date.compare(wd, ist_today_for_dashboard) == :eq, do: log, else: nil
+
+        other ->
+          other
+      end
 
     recent_logs = Attendance.list_logs(scope, employee_id: employee.id, limit: 30)
 
