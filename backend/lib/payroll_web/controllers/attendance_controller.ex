@@ -300,6 +300,26 @@ defmodule PayrollWeb.AttendanceController do
 
           case result do
             {:ok, log} ->
+              # Fire the same late-check-in admin notification as the
+              # per-user app does. Without this, kiosk/team-checkin
+              # late marks would land in /admin/attendance silently
+              # — admin wouldn't get the bell-icon ping. See
+              # spawn_notify_late_checkin/3 below.
+              if kind == :in do
+                auto_half_day? =
+                  log.review_status == "half_day" and
+                    is_binary(log.late_reason) and log.late_reason != ""
+
+                needs_review? =
+                  log.review_status == "pending" and
+                    is_binary(log.late_reason) and log.late_reason != ""
+
+                if needs_review? or auto_half_day? do
+                  emp = Repo.get(Payroll.HR.Employee, target_id)
+                  if emp, do: spawn_notify_late_checkin(scope, emp, log)
+                end
+              end
+
               conn |> put_status(:created) |> json(%{data: render_log(log)})
 
             {:error, {:already_checked_in, _}} ->
