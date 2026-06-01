@@ -320,6 +320,8 @@ export default function EmployeeDetailPage({
         }
       />
 
+      <KioskPinPanel employeeId={Number(id)} employeeName={emp.user?.name || emp.employee_code} />
+
       {lifetime && (
         <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-6 shadow-sm">
           <div className="mb-4 flex items-baseline justify-between">
@@ -1102,6 +1104,194 @@ function EditField({
         <span className="mt-1 block text-[10px] text-slate-500">{hint}</span>
       )}
     </label>
+  );
+}
+
+// Kiosk Mode PIN management panel. Sits under the page header so it's
+// the first admin action visible. Set / reset / remove a 4-digit PIN
+// the employee enters on the shared kiosk device. See backend
+// PayrollWeb.AdminKioskController + Payroll.Kiosk.set_pin/3.
+function KioskPinPanel({
+  employeeId,
+  employeeName,
+}: {
+  employeeId: number;
+  employeeName: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [pin, setPin] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    if (!/^\d{4,6}$/.test(pin)) {
+      setMsg({ kind: "err", text: "PIN must be 4–6 digits." });
+      return;
+    }
+    if (pin !== confirm) {
+      setMsg({ kind: "err", text: "PINs don't match." });
+      return;
+    }
+    setBusy(true);
+    try {
+      await api(`/admin/employees/${employeeId}/pin`, {
+        method: "PUT",
+        body: { pin },
+      });
+      setMsg({ kind: "ok", text: `PIN set for ${employeeName}. They can now use the kiosk.` });
+      setPin("");
+      setConfirm("");
+      setEditing(false);
+    } catch (e) {
+      setMsg({
+        kind: "err",
+        text: e instanceof Error ? e.message : "Could not set PIN",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (
+      !window.confirm(
+        `Remove kiosk PIN for ${employeeName}? They won't be able to mark attendance from the shared kiosk until you set it again.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/admin/employees/${employeeId}/pin`, { method: "DELETE" });
+      setMsg({ kind: "ok", text: "PIN removed." });
+    } catch (e) {
+      setMsg({
+        kind: "err",
+        text: e instanceof Error ? e.message : "Could not remove PIN",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            📱 Kiosk PIN
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Set a 4–6 digit PIN this employee enters on the shared kiosk
+            device when marking attendance. See{" "}
+            <Link href="/admin/kiosk" className="text-indigo-600 dark:text-indigo-400 hover:underline">
+              Kiosk Mode setup
+            </Link>
+            .
+          </p>
+        </div>
+        {!editing && (
+          <div className="flex gap-2">
+            <button
+              onClick={() => {
+                setEditing(true);
+                setMsg(null);
+              }}
+              disabled={busy}
+              className="rounded-lg border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 disabled:opacity-50"
+            >
+              Set / reset PIN
+            </button>
+            <button
+              onClick={remove}
+              disabled={busy}
+              className="text-xs text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-50"
+            >
+              Remove
+            </button>
+          </div>
+        )}
+      </div>
+
+      {editing && (
+        <form onSubmit={save} className="mt-4 space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                New PIN
+              </span>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="\d*"
+                maxLength={6}
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono tracking-widest"
+                autoFocus
+                required
+              />
+              <span className="mt-0.5 block text-[10px] text-slate-500">
+                4–6 digits only.
+              </span>
+            </label>
+            <label className="block">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                Confirm PIN
+              </span>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="\d*"
+                maxLength={6}
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ""))}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono tracking-widest"
+                required
+              />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setPin("");
+                setConfirm("");
+                setMsg(null);
+              }}
+              disabled={busy}
+              className="text-xs text-slate-600 dark:text-slate-400 hover:underline disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+            >
+              {busy ? "Saving…" : "Save PIN"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {msg && (
+        <div
+          className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
+            msg.kind === "ok"
+              ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200"
+              : "border-rose-300 bg-rose-50 dark:bg-rose-950/30 text-rose-800 dark:text-rose-200"
+          }`}
+        >
+          {msg.text}
+        </div>
+      )}
+    </section>
   );
 }
 

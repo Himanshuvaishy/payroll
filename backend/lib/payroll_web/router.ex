@@ -68,6 +68,23 @@ defmodule PayrollWeb.Router do
     post "/account-deletion-requests", AccountDeletionController, :create
   end
 
+  # ---------------------------------------------------------------------
+  # KIOSK MODE — shared-phone attendance flow
+  # ---------------------------------------------------------------------
+  # No bearer-user auth; instead the kiosk app sends a kiosk_token in
+  # `Authorization: Bearer <token>`. The KioskController's own
+  # `authenticate_kiosk` plug resolves the token to a company. Each
+  # request also carries an employee_id + their 4-digit PIN, verified
+  # in Payroll.Kiosk.verify_pin/2. Failed attempts trigger a lockout
+  # window. See backend/lib/payroll/kiosk.ex for the full design.
+  scope "/api/v1/kiosk", PayrollWeb do
+    pipe_through :api
+
+    get "/roster", KioskController, :roster
+    post "/check-in", KioskController, :check_in
+    post "/check-out", KioskController, :check_out
+  end
+
   scope "/api/v1", PayrollWeb do
     pipe_through [:api, :authenticated]
 
@@ -108,6 +125,16 @@ defmodule PayrollWeb.Router do
     get "/shift-events", ShiftEventController, :index
     post "/shift-events", ShiftEventController, :create
     delete "/shift-events/:id", ShiftEventController, :delete
+
+    # Kiosk Mode admin — manage kiosk device tokens + per-employee
+    # 4-digit PINs that the kiosk app verifies before marking
+    # attendance. Owner/admin only (HR cannot manage kiosks). See
+    # PayrollWeb.AdminKioskController for the docs.
+    get "/admin/kiosks", AdminKioskController, :index
+    post "/admin/kiosks", AdminKioskController, :create
+    delete "/admin/kiosks/:id", AdminKioskController, :delete
+    put "/admin/employees/:id/pin", AdminKioskController, :set_pin
+    delete "/admin/employees/:id/pin", AdminKioskController, :remove_pin
 
     get "/documents", DocumentController, :index
     post "/documents", DocumentController, :create
