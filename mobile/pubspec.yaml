@@ -36,8 +36,16 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # auto-translate fallback + raw status-code errors. Disabled the Gemini
 # fallback in i18n.dart so unknown strings stay English; softened
 # api.dart's default error to a user-friendly "Couldn't load. Please
-# try again." — no raw HTTP codes surface to users now).
-version: 1.2.5+8
+# try again." — no raw HTTP codes surface to users now). Bumped
+# 2026-06-01 → 1.3.0+9 (Kiosk Mode in mobile app: when the logged-in
+# user has kiosk_mode=true, app skips HomeShell and lands on a
+# full-screen KioskScreen — employee grid with status badges, tap to
+# camera-check-in / -out for that employee. Mirrors the web's
+# /kiosk-mode page; same backend endpoints; same per-employee status
+# regardless of which device they tapped from. Built so The Salad
+# House's kitchen entrance phone can install the APK and run as a
+# shared device.)
+version: 1.3.0+9
 
 environment:
   sdk: ^3.6.2

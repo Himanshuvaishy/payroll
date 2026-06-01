@@ -919,7 +919,12 @@ defmodule Payroll.Attendance do
         where:
           e.company_id == ^company_id and e.status == "active" and
             (is_nil(e.date_of_joining) or e.date_of_joining <= ^date) and
-            m.role != "owner" and m.active == true,
+            m.role != "owner" and m.active == true and
+            # Kiosk-mode users are device accounts (shared phone at the
+            # entrance) — they shouldn't appear in the daily attendance
+            # roll-call, the kiosk-mode picker, or any other employee
+            # roster view. See HR.list_employees/1 for the same filter.
+            (is_nil(u.id) or u.kiosk_mode == false),
         preload: [:user],
         order_by: [
           asc: e.shift,
