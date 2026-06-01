@@ -92,9 +92,18 @@ defmodule Payroll.HR do
     # Sort alphabetically by user name (case-insensitive) so the admin
     # can scan the list naturally. Employees without a linked user (rare)
     # fall back to ordering by employee_code so they don't bunch at top.
+    #
+    # Kiosk-mode users are EXCLUDED — they're "device" accounts (a phone
+    # left at an entrance), not workers. An Employee row may still exist
+    # for them (auto-created by the OTP signup flow when the device
+    # logged in), but the kiosk grid + admin employees page shouldn't
+    # show the device tile as a tappable employee. Filter by users.kiosk_mode
+    # rather than by Employee fields because the flag lives on the user.
     from(e in Employee,
       left_join: u in assoc(e, :user),
-      where: e.company_id == ^Scope.company_id(scope),
+      where:
+        e.company_id == ^Scope.company_id(scope) and
+          (is_nil(u.id) or u.kiosk_mode == false),
       preload: [:user, :department, :designation, :manager],
       order_by: [
         asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)

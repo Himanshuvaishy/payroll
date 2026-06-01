@@ -14,6 +14,7 @@ class Me {
     this.companyName,
     this.companySlug,
     this.weeklyOffDays = const [7],
+    this.kioskMode = false,
   });
 
   final int userId;
@@ -30,6 +31,12 @@ class Me {
   // on the leave-apply screen. Default [7] (Sunday only) preserves
   // legacy behaviour if the backend hasn't been deployed yet.
   final List<int> weeklyOffDays;
+  // True when this user is a dedicated "kiosk device" — a shared
+  // phone left at an entrance for the whole team to mark attendance
+  // from. When set, the router skips HomeShell and lands on
+  // KioskScreen instead (full-screen employee grid). Mirrors the
+  // web's /kiosk-mode redirect in (app)/layout.tsx.
+  final bool kioskMode;
 
   bool get isAdmin => role == 'admin' || role == 'owner';
   bool get isOwner => role == 'owner';
@@ -64,6 +71,7 @@ class Me {
       companyName: company == null ? null : company['name'] as String?,
       companySlug: company == null ? null : company['slug'] as String?,
       weeklyOffDays: days.isEmpty ? const [7] : days,
+      kioskMode: user['kiosk_mode'] == true,
     );
   }
 }

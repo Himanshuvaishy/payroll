@@ -7,6 +7,7 @@ import 'screens/compliance.dart';
 import 'screens/documents.dart';
 import 'screens/forgot_password.dart';
 import 'screens/home_shell.dart';
+import 'screens/kiosk_screen.dart';
 import 'screens/login.dart';
 import 'screens/notification_settings.dart';
 import 'screens/notifications.dart';
@@ -40,6 +41,19 @@ class PayrollApp extends StatelessWidget {
                 state.matchedLocation == '/forgot-password';
             if (!loggedIn && !loggingIn) return '/login';
             if (loggedIn && loggingIn) return '/';
+            // Kiosk routing — when the signed-in user is a "kiosk
+            // device" (shared phone left at an entrance), force them
+            // onto the dedicated KioskScreen. Mirrors the web's
+            // (app)/layout.tsx redirect rule. Conversely, if a
+            // non-kiosk user somehow lands on /kiosk-mode, send them
+            // home — kiosk routes are not available to regular
+            // employees / admins.
+            if (loggedIn) {
+              final isKiosk = Auth.instance.me?.kioskMode == true;
+              final onKiosk = state.matchedLocation == '/kiosk-mode';
+              if (isKiosk && !onKiosk) return '/kiosk-mode';
+              if (!isKiosk && onKiosk) return '/';
+            }
             return null;
           },
           routes: [
@@ -49,6 +63,10 @@ class PayrollApp extends StatelessWidget {
               builder: (_, __) => const ForgotPasswordScreen(),
             ),
             GoRoute(path: '/', builder: (_, __) => const HomeShell()),
+            GoRoute(
+              path: '/kiosk-mode',
+              builder: (_, __) => const KioskScreen(),
+            ),
             GoRoute(path: '/tax', builder: (_, __) => const TaxScreen()),
             GoRoute(
               path: '/compliance',
