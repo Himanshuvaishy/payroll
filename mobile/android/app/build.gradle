@@ -15,6 +15,16 @@ if (file("google-services.json").exists()) {
     apply plugin: "com.google.gms.google-services"
 }
 
+// Release signing. Credentials live in android/key.properties (gitignored,
+// never committed). If that file is absent — e.g. a dev machine without the
+// keystore — release builds fall back to debug signing so `flutter run
+// --release` still works. Only the release/CI machine needs key.properties.
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
 android {
     namespace = "gg.amigo.payroll.payroll_mobile"
     compileSdk = flutter.compileSdkVersion
@@ -40,11 +50,31 @@ android {
         versionName = flutter.versionName
     }
 
+    // Disable legacy native-library packaging so the AAB's .so files
+    // are page-aligned in the bundle — a step toward Play Console's
+    // 16 KB page-size compliance. Full alignment also requires the
+    // Flutter engine to be built for 16 KB (Flutter 3.27+ ships
+    // engines that are; bump Flutter if Play still warns).
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
+    signingConfigs {
+        release {
+            keyAlias = keystoreProperties["keyAlias"]
+            keyPassword = keystoreProperties["keyPassword"]
+            storeFile = keystoreProperties["storeFile"] ? file(keystoreProperties["storeFile"]) : null
+            storePassword = keystoreProperties["storePassword"]
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.debug
+            // Use the release keystore when key.properties is present;
+            // otherwise fall back to debug so dev `flutter run --release` works.
+            signingConfig = keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
         }
     }
 }

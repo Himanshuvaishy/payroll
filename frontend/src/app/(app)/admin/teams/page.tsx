@@ -11,6 +11,25 @@ import {
 import { PageHeader } from "@/components/page-header";
 import { useAuth } from "@/lib/auth";
 
+// One-day "event shift" — custom timings for a particular date with
+// explicitly assigned employees. See backend
+// Payroll.Shifts.create_event_shift/2.
+type EventShift = {
+  id: number;
+  code: string;
+  name: string;
+  emoji: string | null;
+  event_date: string; // YYYY-MM-DD
+  start_time: string; // HH:MM
+  late_after_time: string;
+  end_time: string;
+  // Owner-chosen IST clock times at which the auto-snapshot SMS fires.
+  // NULL ⇒ cron falls back to start_time + 1h / end_time + 1h.
+  check_in_snapshot_at: string | null;
+  check_out_snapshot_at: string | null;
+  employee_ids: number[];
+};
+
 export default function TeamsAdminPage() {
   const { me } = useAuth();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
@@ -24,14 +43,48 @@ export default function TeamsAdminPage() {
   const [assignSelection, setAssignSelection] = useState<Set<number>>(new Set());
   const [assignBusy, setAssignBusy] = useState(false);
 
+  // Event shifts — one-day-only custom shifts the owner sets up for
+  // special events (e.g. "Catering Saturday 10–7").
+  const [showEventShift, setShowEventShift] = useState(false);
+  const [eventShifts, setEventShifts] = useState<EventShift[]>([]);
+  const [eventBusyId, setEventBusyId] = useState<number | null>(null);
+
   async function load() {
     const r = await api<{ data: Department[] }>(`/departments`);
     setTeams(r.data);
   }
 
+  async function loadEventShifts() {
+    try {
+      const r = await api<{ data: EventShift[] }>(`/shift-events`);
+      setEventShifts(r.data);
+    } catch {
+      setEventShifts([]);
+    }
+  }
+
+  async function removeEventShift(id: number) {
+    if (
+      !confirm(
+        "Delete this event shift and unassign all its employees? The day's regular shifts will apply again.",
+      )
+    )
+      return;
+    setEventBusyId(id);
+    try {
+      await api(`/shift-events/${id}`, { method: "DELETE" });
+      await loadEventShifts();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not delete");
+    } finally {
+      setEventBusyId(null);
+    }
+  }
+
   useEffect(() => {
     if (!me) return;
     void load();
+    void loadEventShifts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me]);
 
@@ -128,6 +181,12 @@ export default function TeamsAdminPage() {
             ⚙ Shifts
           </Link>
           <button
+            onClick={() => setShowEventShift((v) => !v)}
+            className="rounded-lg border-2 border-amber-500 bg-white dark:bg-slate-800 px-4 py-2 text-sm font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+          >
+            {showEventShift ? "Cancel" : "🎉 + Event shift"}
+          </button>
+          <button
             onClick={() => setShowNew((v) => !v)}
             className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
           >
@@ -143,6 +202,41 @@ export default function TeamsAdminPage() {
             await load();
           }}
         />
+      )}
+
+      {showEventShift && (
+        <NewEventShiftForm
+          onCreated={async () => {
+            setShowEventShift(false);
+            await loadEventShifts();
+          }}
+        />
+      )}
+
+      {eventShifts.length > 0 && (
+        <section className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 p-5">
+          <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-amber-200 dark:border-amber-800/60 pb-2">
+            <div>
+              <h2 className="text-sm font-semibold tracking-tight text-amber-900 dark:text-amber-200">
+                🎉 Upcoming event shifts
+              </h2>
+              <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
+                One-day custom shifts. Tomorrow the regular AM/PM/Tech/Ops
+                shifts resume automatically.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {eventShifts.map((ev) => (
+              <EventShiftCard
+                key={ev.id}
+                ev={ev}
+                busy={eventBusyId === ev.id}
+                onRemove={() => removeEventShift(ev.id)}
+              />
+            ))}
+          </div>
+        </section>
       )}
 
       {teams.length === 0 ? (
@@ -517,6 +611,312 @@ function TeamMembersDrawer({
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Event shift form + card ──────────────────────────────────────────
+// Lets the owner spin up a one-day shift (custom start/end times) and
+// pick exactly which employees come in. Backend creates the shift +
+// per-employee day overrides in one transaction. Tomorrow the regular
+// AM/PM/Tech/Ops shifts resume automatically — see backend
+// Payroll.Shifts.create_event_shift/2 for the rationale.
+
+function NewEventShiftForm({ onCreated }: { onCreated: () => void }) {
+  const tomorrow = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  })();
+
+  const [eventDate, setEventDate] = useState(tomorrow);
+  const [name, setName] = useState("");
+  const [startTime, setStartTime] = useState("10:00");
+  const [endTime, setEndTime] = useState("19:00");
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const r = await api<{ data: Employee[] }>(`/employees`);
+        // Only active employees can be assigned to an event.
+        setEmployees(
+          r.data.filter((e) => (e.status ?? "active") === "active"),
+        );
+      } catch {
+        setEmployees([]);
+      }
+    })();
+  }, []);
+
+  function toggle(id: number) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  // Group by employee's default shift so the owner can pick a whole
+  // team in one glance ("everyone on Kitchen AM should come").
+  const grouped = (() => {
+    const g: Record<string, Employee[]> = {};
+    for (const e of employees) {
+      const key = e.shift || "unassigned";
+      (g[key] ||= []).push(e);
+    }
+    return Object.entries(g).sort(([a], [b]) => a.localeCompare(b));
+  })();
+
+  function selectGroup(group: Employee[]) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const e of group) next.add(e.id);
+      return next;
+    });
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    if (!eventDate) return setErr("Pick a date.");
+    if (!startTime || !endTime) return setErr("Set start and end times.");
+    if (startTime >= endTime) return setErr("End time must be after start.");
+    if (selected.size === 0)
+      return setErr("Tick at least one employee to come in.");
+
+    setBusy(true);
+    try {
+      // Snapshot fire-times are intentionally not exposed in the UI.
+      // Backend cron defaults to start_time + 1h / end_time + 1h, which
+      // matches the recurring-shift convention. Owner-customisation can
+      // be re-enabled later by sending check_in_snapshot_at /
+      // check_out_snapshot_at — the columns exist (see migration
+      // 20260529130000) and the cron honors them when set.
+      await api(`/shift-events`, {
+        method: "POST",
+        body: {
+          event_date: eventDate,
+          name: name.trim() || `Event ${eventDate}`,
+          start_time: startTime,
+          end_time: endTime,
+          employee_ids: Array.from(selected),
+        },
+      });
+      onCreated();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not create event shift");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      className="space-y-4 rounded-2xl border-2 border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-800 p-5"
+    >
+      <div className="border-b border-amber-200 dark:border-amber-800/60 pb-2">
+        <h2 className="text-sm font-semibold tracking-tight text-amber-900 dark:text-amber-200">
+          🎉 New event shift
+        </h2>
+        <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
+          A one-day shift with custom timings. Pick the date, set start &
+          end, and tick the employees who should come in. Tomorrow the
+          regular shifts (AM/PM/Tech/Ops) resume automatically.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            Date *
+          </span>
+          <input
+            type="date"
+            value={eventDate}
+            onChange={(e) => setEventDate(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+            required
+          />
+        </label>
+        <label className="block">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            Label (optional)
+          </span>
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Catering Saturday"
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+          />
+        </label>
+        <label className="block">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            Start time *
+          </span>
+          <input
+            type="time"
+            value={startTime}
+            onChange={(e) => setStartTime(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+            required
+          />
+        </label>
+        <label className="block">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            End time *
+          </span>
+          <input
+            type="time"
+            value={endTime}
+            onChange={(e) => setEndTime(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+            required
+          />
+        </label>
+      </div>
+
+      <div>
+        <div className="mb-1 flex items-baseline justify-between gap-2">
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            Employees coming in * ({selected.size} selected)
+          </span>
+          {selected.size > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelected(new Set())}
+              className="text-xs text-slate-500 hover:underline"
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+        <div className="max-h-72 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40">
+          {grouped.length === 0 ? (
+            <p className="p-3 text-xs text-slate-500">Loading employees…</p>
+          ) : (
+            grouped.map(([shiftKey, list]) => (
+              <div
+                key={shiftKey}
+                className="border-b border-slate-200 dark:border-slate-700 last:border-b-0"
+              >
+                <div className="flex items-center justify-between gap-2 bg-slate-100 dark:bg-slate-800 px-3 py-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                    {shiftKey} ({list.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => selectGroup(list)}
+                    className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    Select all
+                  </button>
+                </div>
+                <ul>
+                  {list.map((e) => (
+                    <li
+                      key={e.id}
+                      onClick={() => toggle(e.id)}
+                      className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected.has(e.id)}
+                        onChange={() => toggle(e.id)}
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span className="text-sm">
+                        {e.user?.name || e.employee_code || `#${e.id}`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {err && (
+        <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
+          {err}
+        </div>
+      )}
+
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white hover:bg-amber-400 disabled:opacity-50"
+        >
+          {busy ? "Creating…" : "Create event shift"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function EventShiftCard({
+  ev,
+  busy,
+  onRemove,
+}: {
+  ev: EventShift;
+  busy: boolean;
+  onRemove: () => void;
+}) {
+  const dateLabel = (() => {
+    try {
+      const [y, m, d] = ev.event_date.split("-").map(Number);
+      const dt = new Date(y, m - 1, d);
+      return dt.toLocaleDateString(undefined, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+      });
+    } catch {
+      return ev.event_date;
+    }
+  })();
+
+  const timeLabel = `${ev.start_time}–${ev.end_time}`;
+
+  return (
+    <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-800 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-base">{ev.emoji || "🎉"}</span>
+            <h3 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+              {ev.name}
+            </h3>
+          </div>
+          <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+            {dateLabel} · {timeLabel}
+          </div>
+          <div className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+            {ev.employee_ids.length} employee
+            {ev.employee_ids.length === 1 ? "" : "s"} assigned
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onRemove}
+          disabled={busy}
+          className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-50"
+        >
+          {busy ? "…" : "Delete"}
+        </button>
       </div>
     </div>
   );

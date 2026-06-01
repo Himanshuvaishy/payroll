@@ -1,6 +1,7 @@
 defmodule PayrollWeb.AttendanceController do
   use PayrollWeb, :controller
   require Logger
+  import Ecto.Query, only: [from: 2]
 
   alias Payroll.{Attendance, HR, Notifications, Repo, Scope}
 
@@ -220,6 +221,150 @@ defmodule PayrollWeb.AttendanceController do
   end
 
   @doc """
+  Team check-in — owner/admin uses ONE shared phone (logged in as
+  themselves) to mark attendance for any employee in their company.
+  The selfie + GPS captured comes from that phone in real time; each
+  employee walks up, takes their selfie, marks attendance, hands the
+  phone back. Used in kitchens where not every employee has their
+  own smartphone.
+
+  Body (multipart):
+    employee_id  — required, must belong to admin's company
+    selfie       — image file (camera capture)
+    latitude     — required
+    longitude    — required
+    accuracy     — optional
+    late_reason  — optional, only relevant on check-in
+
+  Same downstream cascade as the per-user check-in: late stamp,
+  auto-shift detection, auto-checkout cron eligibility, snapshot SMS,
+  dashboard. Just a different entry point.
+
+  POST /api/v1/admin/attendance/check-in
+  """
+  def admin_check_in(%{assigns: %{scope: scope}} = conn, params) do
+    if not can_team_checkin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_or_kiosk_only"})
+    else
+      do_admin_attendance(conn, scope, params, :in)
+    end
+  end
+
+  @doc """
+  Team check-out — companion to admin_check_in/2.
+  POST /api/v1/admin/attendance/check-out
+  """
+  def admin_check_out(%{assigns: %{scope: scope}} = conn, params) do
+    if not can_team_checkin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_or_kiosk_only"})
+    else
+      do_admin_attendance(conn, scope, params, :out)
+    end
+  end
+
+  # Either an admin/owner user, OR a kiosk-mode device user (dedicated
+  # phone left at an entrance). Kiosk-mode users are not regular admins
+  # — they only get permission to call THIS specific endpoint pair.
+  # Every other admin route still gates on Scope.admin?/1 alone.
+  defp can_team_checkin?(scope) do
+    Scope.admin?(scope) or (scope.user && Map.get(scope.user, :kiosk_mode) == true)
+  end
+
+  defp do_admin_attendance(conn, scope, params, kind) do
+    company_id = Scope.company_id(scope)
+    target_id = parse_int(params["employee_id"])
+
+    cond do
+      is_nil(target_id) ->
+        conn |> put_status(:unprocessable_entity) |> json(%{error: "employee_id is required"})
+
+      not employee_in_company?(target_id, company_id) ->
+        conn |> put_status(:forbidden) |> json(%{error: "employee_not_in_your_company"})
+
+      true ->
+        with {:ok, attrs} <- attendance_attrs(params, target_id, kind) do
+          # Append an audit note so admin can tell shared-phone marked
+          # rows apart from individual-app marked rows. Doesn't change
+          # any downstream behaviour.
+          attrs =
+            Map.update(attrs, "note", "[marked via team check-in]", fn existing ->
+              "[marked via team check-in]" <>
+                if(is_binary(existing) and existing != "", do: " " <> existing, else: "")
+            end)
+
+          result =
+            case kind do
+              :in -> Payroll.Attendance.check_in(target_id, attrs)
+              :out -> Payroll.Attendance.check_out(target_id, attrs)
+            end
+
+          case result do
+            {:ok, log} ->
+              # Fire the same late-check-in admin notification as the
+              # per-user app does. Without this, kiosk/team-checkin
+              # late marks would land in /admin/attendance silently
+              # — admin wouldn't get the bell-icon ping. See
+              # spawn_notify_late_checkin/3 below.
+              if kind == :in do
+                auto_half_day? =
+                  log.review_status == "half_day" and
+                    is_binary(log.late_reason) and log.late_reason != ""
+
+                needs_review? =
+                  log.review_status == "pending" and
+                    is_binary(log.late_reason) and log.late_reason != ""
+
+                if needs_review? or auto_half_day? do
+                  emp = Repo.get(Payroll.HR.Employee, target_id)
+                  if emp, do: spawn_notify_late_checkin(scope, emp, log)
+                end
+              end
+
+              conn |> put_status(:created) |> json(%{data: render_log(log)})
+
+            {:error, {:already_checked_in, _}} ->
+              conn |> put_status(:conflict) |> json(%{error: "already_checked_in"})
+
+            {:error, {:already_completed_today, _}} ->
+              conn |> put_status(:conflict) |> json(%{error: "already_completed_today"})
+
+            {:error, :not_checked_in} ->
+              conn |> put_status(:conflict) |> json(%{error: "not_checked_in"})
+
+            {:error, :weekly_off} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: "weekly_off"})
+
+            {:error, :company_holiday} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: "company_holiday"})
+
+            {:error, reason} when is_atom(reason) ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: Atom.to_string(reason)})
+
+            {:error, %{kind: :validation, message: msg}} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
+
+            {:error, %Ecto.Changeset{} = cs} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+
+            {:error, other} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(other)})
+          end
+        else
+          {:error, %{kind: :validation, message: msg}} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
+        end
+    end
+  end
+
+  defp employee_in_company?(employee_id, company_id) do
+    Repo.exists?(
+      from(e in Payroll.HR.Employee,
+        where: e.id == ^employee_id and e.company_id == ^company_id
+      )
+    )
+  end
+
+  @doc """
   Read-only "daily roll call" — list all employees with their attendance
   status for a given date. Viewable by owner/admin/hr (HR gets read
   access after the 2026-05-26 ask for Om to see attendance team-wide);
@@ -228,7 +373,14 @@ defmodule PayrollWeb.AttendanceController do
   GET /api/v1/admin/attendance/roll-call?date=2026-05-07
   """
   def roll_call(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.viewer?(scope) do
+    # Kiosk devices also read the roll-call so they can show today's
+    # check-in status per employee on the picker (so a fresh employee
+    # sees only "Check In" and an already-checked-in one sees only
+    # "Check Out"). Same kiosk_mode flag as /employees + the team
+    # check-in endpoints. See PayrollWeb.AttendanceController.can_team_checkin?/1.
+    can_view = Scope.viewer?(scope) or (scope.user && Map.get(scope.user, :kiosk_mode) == true)
+
+    if not can_view do
       conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       date =
@@ -474,6 +626,12 @@ defmodule PayrollWeb.AttendanceController do
       <div class="actions no-print">
         <button onclick="window.print()">🖨️ Save as PDF</button>
         <button onclick="window.close()">Close</button>
+        <div class="print-hint">
+          Tip — in the print dialog, set
+          <strong>Layout: Landscape</strong> and
+          <strong>Destination: Save as PDF</strong> for the cleanest
+          download.
+        </div>
       </div>
       <div class="page">
         <header>
@@ -490,28 +648,30 @@ defmodule PayrollWeb.AttendanceController do
           </div>
         </header>
 
-        <table class="data summary">
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Name</th>
-              <th>Team</th>
-              <th>Worked</th>
-              <th>Half</th>
-              <th>Absent</th>
-              <th>Leaves</th>
-              <th>Pending</th>
-              <th>Late</th>
-              <th>Hours</th>
-              <th>Avg In</th>
-              <th>WD</th>
-              <th>Att %</th>
-            </tr>
-          </thead>
-          <tbody>
-            #{body_rows}
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="data summary">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Name</th>
+                <th>Team</th>
+                <th>Worked</th>
+                <th>Half</th>
+                <th>Absent</th>
+                <th>Leaves</th>
+                <th>Pending</th>
+                <th>Late</th>
+                <th>Hours</th>
+                <th>Avg In</th>
+                <th>WD</th>
+                <th>Att %</th>
+              </tr>
+            </thead>
+            <tbody>
+              #{body_rows}
+            </tbody>
+          </table>
+        </div>
 
         <footer>
           <span class="muted">Generated #{Date.to_iso8601(Date.utc_today())} · Amigo Payroll</span>
@@ -599,33 +759,42 @@ defmodule PayrollWeb.AttendanceController do
           </div>
         </header>
 
-        <table class="data detail">
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Code</th>
-              <th>Name</th>
-              <th>Team</th>
-              <th>Status</th>
-              <th>Check-in</th>
-              <th>Check-out</th>
-              <th>Hours</th>
-              <th>Late (min)</th>
-              <th>Reason</th>
-            </tr>
-          </thead>
-          <tbody>
-            #{body_rows}
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="data detail">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Code</th>
+                <th>Name</th>
+                <th>Team</th>
+                <th>Status</th>
+                <th>Check-in</th>
+                <th>Check-out</th>
+                <th>Hours</th>
+                <th>Late (min)</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              #{body_rows}
+            </tbody>
+          </table>
+        </div>
 
         <footer>
           <span class="muted">Generated #{Date.to_iso8601(Date.utc_today())} · Amigo Payroll</span>
         </footer>
       </div>
 
+      <!--
+        Auto-print removed 2026-05-26 (matches summary view) — the
+        client-fired window.print() was opening the print modal too
+        fast and the parent Next.js tab appeared to freeze. The
+        prominent "Save as PDF" button at the top of the page is the
+        replacement.
+      -->
       <script>
-        window.addEventListener("load", () => setTimeout(() => window.print(), 400));
+        void 0;
       </script>
     </body>
     </html>
@@ -677,11 +846,19 @@ defmodule PayrollWeb.AttendanceController do
         width: 100%;
         border-collapse: collapse;
         font-size: 11px;
+        /* table-layout: auto lets columns size to their longest cell,
+           and white-space: nowrap below prevents the dreaded
+           character-per-line wrapping when many narrow columns are
+           crammed into a single page (which made the PDF look like
+           every cell had rotated text). */
+        table-layout: auto;
       }
       table.data th, table.data td {
-        padding: 8px 10px;
+        padding: 6px 8px;
         text-align: left;
         border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap;
+        vertical-align: middle;
       }
       table.data thead th {
         background: #f1f5f9;
@@ -691,6 +868,7 @@ defmodule PayrollWeb.AttendanceController do
         font-size: 10px;
         letter-spacing: 0.5px;
         border-bottom: 2px solid #cbd5e1;
+        white-space: nowrap;
       }
       table.data tbody tr:nth-child(even) { background: #f8fafc; }
       .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -739,11 +917,51 @@ defmodule PayrollWeb.AttendanceController do
       .actions button:last-child { background: #475569; }
       .actions button:last-child:hover { background: #334155; }
 
+      .print-hint {
+        margin-top: 8px;
+        font-size: 11px;
+        color: #475569;
+        max-width: 520px;
+        margin-left: auto;
+        margin-right: auto;
+        line-height: 1.4;
+      }
+      .print-hint strong { color: #0f172a; }
+
+      /* Horizontal scroll on screen so the on-screen view never
+         squishes the table (which is what produced the
+         character-per-line "rotated" look in earlier PDFs when the
+         user hit print without switching to landscape). In print
+         the wrapper is unwrapped via @media print below. */
+      .table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+
       @media print {
-        body { background: white; padding: 0; font-size: 10px; }
-        .page { box-shadow: none; border-radius: 0; max-width: none; padding: 16px; }
+        body { background: white; padding: 0; font-size: 9px; }
+        .page { box-shadow: none; border-radius: 0; max-width: none; padding: 8px 10px; }
         .no-print { display: none !important; }
-        @page { margin: 0.5in; size: A4 landscape; }
+        .table-wrap { overflow-x: visible; }
+        /* Shrink table chrome further in print to claw back horizontal
+           room — 13 columns is a lot to fit on a single A4 sheet, even
+           in landscape. */
+        table.data { font-size: 9px; }
+        table.data th, table.data td { padding: 3px 5px; }
+        table.data thead th { font-size: 8px; letter-spacing: 0.3px; }
+        .mono { font-size: 9px; }
+        header { padding-bottom: 8px; margin-bottom: 10px; }
+        h1 { font-size: 14px; }
+        .brand-mark { width: 28px; height: 28px; font-size: 16px; border-radius: 6px; }
+        footer { margin-top: 8px; padding-top: 6px; font-size: 8px; }
+        /* size: A4 landscape forces the PDF page orientation regardless
+           of the user's print-dialog default. The browser still shows a
+           Portrait/Landscape toggle in the print preview, but the page
+           dimensions reported to the layout engine come from this
+           directive, so the table fits and no character-wrapping
+           happens. */
+        @page { margin: 0.35in; size: A4 landscape; }
       }
     </style>
     """

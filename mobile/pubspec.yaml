@@ -21,8 +21,23 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # 2026-05-26 → 1.2.1+4 (clear permission dialog on check-in
 # failure). Bumped 2026-05-26 → 1.2.2+5 (new late-reason preset
 # "Came on time, forgot to mark attendance" — the manager flagged
-# this as the most common reason in the kitchen team).
-version: 1.2.2+5
+# this as the most common reason in the kitchen team). Bumped
+# 2026-05-27 → 1.2.3+6 (fix: camera permission now requested via
+# permission_handler before opening the camera — the manifest
+# declares CAMERA so the runtime grant is mandatory; previously
+# pickImage silently failed and the "open settings" dialog looped
+# even when camera was already allowed. Also: resilient GPS fix
+# falls back to last-known position on timeout). Bumped 2026-05-27
+# → 1.2.4+7 (fix: Notifications screen now respects dark mode — cards
+# were rendering as white blocks with unreadable text on the dark
+# scaffold). Bumped 2026-05-28 → 1.2.5+8 (Play Store rejected 1.2.4+7 for
+# "broken functionality / incorrect placeholder content" — the reviewer
+# saw garbled strings like "Acquaintance failed [504]" from the Gemini
+# auto-translate fallback + raw status-code errors. Disabled the Gemini
+# fallback in i18n.dart so unknown strings stay English; softened
+# api.dart's default error to a user-friendly "Couldn't load. Please
+# try again." — no raw HTTP codes surface to users now).
+version: 1.2.5+8
 
 environment:
   sdk: ^3.6.2
@@ -50,8 +65,7 @@ dependencies:
   table_calendar: ^3.1.2
   fl_chart: ^0.69.2
   url_launcher: ^6.3.1
-  # Reads the installed APK's version + build number so the
-  # UpdateChecker can compare it against /uploads/app/version.json.
+  # Reads the installed app's version + build number.
   package_info_plus: ^8.1.1
 
   # Firebase Cloud Messaging — the app receives shift-start push

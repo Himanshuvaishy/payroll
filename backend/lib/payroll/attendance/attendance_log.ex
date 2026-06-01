@@ -41,6 +41,14 @@ defmodule Payroll.Attendance.AttendanceLog do
     # 5h after the late check-in.
     field :alert_sent_at, :utc_datetime
 
+    # Cutoff (HH:MM) that was in effect when the check-in landed. Frozen
+    # here so future edits to the shifts table can't retroactively flip
+    # this row from "late" to "on time" (or vice versa). See migration
+    # 20260529100000_add_late_after_at_check_in_to_attendance_logs.
+    # Nullable so older rows pre-migration / pre-backfill keep working
+    # via the fallback in Dashboard.late?/2.
+    field :late_after_at_check_in, :string
+
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :reviewed_by, Payroll.Accounts.User, foreign_key: :reviewed_by_user_id
 
@@ -57,7 +65,8 @@ defmodule Payroll.Attendance.AttendanceLog do
     :check_in_longitude,
     :check_in_location_accuracy,
     :review_status,
-    :late_reason
+    :late_reason,
+    :late_after_at_check_in
   ]
 
   @check_out_fields [

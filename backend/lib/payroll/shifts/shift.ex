@@ -21,6 +21,23 @@ defmodule Payroll.Shifts.Shift do
     field :end_time, :string
     field :sort_order, :integer, default: 0
     field :active, :boolean, default: true
+    # NULL → regular recurring shift. Set → one-day "event shift",
+    # valid ONLY on that calendar date. See migration
+    # 20260528120000_add_event_date_to_shifts for the rationale.
+    field :event_date, :date
+
+    # When Payroll.EventSnapshotCron fired the auto-snapshot for this
+    # event shift's check-in / check-out moments. NULL until fired.
+    # Prevents the every-5-min cron from re-dispatching on subsequent
+    # ticks. See migration 20260529120000.
+    field :snapshot_check_in_fired_at, :utc_datetime
+    field :snapshot_check_out_fired_at, :utc_datetime
+
+    # Owner-chosen IST clock time at which the snapshot should fire
+    # (HH:MM). NULL ⇒ fall back to start_time + 1h / end_time + 1h.
+    # See migration 20260529130000.
+    field :check_in_snapshot_at, :string
+    field :check_out_snapshot_at, :string
 
     belongs_to :company, Payroll.Accounts.Company
 
@@ -28,7 +45,9 @@ defmodule Payroll.Shifts.Shift do
   end
 
   @required ~w(company_id code name start_time late_after_time end_time)a
-  @optional ~w(emoji sort_order active)a
+  @optional ~w(emoji sort_order active event_date
+               snapshot_check_in_fired_at snapshot_check_out_fired_at
+               check_in_snapshot_at check_out_snapshot_at)a
 
   def changeset(shift, attrs) do
     shift
@@ -44,6 +63,12 @@ defmodule Payroll.Shifts.Shift do
       message: "must be HH:MM (24-hour)"
     )
     |> validate_format(:end_time, hhmm_regex(),
+      message: "must be HH:MM (24-hour)"
+    )
+    |> validate_format(:check_in_snapshot_at, hhmm_regex(),
+      message: "must be HH:MM (24-hour)"
+    )
+    |> validate_format(:check_out_snapshot_at, hhmm_regex(),
       message: "must be HH:MM (24-hour)"
     )
     |> validate_time_ordering()

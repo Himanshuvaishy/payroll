@@ -4,15 +4,6 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <!--
-      Required for the in-app auto-update flow. When the user taps
-      "Update now" in the UpdateAvailableSheet, we hand off the APK URL
-      to the system browser (via url_launcher). Chrome downloads the
-      file and offers "Install" via Android's PackageInstaller, which
-      consumes this permission. Without it, Android 8+ blocks the
-      "install from this source" dialog and the user gets a dead end.
-    -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.location" android:required="false"/>
 

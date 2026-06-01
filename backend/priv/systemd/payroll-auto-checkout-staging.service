@@ -1,0 +1,24 @@
+[Unit]
+Description=Payroll STAGING: auto-close forgotten attendance logs (every 15 min)
+After=payroll-backend-staging.service
+Requires=payroll-backend-staging.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/payroll-staging/backend
+EnvironmentFile=/opt/payroll-staging.env
+# Each tick scans all attendance_logs where check_in_at IS NOT NULL
+# AND check_out_at IS NULL, and stamps check_out_at = shift_end_time
+# on those whose shift_end + 3h grace has passed. Idempotent: a
+# closed log won't be touched again. The audit note "[auto-closed:
+# forgot to check out · TIMESTAMP]" is appended so admin can tell
+# this row was auto-closed vs. real tap-out.
+#
+# This timer is STAGING-ONLY (Shashank disabled the prod equivalent
+# 2026-05-27 — see Payroll.AutoCheckout @moduledoc). Once we're past
+# Play Store review and the staging behaviour is validated, the prod
+# timer payroll-auto-checkout.timer can be re-enabled to match.
+ExecStart=/opt/payroll-staging/backend/_build/prod/rel/payroll/bin/payroll rpc 'Payroll.AutoCheckout.close_overdue()'
+StandardOutput=journal
+StandardError=journal

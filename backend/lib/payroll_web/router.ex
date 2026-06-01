@@ -15,6 +15,12 @@ defmodule PayrollWeb.Router do
     plug PayrollWeb.Plugs.TaskManagerAuth
   end
 
+  # Anonymous public endpoints that have a side effect (e.g. send an SMS) and
+  # therefore need abuse protection. Per-IP, 5 requests / minute.
+  pipeline :public_throttled do
+    plug PayrollWeb.Plugs.RateLimit, max: 5, window_ms: 60_000
+  end
+
   scope "/api/v1", PayrollWeb do
     pipe_through :api
 
@@ -53,6 +59,32 @@ defmodule PayrollWeb.Router do
     get "/attendance", PublicApiController, :attendance
   end
 
+  # Public, rate-limited account-deletion request (no auth) — backs the
+  # /account-deletion web page required by Google Play's account-deletion
+  # policy. Notifies the team by SMS; no account is modified automatically.
+  scope "/api/v1", PayrollWeb do
+    pipe_through [:api, :public_throttled]
+
+    post "/account-deletion-requests", AccountDeletionController, :create
+  end
+
+  # ---------------------------------------------------------------------
+  # KIOSK MODE — shared-phone attendance flow
+  # ---------------------------------------------------------------------
+  # No bearer-user auth; instead the kiosk app sends a kiosk_token in
+  # `Authorization: Bearer <token>`. The KioskController's own
+  # `authenticate_kiosk` plug resolves the token to a company. Each
+  # request also carries an employee_id + their 4-digit PIN, verified
+  # in Payroll.Kiosk.verify_pin/2. Failed attempts trigger a lockout
+  # window. See backend/lib/payroll/kiosk.ex for the full design.
+  scope "/api/v1/kiosk", PayrollWeb do
+    pipe_through :api
+
+    get "/roster", KioskController, :roster
+    post "/check-in", KioskController, :check_in
+    post "/check-out", KioskController, :check_out
+  end
+
   scope "/api/v1", PayrollWeb do
     pipe_through [:api, :authenticated]
 
@@ -86,6 +118,41 @@ defmodule PayrollWeb.Router do
     patch "/shifts/:id", ShiftController, :update
     put "/shifts/:id", ShiftController, :update
     delete "/shifts/:id", ShiftController, :delete
+
+    # One-day "event shifts" — custom timings for a particular date
+    # with explicitly assigned employees. Added 2026-05-28 per Shashank.
+    # See Payroll.Shifts.create_event_shift/2 for the rationale.
+    get "/shift-events", ShiftEventController, :index
+    post "/shift-events", ShiftEventController, :create
+    delete "/shift-events/:id", ShiftEventController, :delete
+
+    # Team Check-In — accepts owner/admin users AND kiosk-mode device
+    # users. The kiosk_mode flag is set on a User row (see migration
+    # 20260601200000_add_kiosk_mode_to_users); when true, the user
+    # logs in normally via OTP and lands on /kiosk-mode in the web UI
+    # but can still call THESE endpoints to mark attendance. See
+    # PayrollWeb.AttendanceController.admin_check_in/2.
+    post "/admin/attendance/check-in", AttendanceController, :admin_check_in
+    post "/admin/attendance/check-out", AttendanceController, :admin_check_out
+
+    # Manage which users are "kiosk devices" (phones left at entrances).
+    # Owner/admin only. See PayrollWeb.AdminDeviceController.
+    get "/admin/devices", AdminDeviceController, :index
+    post "/admin/devices", AdminDeviceController, :create
+    put "/admin/devices/:user_id/kiosk-mode", AdminDeviceController, :update
+    delete "/admin/devices/:user_id", AdminDeviceController, :delete
+
+    # Kiosk Mode (DORMANT) — earlier shared-device design that used a
+    # separate kiosk_token + per-employee PIN. Replaced by the simpler
+    # Team Check-In above (owner is already authenticated, no extra
+    # token / PIN needed). Routes kept temporarily for the dev test
+    # fixtures; safe to delete in a later cleanup along with the
+    # kiosk_tokens / employee_pins tables.
+    get "/admin/kiosks", AdminKioskController, :index
+    post "/admin/kiosks", AdminKioskController, :create
+    delete "/admin/kiosks/:id", AdminKioskController, :delete
+    put "/admin/employees/:id/pin", AdminKioskController, :set_pin
+    delete "/admin/employees/:id/pin", AdminKioskController, :remove_pin
 
     get "/documents", DocumentController, :index
     post "/documents", DocumentController, :create

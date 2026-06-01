@@ -311,7 +311,7 @@ export default function ApprovalsPage() {
                             : ""}
                         </span>
                         <span>·</span>
-                        <span>{l.days} day(s)</span>
+                        <span>{fmtDays(l.days)} day(s)</span>
                       </>
                     }
                     secondary={l.reason}
@@ -370,7 +370,7 @@ export default function ApprovalsPage() {
                           {formatIndianDate(l.start_date)} → {formatIndianDate(l.end_date)}
                         </span>
                         <span>·</span>
-                        <span>{l.days} day(s)</span>
+                        <span>{fmtDays(l.days)} day(s)</span>
                       </>
                     }
                     secondary={l.reason}
@@ -580,6 +580,19 @@ function Tile({
       <div className="mt-1 text-2xl font-semibold">{value}</div>
     </div>
   );
+}
+
+// Backend ships leave.days as a Decimal-string ("1.0", "1.50") for
+// some rows and as an int-string ("1") for others. fmtDays normalises
+// both to a single human-readable form: "1", "1.5", "0.5". Same helper
+// also lives in /admin/employees/[id]/page.tsx — both spots are kept
+// in-file deliberately so there's no shared-util file to bikeshed.
+function fmtDays(n: number | string | null | undefined): string {
+  if (n == null) return "0";
+  const num = typeof n === "number" ? n : parseFloat(n);
+  if (!Number.isFinite(num)) return "0";
+  if (Number.isInteger(num)) return String(num);
+  return String(parseFloat(num.toFixed(2)));
 }
 
 function Section({

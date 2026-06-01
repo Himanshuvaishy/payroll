@@ -116,7 +116,11 @@ defmodule Payroll.Reports do
             work_date: l.work_date,
             check_in_at: l.check_in_at,
             late_reason: l.late_reason,
-            review_status: l.review_status
+            review_status: l.review_status,
+            # Pulled in so classify_logs/5 can use each log's frozen
+            # cutoff rather than the live one (added 2026-05-29 for the
+            # late-report-immutability fix).
+            late_after_at_check_in: l.late_after_at_check_in
           }
         )
         |> Repo.all()
@@ -253,7 +257,13 @@ defmodule Payroll.Reports do
   defp classify_logs(scope, emp, logs, overrides, cache_agent) do
     Enum.reduce(logs, {[], 0}, fn log, {lates_acc, mins_acc} ->
       effective_shift = Map.get(overrides, log.work_date, emp.shift)
-      late_after = get_or_cache_late_after(scope, effective_shift, cache_agent)
+      live_late_after = get_or_cache_late_after(scope, effective_shift, cache_agent)
+
+      # Prefer the cutoff frozen on the log at check-in time — that's
+      # what locks the lateness judgment against later shifts-table
+      # edits. Fall back to the live cutoff only for pre-migration
+      # rows that pre-date the backfill (i.e. nil column).
+      cutoff = log.late_after_at_check_in || live_late_after
 
       cond do
         # Skip auto-marked absences. The attendance cron drops a
@@ -270,8 +280,8 @@ defmodule Payroll.Reports do
             String.starts_with?(log.late_reason, "Auto-marked") ->
           {lates_acc, mins_acc}
 
-        Dashboard.late?(log.check_in_at, late_after) ->
-          minutes_late = minutes_past_cutoff(log.check_in_at, late_after)
+        Dashboard.late?(log.check_in_at, cutoff) ->
+          minutes_late = minutes_past_cutoff(log.check_in_at, cutoff)
 
           late_log =
             log

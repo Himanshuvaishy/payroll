@@ -1,0 +1,10 @@
+[Unit]
+Description=Run tech-team check-out snapshot at 13:30 UTC (19:00 IST)
+
+[Timer]
+OnCalendar=*-*-* 13:30:00 UTC
+Persistent=true
+Unit=payroll-snapshot-tech-out.service
+
+[Install]
+WantedBy=timers.target

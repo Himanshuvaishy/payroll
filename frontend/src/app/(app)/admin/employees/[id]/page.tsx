@@ -320,6 +320,12 @@ export default function EmployeeDetailPage({
         }
       />
 
+      {/* KioskPinPanel removed — replaced by simpler Team Check-In flow
+          at /admin/team-checkin (owner stays logged in, no PIN). The
+          panel component is still defined below for now but no longer
+          mounted; safe to delete in a later cleanup along with the
+          kiosk_tokens / employee_pins tables. */}
+
       {lifetime && (
         <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-6 shadow-sm">
           <div className="mb-4 flex items-baseline justify-between">
@@ -426,10 +432,15 @@ export default function EmployeeDetailPage({
                           </td>
                           <td className="py-2 pr-3">{l.leave_type?.name || "—"}</td>
                           <td className="py-2 pr-3 text-right tabular-nums">
-                            {l.days}
+                            {/* fmtDays normalises mixed int / decimal output
+                                from the backend — some rows come back as
+                                `1`, others as `1.0` depending on the leave's
+                                origin row type. fmtDays makes them all read
+                                consistently ("1", "1.5", "0.5"). */}
+                            {fmtDays(l.days)}
                             {l.lop_days && Number(l.lop_days) > 0 ? (
                               <span className="ml-1 text-[10px] text-rose-700 dark:text-rose-300">
-                                ({l.lop_days} LOP)
+                                ({fmtDays(l.lop_days)} LOP)
                               </span>
                             ) : null}
                           </td>
@@ -1100,6 +1111,194 @@ function EditField({
   );
 }
 
+// Kiosk Mode PIN management panel. Sits under the page header so it's
+// the first admin action visible. Set / reset / remove a 4-digit PIN
+// the employee enters on the shared kiosk device. See backend
+// PayrollWeb.AdminKioskController + Payroll.Kiosk.set_pin/3.
+function KioskPinPanel({
+  employeeId,
+  employeeName,
+}: {
+  employeeId: number;
+  employeeName: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [pin, setPin] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    if (!/^\d{4,6}$/.test(pin)) {
+      setMsg({ kind: "err", text: "PIN must be 4–6 digits." });
+      return;
+    }
+    if (pin !== confirm) {
+      setMsg({ kind: "err", text: "PINs don't match." });
+      return;
+    }
+    setBusy(true);
+    try {
+      await api(`/admin/employees/${employeeId}/pin`, {
+        method: "PUT",
+        body: { pin },
+      });
+      setMsg({ kind: "ok", text: `PIN set for ${employeeName}. They can now use the kiosk.` });
+      setPin("");
+      setConfirm("");
+      setEditing(false);
+    } catch (e) {
+      setMsg({
+        kind: "err",
+        text: e instanceof Error ? e.message : "Could not set PIN",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (
+      !window.confirm(
+        `Remove kiosk PIN for ${employeeName}? They won't be able to mark attendance from the shared kiosk until you set it again.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api(`/admin/employees/${employeeId}/pin`, { method: "DELETE" });
+      setMsg({ kind: "ok", text: "PIN removed." });
+    } catch (e) {
+      setMsg({
+        kind: "err",
+        text: e instanceof Error ? e.message : "Could not remove PIN",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            📱 Kiosk PIN
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Set a 4–6 digit PIN this employee enters on the shared kiosk
+            device when marking attendance. See{" "}
+            <Link href="/admin/kiosk" className="text-indigo-600 dark:text-indigo-400 hover:underline">
+              Kiosk Mode setup
+            </Link>
+            .
+          </p>
+        </div>
+        {!editing && (
+          <div className="flex gap-2">
+            <button
+              onClick={() => {
+                setEditing(true);
+                setMsg(null);
+              }}
+              disabled={busy}
+              className="rounded-lg border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 disabled:opacity-50"
+            >
+              Set / reset PIN
+            </button>
+            <button
+              onClick={remove}
+              disabled={busy}
+              className="text-xs text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-50"
+            >
+              Remove
+            </button>
+          </div>
+        )}
+      </div>
+
+      {editing && (
+        <form onSubmit={save} className="mt-4 space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                New PIN
+              </span>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="\d*"
+                maxLength={6}
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono tracking-widest"
+                autoFocus
+                required
+              />
+              <span className="mt-0.5 block text-[10px] text-slate-500">
+                4–6 digits only.
+              </span>
+            </label>
+            <label className="block">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                Confirm PIN
+              </span>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="\d*"
+                maxLength={6}
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ""))}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono tracking-widest"
+                required
+              />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(false);
+                setPin("");
+                setConfirm("");
+                setMsg(null);
+              }}
+              disabled={busy}
+              className="text-xs text-slate-600 dark:text-slate-400 hover:underline disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+            >
+              {busy ? "Saving…" : "Save PIN"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {msg && (
+        <div
+          className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
+            msg.kind === "ok"
+              ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200"
+              : "border-rose-300 bg-rose-50 dark:bg-rose-950/30 text-rose-800 dark:text-rose-200"
+          }`}
+        >
+          {msg.text}
+        </div>
+      )}
+    </section>
+  );
+}
+
 // Format a day count for the lifetime tiles. Backend serialises
 // Decimal as a string like "204.16666666666666" or "6.833333333333333";
 // shown as-is the UI looks like a calculator threw up. fmtDays
@@ -1678,8 +1877,40 @@ function RecentAttendanceCard({
                         hour: "2-digit",
                         minute: "2-digit",
                       })
+                    ) : l.late_reason &&
+                      l.late_reason.startsWith("Auto-marked") ? (
+                      // Cron-generated absence placeholder (no human
+                      // touched it). Different from an admin-clicked
+                      // Present/Half — labelled separately so the
+                      // viewer doesn't think Divya manually marked
+                      // someone absent when really the 23:59 day-close
+                      // job did. Tone amber to convey "system noticed
+                      // the gap" rather than slate (admin action).
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 text-[10px] text-amber-800 dark:text-amber-300"
+                        title="Day-close cron at 23:59 IST recorded this absence — no one checked in and no leave was filed."
+                      >
+                        <span className="uppercase tracking-wider font-semibold">
+                          Auto-absent
+                        </span>
+                        {l.inserted_at && (
+                          <span className="font-normal normal-case">
+                            ·{" "}
+                            {new Date(l.inserted_at).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        )}
+                      </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400">
+                      // No selfie + no auto-marked reason = a real
+                      // admin clicked one of the status buttons on
+                      // /admin/attendance (Present / Half / Absent).
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400"
+                        title="An admin clicked Present / Half / Absent for this date — no selfie check-in happened."
+                      >
                         <span className="uppercase tracking-wider font-semibold">
                           Admin-marked
                         </span>

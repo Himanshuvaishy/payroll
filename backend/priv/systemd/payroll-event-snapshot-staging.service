@@ -1,0 +1,17 @@
+[Unit]
+Description=Payroll STAGING: fire event-shift auto-snapshots (every 5 min tick)
+After=payroll-backend-staging.service
+Requires=payroll-backend-staging.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/payroll-staging/backend
+EnvironmentFile=/opt/payroll-staging.env
+# Each tick walks active event shifts where event_date = IST today,
+# and fires the check-in / check-out snapshot at start_time + 1h /
+# end_time + 1h respectively. `snapshot_check_*_fired_at` columns
+# prevent double-firing.
+ExecStart=/opt/payroll-staging/backend/_build/prod/rel/payroll/bin/payroll rpc 'Payroll.EventSnapshotCron.tick()'
+StandardOutput=journal
+StandardError=journal

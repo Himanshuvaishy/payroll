@@ -16,6 +16,12 @@ type InviteData = {
   department?: { name: string };
   designation?: { title: string };
   expires_at: string;
+  // True when the invitee's email/phone matches an existing user in
+  // the system (typically: they already work at another company on the
+  // same Amigo's PayRoll deployment). Accepting just attaches a new
+  // membership to that user — their existing password is unchanged
+  // and any password typed into the form below is ignored server-side.
+  existing_user?: boolean;
 };
 
 type AcceptResponse = {
@@ -151,10 +157,26 @@ export default function InvitePage({
           <div className="font-mono text-slate-900 dark:text-slate-100">{inv.email || inv.phone || "—"}</div>
         </div>
 
+        {/* Multi-org notice: the same email/phone already has an account.
+            Accepting just attaches another membership; existing password
+            stays the same. The password field below is still required
+            (form validation), but the value is ignored server-side for
+            existing users. We surface the message so the invitee isn't
+            confused into thinking we're about to overwrite their password. */}
+        {inv.existing_user && (
+          <div className="mb-6 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-xs leading-relaxed text-emerald-800 dark:text-emerald-200">
+            <div className="font-semibold mb-1">✓ Existing account detected</div>
+            We found an account with this {inv.email ? "email" : "phone"}.
+            Accepting will add <span className="font-medium">{inv.company.name}</span> to
+            your profile alongside your current company. Your existing
+            password stays the same — anything you type below is ignored.
+          </div>
+        )}
+
         <form onSubmit={submit} className="space-y-4">
           <label className="block">
             <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-              Set your password *
+              {inv.existing_user ? "Confirm (any 8+ chars, ignored)" : "Set your password *"}
             </span>
             <div className="mt-1">
               <PasswordInput
@@ -190,7 +212,7 @@ export default function InvitePage({
             disabled={busy}
             className="w-full rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:opacity-60"
           >
-            {busy ? "Setting up…" : "Accept & sign in"}
+            {busy ? "Setting up…" : inv.existing_user ? "Accept & add to my profile" : "Accept & sign in"}
           </button>
         </form>
       </div>

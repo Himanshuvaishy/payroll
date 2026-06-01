@@ -13,7 +13,7 @@ defmodule PayrollWeb.InvitationController do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       json(conn, %{
-        data: Enum.map(Invitations.list_for_company(scope), &render/1)
+        data: Enum.map(Invitations.list_for_company(scope), &render_inv/1)
       })
     end
   end
@@ -22,7 +22,7 @@ defmodule PayrollWeb.InvitationController do
     if not Scope.admin?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
-      case validate_invite_uniqueness(params) do
+      case validate_invite_uniqueness(scope, params) do
         :ok ->
           case Invitations.create(scope, params) do
             {:ok, inv} ->
@@ -69,7 +69,7 @@ defmodule PayrollWeb.InvitationController do
               %{ok: false, status: "failed", reason: "phone is required", row: row}
 
             true ->
-              case validate_invite_uniqueness(%{"phone" => phone}) do
+              case validate_invite_uniqueness(scope, %{"phone" => phone}) do
                 {:error, _f, _msg} ->
                   %{ok: false, status: "skipped", reason: "duplicate phone", row: row}
 
@@ -135,7 +135,26 @@ defmodule PayrollWeb.InvitationController do
     |> Enum.map_join(", ", fn {field, msgs} -> "#{field}: #{Enum.join(msgs, ", ")}" end)
   end
 
-  defp validate_invite_uniqueness(params) do
+  # Multi-org-friendly invite gate. Previously this rejected any phone /
+  # email that matched an existing user anywhere in the system — which
+  # blocked the standard SaaS pattern of inviting a user who already
+  # works at a different company. The DB + business logic actually
+  # support multi-org (memberships table allows one user across many
+  # companies, Invitations.accept/2 reuses an existing user record by
+  # design). So we only block when the duplicate is at THIS company:
+  #
+  #   - already a (live) member of this company  → reject
+  #   - already has a pending invite at this company → reject
+  #   - same phone/email exists elsewhere in the system → ALLOW.
+  #     Accept flow attaches a second membership to that same user.
+  #
+  # Pending-invite check is also scoped per company so Owner A's open
+  # invite to phone X doesn't block Owner B from inviting phone X to
+  # her company. The invitee just receives two invite SMS messages and
+  # can accept whichever they want.
+  defp validate_invite_uniqueness(scope, params) do
+    company_id = Scope.company_id(scope)
+
     phone =
       (params["phone"] || "")
       |> to_string()
@@ -152,39 +171,62 @@ defmodule PayrollWeb.InvitationController do
       phone == "" and email == "" ->
         {:error, :phone, "either phone or email is required"}
 
-      phone != "" and Accounts.get_user_by_phone(phone) != nil ->
-        {:error, :phone, "is already linked to another user"}
+      phone != "" and user_in_company?(phone, :phone, company_id) ->
+        {:error, :phone, "is already a member of this company"}
 
-      phone != "" and pending_invitation_with_phone?(phone) ->
-        {:error, :phone, "is already used by another pending invitation — revoke that one first"}
+      email != "" and user_in_company?(email, :email, company_id) ->
+        {:error, :email, "is already a member of this company"}
 
-      email != "" and Accounts.get_user_by_email(email) != nil ->
-        {:error, :email, "is already linked to another user"}
+      phone != "" and pending_invitation_with_phone_in_company?(phone, company_id) ->
+        {:error, :phone, "already has a pending invite to this company — revoke that one first"}
 
-      email != "" and pending_invitation_with_email?(email) ->
-        {:error, :email, "is already used by another pending invitation — revoke that one first"}
+      email != "" and pending_invitation_with_email_in_company?(email, company_id) ->
+        {:error, :email, "already has a pending invite to this company — revoke that one first"}
 
       true ->
         :ok
     end
   end
 
-  defp pending_invitation_with_phone?(phone) do
+  # True if `identifier` (phone or email) maps to an existing user who
+  # already has a membership at `company_id`. Returns false if the user
+  # exists but is in a DIFFERENT company — that's the multi-org case
+  # we now want to allow.
+  defp user_in_company?(identifier, kind, company_id) do
+    user =
+      case kind do
+        :phone -> Accounts.get_user_by_phone(identifier)
+        :email -> Accounts.get_user_by_email(identifier)
+      end
+
+    case user do
+      nil -> false
+      %{id: user_id} -> Accounts.get_membership(company_id, user_id) != nil
+    end
+  end
+
+  defp pending_invitation_with_phone_in_company?(phone, company_id) do
     import Ecto.Query
 
     Payroll.Repo.exists?(
       from(i in Payroll.Invitations.Invitation,
-        where: i.phone == ^phone and is_nil(i.accepted_at)
+        where:
+          i.phone == ^phone and
+            i.company_id == ^company_id and
+            is_nil(i.accepted_at)
       )
     )
   end
 
-  defp pending_invitation_with_email?(email) do
+  defp pending_invitation_with_email_in_company?(email, company_id) do
     import Ecto.Query
 
     Payroll.Repo.exists?(
       from(i in Payroll.Invitations.Invitation,
-        where: i.email == ^email and is_nil(i.accepted_at)
+        where:
+          i.email == ^email and
+            i.company_id == ^company_id and
+            is_nil(i.accepted_at)
       )
     )
   end
@@ -220,6 +262,17 @@ defmodule PayrollWeb.InvitationController do
             conn |> put_status(:gone) |> json(%{error: "expired"})
 
           true ->
+            # Tell the frontend whether the invitee already has a user
+            # account (matching email OR phone) anywhere in the system.
+            # When true, the accept page shows a "We found your existing
+            # account — your current password still works; this just
+            # adds another company to your profile" notice. The actual
+            # accept handler already detects + reuses the existing user,
+            # so any password the form posts gets ignored server-side.
+            existing_user? =
+              (inv.email && Accounts.get_user_by_email(inv.email) != nil) ||
+                (inv.phone && Accounts.get_user_by_phone(inv.phone) != nil)
+
             json(conn, %{
               data: %{
                 email: inv.email,
@@ -233,7 +286,8 @@ defmodule PayrollWeb.InvitationController do
                 },
                 department: inv.department && %{name: inv.department.name},
                 designation: inv.designation && %{title: inv.designation.title},
-                expires_at: inv.expires_at
+                expires_at: inv.expires_at,
+                existing_user: existing_user? || false
               }
             })
         end

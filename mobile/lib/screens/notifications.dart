@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../i18n.dart';
+import '../theme.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -92,20 +93,42 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         itemBuilder: (_, i) {
                           final n = _items[i];
                           final read = n['read_at'] != null;
+                          // Theme-aware colors. The old code hardcoded
+                          // Colors.grey.shade50 for the read-card
+                          // background + Colors.black54 for the date,
+                          // which rendered as a glaring white card with
+                          // near-invisible text in dark mode (Shashank
+                          // 2026-05-27 repro). Now the card uses pCard
+                          // and the text uses pText/pSubText/pMuted so it
+                          // flips correctly. Read vs unread is conveyed by
+                          // the border accent + font weight, not by a
+                          // light-only background tint.
                           return Card(
-                            elevation: read ? 0 : 1,
-                            color: read ? Colors.grey.shade50 : null,
+                            elevation: 0,
+                            color: context.pCard,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: BorderSide(
+                                color: read
+                                    ? context.pBorderSoft
+                                    : kIndigo.withValues(alpha: 0.55),
+                                width: read ? 1 : 1.5,
+                              ),
+                            ),
                             child: ListTile(
                               onTap: read
                                   ? null
                                   : () => _markOne(n['id'] as int),
                               leading: Icon(
                                 _iconFor(n['kind']?.toString()),
-                                color: read ? Colors.grey : null,
+                                color: read ? context.pMuted : kIndigo,
                               ),
                               title: Text(
                                 n['title']?.toString() ?? '',
                                 style: TextStyle(
+                                  color: read
+                                      ? context.pSubText
+                                      : context.pText,
                                   fontWeight: read
                                       ? FontWeight.normal
                                       : FontWeight.w700,
@@ -113,12 +136,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               ),
                               subtitle: Text(
                                 n['body']?.toString() ?? '',
-                                style: const TextStyle(fontSize: 12),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: read
+                                      ? context.pMuted
+                                      : context.pSubText,
+                                ),
                               ),
                               trailing: Text(
                                 _shortDate(n['inserted_at']?.toString()),
-                                style: const TextStyle(
-                                    fontSize: 10, color: Colors.black54),
+                                style: TextStyle(
+                                    fontSize: 10, color: context.pMuted),
                               ),
                             ),
                           );

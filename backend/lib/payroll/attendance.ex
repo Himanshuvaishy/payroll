@@ -1114,22 +1114,74 @@ defmodule Payroll.Attendance do
   def check_in(employee_id, attrs \\ %{}) do
     case active_log(employee_id) do
       %AttendanceLog{} = existing ->
-        {:error, {:already_checked_in, existing}}
+        # A stale open log from a PREVIOUS operational day shouldn't
+        # block today's check-in. This happens when an employee forgot
+        # to tap out yesterday and the auto-checkout cron — disabled
+        # 2026-05-27 per Shashank — is no longer back-stamping a close.
+        # Without this guard, active_log/1 (which scans the last 48h)
+        # returns yesterday's still-open log and we'd reject today's
+        # check-in as :already_checked_in. The check-OUT path still
+        # calls active_log/1 unchanged, so late-night kitchen-evening
+        # shifts (15:00–23:59 IST → next-morning UTC tap-out, same
+        # work_date) keep working.
+        if existing.work_date && Date.compare(existing.work_date, ist_today()) == :lt do
+          check_in_fresh(employee_id, attrs)
+        else
+          {:error, {:already_checked_in, existing}}
+        end
 
       nil ->
-        # Block a SECOND check-in on the same operational day. Once
-        # the employee has checked out today, the day is sealed —
-        # they can't start a new session and inflate hours, and the
-        # attendance grid stays one-row-per-day-per-employee. If they
-        # genuinely need to come back, admin can manually adjust.
-        case completed_log_for_today(employee_id) do
-          %AttendanceLog{} = completed ->
-            {:error, {:already_completed_today, completed}}
-
-          nil ->
-            do_check_in_after_window(employee_id, attrs)
-        end
+        check_in_fresh(employee_id, attrs)
     end
+  end
+
+  # Shared "no active session — proceed to check-in" path. Used both
+  # when active_log/1 returns nil and when it returns a stale log from
+  # a previous operational day (see check_in/2 comment).
+  defp check_in_fresh(employee_id, attrs) do
+    # Auto-shift detection — BEFORE the window check / late-stamp.
+    # If the employee's permanent shift is Evening but they're tapping
+    # at 06:50, we upsert a shift_overrides row to Morning. Every
+    # downstream call (check_attendance_window, late_after stamp,
+    # auto-checkout, snapshot SMS, dashboard, admin grid) routes
+    # through Payroll.HR.shift_for_date/2, so this single decision
+    # cascades through the whole system. See
+    # Payroll.HR.maybe_auto_assign_shift/3 for the decision matrix —
+    # in particular, an existing manual override (admin-set or event
+    # shift) always wins.
+    _ = maybe_auto_assign_shift_for_today(employee_id)
+
+    # Block a SECOND check-in on the same operational day. Once
+    # the employee has checked out today, the day is sealed —
+    # they can't start a new session and inflate hours, and the
+    # attendance grid stays one-row-per-day-per-employee. If they
+    # genuinely need to come back, admin can manually adjust.
+    case completed_log_for_today(employee_id) do
+      %AttendanceLog{} = completed ->
+        {:error, {:already_completed_today, completed}}
+
+      nil ->
+        do_check_in_after_window(employee_id, attrs)
+    end
+  end
+
+  defp maybe_auto_assign_shift_for_today(employee_id) do
+    case Repo.get(Employee, employee_id) do
+      %Employee{} = emp ->
+        Payroll.HR.maybe_auto_assign_shift(emp, ist_today(), current_ist_minutes())
+
+      _ ->
+        {:keep, :no_employee}
+    end
+  end
+
+  # Current IST clock as minutes since 00:00. IST = UTC + 5h30m.
+  defp current_ist_minutes do
+    ist =
+      DateTime.utc_now()
+      |> DateTime.add(19_800, :second)
+
+    ist.hour * 60 + ist.minute
   end
 
   defp do_check_in_after_window(employee_id, attrs) do
@@ -1240,6 +1292,12 @@ defmodule Payroll.Attendance do
     # up anyway, admin can decide what to do (rare edge case).
     auto_cancel_pending_leaves_for_today(employee_id)
 
+    # Freeze the cutoff time that was in effect at check-in so the
+    # late report / dashboard can't be flipped by later shifts-table
+    # edits or by the event-shift override moving timings around.
+    # See migration 20260529100000_add_late_after_at_check_in_to_attendance_logs.
+    late_after_at_check_in = effective_late_after_for_today(employee_id)
+
     # work_date follows the OPERATIONAL day (3 AM IST cutoff), not
     # the calendar date or UTC date. Rationale: kitchen evening shift
     # runs 3 PM → 12 AM, but staff often check out at 12:15-12:45 AM
@@ -1254,12 +1312,34 @@ defmodule Payroll.Attendance do
         "check_in_at" => now,
         "work_date" => operational_today(),
         "review_status" => status,
-        "late_reason" => reason
+        "late_reason" => reason,
+        "late_after_at_check_in" => late_after_at_check_in
       })
 
     %AttendanceLog{}
     |> AttendanceLog.check_in_changeset(full_attrs)
     |> Repo.insert()
+  end
+
+  # Resolve the effective shift's late_after_time for the given employee
+  # AS OF NOW (uses the per-day override if one exists for today, else
+  # the employee's default shift). Returned as the HH:MM string we
+  # stamp onto the attendance log. Nil if anything's missing — the
+  # log just stores nil and downstream code falls back to the live
+  # cutoff for that row alone.
+  defp effective_late_after_for_today(employee_id) do
+    case Repo.get(Payroll.HR.Employee, employee_id) |> Repo.preload(:company) do
+      nil ->
+        nil
+
+      %Payroll.HR.Employee{company: nil} ->
+        nil
+
+      %Payroll.HR.Employee{company: company} = employee ->
+        shift = Payroll.HR.shift_for_date(employee, ist_today())
+        {_start, late_after} = window_for_shift(company, shift)
+        if is_binary(late_after) and late_after != "", do: late_after, else: nil
+    end
   end
 
   @doc """
@@ -1725,9 +1805,13 @@ defmodule Payroll.Attendance do
 
         cond do
           log != nil ->
+            # Use the cutoff frozen on the log at check-in so a later
+            # shifts-table edit can't retroactively change minutes-late.
+            cutoff = log.late_after_at_check_in || late_after
+
             late_minutes =
-              if log.check_in_at && Payroll.Dashboard.late?(log.check_in_at, late_after) do
-                late_minutes_for(log.check_in_at, late_after)
+              if log.check_in_at && Payroll.Dashboard.late?(log.check_in_at, cutoff) do
+                late_minutes_for(log.check_in_at, cutoff)
               else
                 0
               end
@@ -2006,7 +2090,10 @@ defmodule Payroll.Attendance do
                   {v, cache}
               end
 
-            if Payroll.Dashboard.late?(l.check_in_at, la),
+            # Frozen cutoff on the log wins over the live one.
+            cutoff = l.late_after_at_check_in || la
+
+            if Payroll.Dashboard.late?(l.check_in_at, cutoff),
               do: {count + 1, cache},
               else: {count, cache}
           else

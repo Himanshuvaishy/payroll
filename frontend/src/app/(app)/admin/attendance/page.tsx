@@ -102,6 +102,27 @@ type Shift = {
   end_time: string;
   sort_order: number;
   active: boolean;
+  // Set for one-day "event shifts" (e.g. "Eid mubarak" on 30-May).
+  // Recurring shifts (Kitchen AM/PM, Tech, Ops) leave this null.
+  // The page treats event-shift columns identically to recurring ones;
+  // the only difference is they're merged in from /shift-events for the
+  // selected date, and only appear on that date.
+  event_date?: string | null;
+};
+
+// Wire payload from GET /shift-events — one-day "event shifts" created
+// from the Teams page. Merged into the `shifts` array on dates that
+// have any.
+type EventShift = {
+  id: number;
+  code: string;
+  name: string;
+  emoji: string | null;
+  event_date: string;
+  start_time: string;
+  late_after_time: string;
+  end_time: string;
+  employee_ids: number[];
 };
 
 // Used while /shifts is loading. Keeps the math from going silently
@@ -190,10 +211,34 @@ export default function DailyAttendancePage() {
   // Shift edits happen on /admin/shifts now — this page just reads.
   const [shifts, setShifts] = useState<Shift[]>([]);
 
-  async function loadShifts() {
+  async function loadShifts(forDate: string) {
     try {
-      const r = await api<{ data: Shift[] }>("/shifts");
-      setShifts(r.data);
+      // Fetch recurring shifts (date-independent) AND event shifts
+      // active on `forDate` in parallel, then merge — so on a day with
+      // an event shift like "Eid mubarak", that shift appears as an
+      // additional column alongside the usual Kitchen AM / PM / Tech /
+      // Ops. On every other day the call returns no event shifts and
+      // the columns are exactly the 4 recurring ones.
+      const [recurring, events] = await Promise.all([
+        api<{ data: Shift[] }>("/shifts"),
+        api<{ data: EventShift[] }>(
+          `/shift-events?from=${forDate}&to=${forDate}`,
+        ).catch(() => ({ data: [] as EventShift[] })),
+      ]);
+      const eventCols: Shift[] = (events.data || []).map((e) => ({
+        id: e.id,
+        code: e.code,
+        // 🎉 prefix so it visually stands out in the column header.
+        name: `🎉 ${e.name}`,
+        emoji: e.emoji ?? "🎉",
+        start_time: e.start_time,
+        late_after_time: e.late_after_time,
+        end_time: e.end_time,
+        sort_order: 10_000,
+        active: true,
+        event_date: e.event_date,
+      }));
+      setShifts([...recurring.data, ...eventCols]);
     } catch {
       // Non-critical: the page still loads; late-by math defaults.
     }
@@ -297,16 +342,12 @@ export default function DailyAttendancePage() {
   useEffect(() => {
     void load(date);
     void loadPending();
+    // Re-fetch shifts on date change because event shifts are date-
+    // scoped: an "Eid mubarak" event on 30-May should appear as a
+    // column on that date and disappear on every other date.
+    void loadShifts(date);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
-
-  // /shifts fetch is independent of the date — load once on mount.
-  // Re-fetched after every save/create/delete so the in-memory copy
-  // and the panel stay in sync.
-  useEffect(() => {
-    void loadShifts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Clear the red sidebar badge the moment an admin lands here. The
   // Daily Attendance badge sums late-review + leave counts, so we

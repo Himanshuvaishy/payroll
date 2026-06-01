@@ -1,0 +1,12 @@
+[Unit]
+Description=Tick the event-shift snapshot cron on STAGING every 5 minutes
+
+[Timer]
+# Every 5 min, on the wall clock (00, 05, 10, 15…). Cheap query when
+# there are no events today; only meaningful work on event days.
+OnCalendar=*-*-* *:00/5:00
+Persistent=true
+Unit=payroll-event-snapshot-staging.service
+
+[Install]
+WantedBy=timers.target

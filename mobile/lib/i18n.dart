@@ -82,9 +82,17 @@ class I18n extends ChangeNotifier {
   }
 
   /// Synchronous translate — returns the static-dict entry if present,
-  /// else the cached dynamic translation, else the original English. If
-  /// the string isn't cached yet, it kicks off a fetch in the background
-  /// and notifies listeners once results arrive.
+  /// else the cached dynamic translation, else the original English.
+  ///
+  /// Note (2026-05-28): the Gemini-backed auto-translate fallback was
+  /// **disabled** after Play Store rejected the app for "broken
+  /// functionality / incorrect placeholder content" — the reviewer saw
+  /// garbled strings (e.g. "Acquaintance failed [504]") that came from
+  /// the auto-translate returning bad output for strings outside the
+  /// static dict. Until we can validate the Gemini output quality, any
+  /// string not in `_staticDict` falls back to English. Indian-English
+  /// users understand the fallback fine, and the language switcher still
+  /// works for the curated static-dict strings (Sign in, Save, etc.).
   String tr(String key) {
     if (_lang == Lang.en) return key;
     final dict = _staticDict[_lang];
@@ -93,8 +101,8 @@ class I18n extends ChangeNotifier {
     final fromCache = _cache[_lang]?[key];
     if (fromCache != null) return fromCache;
 
-    // Schedule a background fetch — debounced via _pending.
-    _scheduleFetch(key);
+    // Auto-translate disabled — see comment above. Fall through to
+    // English so we never render an untrusted translation again.
     return key;
   }
 

@@ -155,11 +155,14 @@ export function LeavesSection({
             <table className="w-full text-sm min-w-[540px]">
               <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="pb-2">Date</th>
-                  <th className="pb-2">Type</th>
-                  <th className="pb-2 text-right">Days</th>
-                  <th className="pb-2">Reason</th>
-                  <th className="pb-2">Status</th>
+                  {/* pr-3 / pr-4 between columns so headers don't visually
+                      merge ("DAYSREASON") and short cell values don't run
+                      into the next column ("1Casual leave"). */}
+                  <th className="pb-2 pr-4">Date</th>
+                  <th className="pb-2 pr-4">Type</th>
+                  <th className="pb-2 pr-4 text-right">Days</th>
+                  <th className="pb-2 pr-4">Reason</th>
+                  <th className="pb-2 pr-4">Status</th>
                   <th className="pb-2 text-right">Action</th>
                 </tr>
               </thead>
@@ -171,27 +174,27 @@ export function LeavesSection({
                   )
                   .map((r) => (
                     <tr key={r.id} className="border-b border-slate-200/50">
-                      <td className="py-2 whitespace-nowrap">
+                      <td className="py-2 pr-4 whitespace-nowrap">
                         {formatIndianDate(r.start_date)}
                         {r.end_date && r.end_date !== r.start_date && (
                           <span className="text-slate-500"> → {formatIndianDate(r.end_date)}</span>
                         )}
                       </td>
-                      <td className="py-2 text-slate-400 dark:text-slate-500">
+                      <td className="py-2 pr-4 text-slate-400 dark:text-slate-500">
                         {r.leave_type?.name ?? "—"}
                       </td>
-                      <td className="py-2 text-right">
-                        {r.days}
+                      <td className="py-2 pr-4 text-right tabular-nums">
+                        {fmtDays(r.days)}
                         {r.lop_days && Number(r.lop_days) > 0 && (
                           <span className="ml-1 rounded-md bg-amber-100 dark:bg-amber-950 px-1 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                            {r.lop_days} LOP
+                            {fmtDays(r.lop_days)} LOP
                           </span>
                         )}
                       </td>
-                      <td className="py-2 text-slate-600 dark:text-slate-400 max-w-[220px] truncate">
+                      <td className="py-2 pr-4 text-slate-600 dark:text-slate-400 max-w-[220px] truncate">
                         {r.reason || "—"}
                       </td>
-                      <td className="py-2">
+                      <td className="py-2 pr-4">
                         <StatusPill status={r.status} />
                       </td>
                       <td className="py-2 text-right">
@@ -247,7 +250,7 @@ export function LeavesSection({
               </div>
               <div>
                 <span className="text-slate-500">Days: </span>
-                <b>{decision.request.days}</b>
+                <b>{fmtDays(decision.request.days)}</b>
               </div>
               <div>
                 <span className="text-slate-500">Reason: </span>
@@ -275,7 +278,7 @@ export function LeavesSection({
                 <CategoryRow
                   active={decision.category === "lop"}
                   title="✗ Loss of Pay (full deduction)"
-                  desc={`All ${decision.request.days} day(s) deducted from salary`}
+                  desc={`All ${fmtDays(decision.request.days)} day(s) deducted from salary`}
                   onClick={() => setDecision({ ...decision, category: "lop" })}
                 />
               </div>
@@ -349,6 +352,19 @@ function Stat({
       <div className="mt-1 text-lg font-semibold">{value}</div>
     </div>
   );
+}
+
+// Normalises Decimal-string ("1.0", "1.50") and int ("1") to a single
+// human form: "1", "1.5", "0.5". See same helper in employee/[id]/page.tsx
+// and admin/approvals/page.tsx. Kept local rather than extracted to a
+// shared util — three files of two lines each isn't worth the import
+// noise (Shashank 2026-05-29 feedback was just "make it consistent").
+function fmtDays(n: number | string | null | undefined): string {
+  if (n == null) return "0";
+  const num = typeof n === "number" ? n : parseFloat(n);
+  if (!Number.isFinite(num)) return "0";
+  if (Number.isInteger(num)) return String(num);
+  return String(parseFloat(num.toFixed(2)));
 }
 
 function StatusPill({ status }: { status: string }) {
