@@ -294,7 +294,6 @@ export default function KioskModePage() {
         <CaptureView
           emp={step.emp}
           mode={step.mode}
-          onSubmitting={() => setStep({ kind: "submitting", emp: step.emp, mode: step.mode })}
           onSuccess={(time) =>
             setStep({ kind: "success", emp: step.emp, mode: step.mode, time })
           }
@@ -422,14 +421,12 @@ function PickedView({
 function CaptureView({
   emp,
   mode,
-  onSubmitting,
   onSuccess,
   onError,
   onBack,
 }: {
   emp: Employee;
   mode: "in" | "out";
-  onSubmitting: () => void;
   onSuccess: (time: string) => void;
   onError: (msg: string) => void;
   onBack: () => void;
@@ -540,8 +537,13 @@ function CaptureView({
       return;
     }
 
+    // Show inline "Submitting…" via submitInflight; we DON'T call
+    // onSubmitting() here because that unmounts CaptureView, which
+    // would lose the needsReason state we may need to flip if the
+    // backend asks for a late reason. The parent's "submitting" step
+    // is only used after we know the submit succeeded (then we go
+    // straight to "success" via onSuccess anyway).
     setSubmitInflight(true);
-    if (!includeReason) onSubmitting();
 
     try {
       const form = new FormData();
