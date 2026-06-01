@@ -26,6 +26,20 @@ import { useAuth } from "@/lib/auth";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:4100/api/v1";
 
+// Mirror the per-user app's late-reason chips so the kiosk feels
+// identical to checking in from your own phone. Listed in the same
+// order as /attendance/check-capture.tsx — "forgot to mark" is first
+// because the kitchen manager said it's the most common case
+// (2026-05-26): on-time arrival but tapped 15-30 min late.
+const REASON_CHIPS = [
+  "Came on time, forgot to mark attendance",
+  "Traffic / vehicle issue",
+  "Public transport delay",
+  "Family emergency",
+  "Health / unwell",
+  "Other",
+];
+
 type Employee = {
   id: number;
   employee_code: string;
@@ -441,12 +455,24 @@ function CaptureView({
   const [camError, setCamError] = useState<string | null>(null);
   // Late-reason flow — when the backend returns "needs_reason" on a
   // late check-in (past the shift cutoff), we keep the selfie + GPS
-  // already captured and just ask the employee to type why they're
-  // late, then resubmit. Mirrors the per-user app behaviour exactly
-  // (see /attendance flow in the regular dashboard).
+  // already captured and ask the employee to pick a reason chip
+  // (and optionally add a note), then resubmit with the combined
+  // text in `late_reason`. Mirrors check-capture.tsx exactly so the
+  // kiosk feels identical to the per-user app.
   const [needsReason, setNeedsReason] = useState(false);
-  const [lateReason, setLateReason] = useState("");
+  const [reasonChip, setReasonChip] = useState<string | null>(null);
+  const [reasonNote, setReasonNote] = useState("");
   const [submitInflight, setSubmitInflight] = useState(false);
+
+  // Combined `late_reason` sent to the backend. If the employee picked
+  // a chip + added a note, we ship both: "Traffic / vehicle issue — bus
+  // broke down near Andheri". For "Other" the note IS the reason.
+  function composedReason(): string {
+    if (!reasonChip) return "";
+    if (reasonChip === "Other") return reasonNote.trim();
+    const note = reasonNote.trim();
+    return note ? `${reasonChip} — ${note}` : reasonChip;
+  }
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -531,7 +557,8 @@ function CaptureView({
 
   async function submit(includeReason: boolean = false) {
     if (!photoBlob || !location) return;
-    if (includeReason && !lateReason.trim()) {
+    const reasonForSubmit = includeReason ? composedReason() : "";
+    if (includeReason && !reasonForSubmit) {
       // Don't fire the network call yet — keep the user on the reason
       // input. Visual nudge only; the submit button is also disabled.
       return;
@@ -552,8 +579,8 @@ function CaptureView({
       form.set("longitude", String(location.longitude));
       if (location.accuracy != null) form.set("accuracy", String(location.accuracy));
       form.set("selfie", photoBlob, `selfie-${emp.id}.jpg`);
-      if (includeReason && lateReason.trim()) {
-        form.set("late_reason", lateReason.trim());
+      if (includeReason && reasonForSubmit) {
+        form.set("late_reason", reasonForSubmit);
       }
 
       const url = `${API_BASE}/admin/attendance/check-${mode === "in" ? "in" : "out"}`;
@@ -649,35 +676,63 @@ function CaptureView({
 
       <div className="mt-3">
         {needsReason ? (
-          // Late check-in needs a reason. We've already captured selfie
-          // + GPS; just ask the employee why they're late, then resend
-          // with the late_reason field. Backend then either marks as
-          // pending review or auto-marks half-day depending on how
-          // late — that's transparent to the kiosk; both end up as
-          // valid attendance_log rows that show in admin views.
+          // Late check-in needs a reason. Selfie + GPS already
+          // captured; show the same chip picker as the per-user app
+          // (check-capture.tsx) so the experience is identical.
+          // After Submit → backend either auto-marks half-day (3+ hrs
+          // past start) or pending review, both transparent here.
           <div className="space-y-3 rounded-xl border-2 border-amber-500 bg-amber-950/30 p-4">
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">
               ⚠ You&apos;re past your shift cutoff
             </div>
             <p className="text-xs text-amber-100/80 leading-snug">
-              Please tell your owner why you&apos;re late. This same dialog
-              appears on the regular app — your check-in still goes
-              through after you fill it in.
+              Pick a reason. Your owner will see this in the admin
+              attendance grid. Same chip you&apos;d see on the regular app.
             </p>
-            <textarea
-              value={lateReason}
-              onChange={(e) => setLateReason(e.target.value)}
-              placeholder="e.g. Doctor appointment in the morning"
-              rows={3}
-              maxLength={300}
-              className="w-full rounded-lg border-2 border-amber-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-amber-400 focus:outline-none resize-none"
-              autoFocus
-            />
+
+            <div className="flex flex-wrap gap-2">
+              {REASON_CHIPS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setReasonChip(c)}
+                  className={`rounded-full border px-3 py-2 text-xs transition active:scale-95 ${
+                    reasonChip === c
+                      ? "border-amber-400 bg-amber-500/30 text-amber-100 font-semibold"
+                      : "border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+
+            <label className="block">
+              <span className="text-[11px] font-medium text-amber-200/70">
+                {reasonChip === "Other"
+                  ? "Tell us more (required for 'Other') *"
+                  : "Add a note (optional)"}
+              </span>
+              <textarea
+                value={reasonNote}
+                onChange={(e) => setReasonNote(e.target.value)}
+                placeholder={
+                  reasonChip === "Other"
+                    ? "Type why you're late…"
+                    : "e.g. bus broke down near Andheri"
+                }
+                rows={2}
+                maxLength={300}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-amber-400 focus:outline-none resize-none"
+              />
+            </label>
+
             <div className="flex gap-2">
               <button
                 onClick={() => {
                   setNeedsReason(false);
-                  setLateReason("");
+                  setReasonChip(null);
+                  setReasonNote("");
                 }}
                 disabled={submitInflight}
                 className="flex-1 rounded-xl border-2 border-slate-700 px-4 py-3 text-sm font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
@@ -686,10 +741,10 @@ function CaptureView({
               </button>
               <button
                 onClick={() => submit(true)}
-                disabled={!lateReason.trim() || submitInflight}
+                disabled={!composedReason() || submitInflight}
                 className="flex-1 rounded-xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-400 disabled:opacity-50"
               >
-                {submitInflight ? "Submitting…" : "Submit reason & check in"}
+                {submitInflight ? "Submitting…" : "Submit & check in"}
               </button>
             </div>
           </div>
