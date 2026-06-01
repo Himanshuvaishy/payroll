@@ -7,7 +7,13 @@ defmodule PayrollWeb.EmployeeController do
     # viewer? — owner/admin/hr can list employees. HR access added
     # 2026-05-26 so Om can see the team roster (read-only; the
     # create/update/delete actions below still require admin?).
-    if not Scope.viewer?(scope) do
+    # kiosk_mode users also get read access — they're dedicated
+    # device accounts that need to render the employee picker on
+    # the /kiosk-mode page. See users.kiosk_mode column +
+    # PayrollWeb.AttendanceController.can_team_checkin?/1.
+    can_view = Scope.viewer?(scope) or (scope.user && Map.get(scope.user, :kiosk_mode) == true)
+
+    if not can_view do
       conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       json(conn, %{data: Enum.map(HR.list_employees(scope), &render_employee/1)})
