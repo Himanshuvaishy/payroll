@@ -64,26 +64,56 @@ export default function KioskModePage() {
     }
   }, [loading, me, router]);
 
-  // Load roster once we know the user is a kiosk device
+  // Load roster every time we land on the roster view (initial load
+  // + after each successful check-in/out + after errors). This way a
+  // new employee added by the owner in /admin/employees appears on
+  // the kiosk within seconds of the next employee tapping their name
+  // — no manual refresh needed.
   useEffect(() => {
     if (!me?.user?.kiosk_mode) return;
+    if (step.kind !== "roster") return;
     void loadRoster();
-  }, [me?.user?.kiosk_mode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step.kind, me?.user?.kiosk_mode]);
 
-  async function loadRoster() {
-    setListLoading(true);
+  // Background poll: while the kiosk is idle on the roster screen,
+  // refresh every 2 minutes so a fresh employee shows up even if
+  // nobody's tapping. Pauses when the user is mid-check-in (i.e. when
+  // step.kind != "roster") so we don't reload behind their back.
+  useEffect(() => {
+    if (!me?.user?.kiosk_mode) return;
+    if (step.kind !== "roster") return;
+    const id = window.setInterval(() => {
+      // Use a "soft" reload — keep showing the existing list while
+      // we fetch, so the grid doesn't blank out every 2 minutes.
+      void loadRoster(true);
+    }, 2 * 60 * 1000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step.kind, me?.user?.kiosk_mode]);
+
+  // `soft=true` keeps the existing list visible while refreshing — used
+  // by the every-2-minute background poll so the grid doesn't blank
+  // out if a fresh fetch is in flight. Hard reload (soft=false) shows
+  // the "Loading…" placeholder on first load + manual refresh.
+  async function loadRoster(soft: boolean = false) {
+    if (!soft) setListLoading(true);
     try {
       const r = await api<{ data: Employee[] }>("/employees");
       const active = r.data.filter((e) => (e.status ?? "active") === "active");
       setEmployees(active);
     } catch (e) {
-      setStep({
-        kind: "error",
-        message: e instanceof Error ? e.message : "Could not load roster",
-        back: { kind: "roster" },
-      });
+      if (!soft) {
+        setStep({
+          kind: "error",
+          message: e instanceof Error ? e.message : "Could not load roster",
+          back: { kind: "roster" },
+        });
+      }
+      // On soft refresh, swallow errors silently — we'll try again
+      // in 2 minutes. No point interrupting an idle kiosk display.
     } finally {
-      setListLoading(false);
+      if (!soft) setListLoading(false);
     }
   }
 
@@ -125,15 +155,25 @@ export default function KioskModePage() {
                 📱 {me.user.name || "Team Phone"}
               </h1>
               <p className="text-xs text-slate-400">
-                {me.company.name} · Tap your name to mark attendance
+                {me.company.name} · Tap your name to mark attendance · {employees.length} active
               </p>
             </div>
-            <button
-              onClick={signOut}
-              className="text-xs text-slate-400 hover:text-slate-200 border border-slate-700 px-3 py-1.5 rounded-lg whitespace-nowrap"
-            >
-              Sign out
-            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={() => loadRoster()}
+                disabled={listLoading}
+                className="text-xs text-slate-300 hover:text-white border border-slate-700 px-3 py-1.5 rounded-lg whitespace-nowrap disabled:opacity-50"
+                title="Reload employee list — pulls in anyone the owner just added"
+              >
+                {listLoading ? "↻ …" : "↻ Refresh"}
+              </button>
+              <button
+                onClick={signOut}
+                className="text-xs text-slate-400 hover:text-slate-200 border border-slate-700 px-3 py-1.5 rounded-lg whitespace-nowrap"
+              >
+                Sign out
+              </button>
+            </div>
           </header>
 
           <input
