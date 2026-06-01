@@ -145,7 +145,18 @@ export async function api<T = unknown>(
 
 // ----- typed helpers -----
 
-export type User = { id: number; name: string; email: string; phone?: string; avatar_url?: string | null };
+export type User = {
+  id: number;
+  name: string;
+  email: string;
+  phone?: string;
+  avatar_url?: string | null;
+  // True when this user is a "kiosk device" — a dedicated phone left
+  // at an entrance. On login the web app routes them to /kiosk-mode
+  // (full-screen team check-in grid) instead of /dashboard. Backed
+  // by users.kiosk_mode column (migration 20260601200000).
+  kiosk_mode?: boolean;
+};
 export type Company = {
   id: number;
   name: string;

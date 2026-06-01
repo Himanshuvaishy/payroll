@@ -1,0 +1,650 @@
+"use client";
+
+/**
+ * /kiosk-mode — full-screen team-checkin terminal for a kiosk-mode user.
+ *
+ * Flow:
+ *   1. Owner creates a dedicated phone user with `kiosk_mode = true`
+ *      (e.g. name "Kitchen Phone", phone +91-7355059591).
+ *   2. The device receives OTP on that phone, logs in via the normal
+ *      /login screen.
+ *   3. (app)/layout.tsx detects me.user.kiosk_mode and redirects here.
+ *   4. This page renders the employee grid as the WHOLE app — no
+ *      sidebar, no admin nav, no dashboard. Just attendance.
+ *   5. Each employee taps their face → selfie → GPS → check in / out.
+ *   6. Returns to the grid for the next employee.
+ *
+ * Lives OUTSIDE the (app) auth-layout group so it inherits no admin
+ * shell. Auth is still required — the page checks me.user.kiosk_mode
+ * itself and bounces non-kiosk users to /dashboard.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api, clearToken, getToken } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:4100/api/v1";
+
+type Employee = {
+  id: number;
+  employee_code: string;
+  user: { id: number; name: string | null; avatar_url: string | null } | null;
+  shift: string | null;
+  status: string;
+};
+
+type Step =
+  | { kind: "roster" }
+  | { kind: "picked"; emp: Employee }
+  | { kind: "capture"; emp: Employee; mode: "in" | "out" }
+  | { kind: "submitting"; emp: Employee; mode: "in" | "out" }
+  | { kind: "success"; emp: Employee; mode: "in" | "out"; time: string }
+  | { kind: "error"; message: string; back: Step };
+
+export default function KioskModePage() {
+  const router = useRouter();
+  const { me, loading, logout } = useAuth();
+
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [filter, setFilter] = useState("");
+  const [step, setStep] = useState<Step>({ kind: "roster" });
+
+  // Route guards
+  useEffect(() => {
+    if (loading) return;
+    if (!me) {
+      router.replace("/login");
+      return;
+    }
+    if (!me.user?.kiosk_mode) {
+      // Normal user opened /kiosk-mode by accident → bounce home
+      router.replace("/dashboard");
+    }
+  }, [loading, me, router]);
+
+  // Load roster once we know the user is a kiosk device
+  useEffect(() => {
+    if (!me?.user?.kiosk_mode) return;
+    void loadRoster();
+  }, [me?.user?.kiosk_mode]);
+
+  async function loadRoster() {
+    setListLoading(true);
+    try {
+      const r = await api<{ data: Employee[] }>("/employees");
+      const active = r.data.filter((e) => (e.status ?? "active") === "active");
+      setEmployees(active);
+    } catch (e) {
+      setStep({
+        kind: "error",
+        message: e instanceof Error ? e.message : "Could not load roster",
+        back: { kind: "roster" },
+      });
+    } finally {
+      setListLoading(false);
+    }
+  }
+
+  async function signOut() {
+    if (!confirm("Sign this kiosk out? You'll need to log in again with the device's phone number + OTP.")) return;
+    try {
+      await logout();
+    } catch {
+      /* fall through to clear-only */
+    }
+    clearToken();
+    router.replace("/login");
+  }
+
+  if (loading || !me || !me.user?.kiosk_mode) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center">
+        Loading…
+      </div>
+    );
+  }
+
+  const filtered = employees.filter((e) => {
+    if (!filter.trim()) return true;
+    const q = filter.toLowerCase();
+    return (
+      e.employee_code.toLowerCase().includes(q) ||
+      (e.user?.name || "").toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      {step.kind === "roster" && (
+        <div className="max-w-5xl mx-auto p-4 sm:p-6">
+          <header className="mb-4 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h1 className="text-xl font-bold truncate">
+                📱 {me.user.name || "Team Phone"}
+              </h1>
+              <p className="text-xs text-slate-400">
+                {me.company.name} · Tap your name to mark attendance
+              </p>
+            </div>
+            <button
+              onClick={signOut}
+              className="text-xs text-slate-400 hover:text-slate-200 border border-slate-700 px-3 py-1.5 rounded-lg whitespace-nowrap"
+            >
+              Sign out
+            </button>
+          </header>
+
+          <input
+            type="text"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Search by name or employee code…"
+            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm mb-4 placeholder-slate-500"
+          />
+
+          {listLoading ? (
+            <div className="text-sm text-slate-400 py-8 text-center">
+              Loading employees…
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {filtered.map((emp) => (
+                <button
+                  key={emp.id}
+                  onClick={() => setStep({ kind: "picked", emp })}
+                  className="rounded-2xl border border-slate-700 bg-slate-900 hover:border-indigo-500 hover:bg-slate-800 transition p-4 flex flex-col items-center gap-2 active:scale-95"
+                >
+                  <Avatar emp={emp} size="lg" />
+                  <div className="text-sm font-semibold truncate w-full text-center">
+                    {firstName(emp.user?.name) || emp.employee_code}
+                  </div>
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                    {emp.shift || "—"}
+                  </div>
+                </button>
+              ))}
+              {filtered.length === 0 && (
+                <div className="col-span-full text-center text-sm text-slate-400 py-8">
+                  No employees match &quot;{filter}&quot;.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {step.kind === "picked" && (
+        <PickedView
+          emp={step.emp}
+          onCheckIn={() => setStep({ kind: "capture", emp: step.emp, mode: "in" })}
+          onCheckOut={() => setStep({ kind: "capture", emp: step.emp, mode: "out" })}
+          onBack={() => setStep({ kind: "roster" })}
+        />
+      )}
+
+      {step.kind === "capture" && (
+        <CaptureView
+          emp={step.emp}
+          mode={step.mode}
+          onSubmitting={() => setStep({ kind: "submitting", emp: step.emp, mode: step.mode })}
+          onSuccess={(time) =>
+            setStep({ kind: "success", emp: step.emp, mode: step.mode, time })
+          }
+          onError={(message) =>
+            setStep({
+              kind: "error",
+              message,
+              back: { kind: "picked", emp: step.emp },
+            })
+          }
+          onBack={() => setStep({ kind: "picked", emp: step.emp })}
+        />
+      )}
+
+      {step.kind === "submitting" && (
+        <FullScreen>
+          <div className="text-center">
+            <div className="inline-block animate-spin rounded-full border-4 border-indigo-500 border-t-transparent w-16 h-16 mb-4" />
+            <p className="text-lg">Marking attendance…</p>
+          </div>
+        </FullScreen>
+      )}
+
+      {step.kind === "success" && (
+        <SuccessView
+          emp={step.emp}
+          mode={step.mode}
+          time={step.time}
+          onContinue={() => setStep({ kind: "roster" })}
+        />
+      )}
+
+      {step.kind === "error" && (
+        <ErrorView message={step.message} onBack={() => setStep(step.back)} />
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// SUB-VIEWS
+// ============================================================================
+
+function PickedView({
+  emp,
+  onCheckIn,
+  onCheckOut,
+  onBack,
+}: {
+  emp: Employee;
+  onCheckIn: () => void;
+  onCheckOut: () => void;
+  onBack: () => void;
+}) {
+  return (
+    <FullScreen>
+      <div className="w-full max-w-sm text-center">
+        <Avatar emp={emp} size="xl" />
+        <h2 className="mt-4 text-2xl font-bold">
+          {emp.user?.name || emp.employee_code}
+        </h2>
+        <p className="mt-1 text-xs uppercase tracking-wider text-slate-500">
+          {emp.employee_code} · {emp.shift || "—"}
+        </p>
+
+        <div className="mt-8 space-y-3">
+          <button
+            onClick={onCheckIn}
+            className="w-full rounded-xl bg-emerald-500 px-4 py-4 text-base font-semibold text-white hover:bg-emerald-400 active:scale-95 transition"
+          >
+            ✓ Check In
+          </button>
+          <button
+            onClick={onCheckOut}
+            className="w-full rounded-xl bg-rose-500 px-4 py-4 text-base font-semibold text-white hover:bg-rose-400 active:scale-95 transition"
+          >
+            ✕ Check Out
+          </button>
+          <button
+            onClick={onBack}
+            className="w-full text-sm text-slate-400 hover:text-slate-200 py-2"
+          >
+            ← Not me, go back
+          </button>
+        </div>
+      </div>
+    </FullScreen>
+  );
+}
+
+function CaptureView({
+  emp,
+  mode,
+  onSubmitting,
+  onSuccess,
+  onError,
+  onBack,
+}: {
+  emp: Employee;
+  mode: "in" | "out";
+  onSubmitting: () => void;
+  onSuccess: (time: string) => void;
+  onError: (msg: string) => void;
+  onBack: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [photoBlob, setPhotoBlob] = useState<Blob | null>(null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [location, setLocation] = useState<GeolocationCoordinates | null>(null);
+  const [locating, setLocating] = useState(true);
+  const [locError, setLocError] = useState<string | null>(null);
+  const [camError, setCamError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+
+    async function startCamera() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+      } catch (e) {
+        setCamError(
+          e instanceof Error
+            ? e.message
+            : "Could not access camera. Please grant camera permission.",
+        );
+      }
+    }
+
+    function startGps() {
+      if (!navigator.geolocation) {
+        setLocError("This device does not support GPS.");
+        setLocating(false);
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setLocation(pos.coords);
+          setLocating(false);
+        },
+        (err) => {
+          setLocError(err.message || "Could not get location.");
+          setLocating(false);
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+      );
+    }
+
+    void startCamera();
+    startGps();
+
+    return () => {
+      stream?.getTracks().forEach((t) => t.stop());
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function capture() {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+    const w = video.videoWidth || 720;
+    const h = video.videoHeight || 720;
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, w, h);
+    canvas.toBlob(
+      (blob) => {
+        if (blob) {
+          if (photoUrl) URL.revokeObjectURL(photoUrl);
+          setPhotoBlob(blob);
+          setPhotoUrl(URL.createObjectURL(blob));
+        }
+      },
+      "image/jpeg",
+      0.85,
+    );
+  }
+
+  function retake() {
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    setPhotoBlob(null);
+    setPhotoUrl(null);
+  }
+
+  async function submit() {
+    if (!photoBlob || !location) return;
+    onSubmitting();
+    try {
+      const form = new FormData();
+      form.set("employee_id", String(emp.id));
+      form.set("latitude", String(location.latitude));
+      form.set("longitude", String(location.longitude));
+      if (location.accuracy != null) form.set("accuracy", String(location.accuracy));
+      form.set("selfie", photoBlob, `selfie-${emp.id}.jpg`);
+
+      const url = `${API_BASE}/admin/attendance/check-${mode === "in" ? "in" : "out"}`;
+      const token = getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const r = await fetch(url, { method: "POST", headers, body: form });
+      if (!r.ok) {
+        const text = await r.text();
+        let msg = `HTTP ${r.status}`;
+        try {
+          const parsed = JSON.parse(text);
+          msg = parsed.message || parsed.error || text;
+        } catch {
+          msg = text || msg;
+        }
+        onError(prettyError(msg, r.status));
+        return;
+      }
+      const data = await r.json();
+      const log = data.data;
+      const ts = mode === "in" ? log?.check_in_at : log?.check_out_at;
+      onSuccess(formatTime(ts));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Could not submit. Check internet connection.");
+    }
+  }
+
+  const ready = photoBlob && location && !camError && !locError;
+
+  return (
+    <div className="min-h-screen p-4 flex flex-col max-w-md mx-auto">
+      <header className="flex items-center justify-between mb-3">
+        <button
+          onClick={onBack}
+          className="text-sm text-slate-400 hover:text-slate-200"
+        >
+          ← Back
+        </button>
+        <div className="text-xs text-slate-400">
+          {firstName(emp.user?.name) || emp.employee_code} ·{" "}
+          {mode === "in" ? "Check in" : "Check out"}
+        </div>
+      </header>
+
+      <div className="relative w-full aspect-square overflow-hidden rounded-3xl bg-slate-900 border-2 border-slate-700">
+        {photoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={photoUrl} alt="selfie preview" className="w-full h-full object-cover" />
+        ) : (
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            className="w-full h-full object-cover"
+            style={{ transform: "scaleX(-1)" }}
+          />
+        )}
+        <canvas ref={canvasRef} className="hidden" />
+        {camError && (
+          <div className="absolute inset-0 flex items-center justify-center bg-rose-950/80 px-4 text-center text-sm text-rose-200">
+            📷 {camError}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-3">
+        {locating ? (
+          <p className="text-xs text-slate-400 text-center">📍 Getting location…</p>
+        ) : locError ? (
+          <p className="text-xs text-rose-400 text-center">📍 {locError}</p>
+        ) : (
+          <p className="text-xs text-emerald-400 text-center">
+            📍 Location captured ({location?.accuracy?.toFixed(0)}m accuracy)
+          </p>
+        )}
+      </div>
+
+      <div className="mt-3">
+        {photoBlob ? (
+          <div className="flex gap-3">
+            <button
+              onClick={retake}
+              className="flex-1 rounded-xl border-2 border-slate-700 px-4 py-4 text-base font-medium text-slate-300 hover:bg-slate-800"
+            >
+              ↻ Retake
+            </button>
+            <button
+              onClick={submit}
+              disabled={!ready}
+              className={`flex-1 rounded-xl px-4 py-4 text-base font-semibold text-white transition ${
+                mode === "in" ? "bg-emerald-500 hover:bg-emerald-400" : "bg-rose-500 hover:bg-rose-400"
+              } disabled:opacity-50`}
+            >
+              {mode === "in" ? "✓ Check in" : "✕ Check out"}
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={capture}
+            disabled={!!camError}
+            className="w-full rounded-xl bg-indigo-500 px-4 py-4 text-base font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
+          >
+            📸 Take selfie
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SuccessView({
+  emp,
+  mode,
+  time,
+  onContinue,
+}: {
+  emp: Employee;
+  mode: "in" | "out";
+  time: string;
+  onContinue: () => void;
+}) {
+  useEffect(() => {
+    const t = setTimeout(onContinue, 3000);
+    return () => clearTimeout(t);
+  }, [onContinue]);
+
+  return (
+    <FullScreen>
+      <div className="text-center">
+        <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-full bg-emerald-500/20 text-5xl">
+          ✓
+        </div>
+        <h2 className="text-2xl font-bold text-emerald-400">
+          {mode === "in" ? "Checked in" : "Checked out"}
+        </h2>
+        <p className="mt-2 text-lg">{emp.user?.name || emp.employee_code}</p>
+        <p className="mt-1 text-sm text-slate-400">{time}</p>
+        <button
+          onClick={onContinue}
+          className="mt-6 text-sm text-slate-400 hover:text-slate-200"
+        >
+          Continue → (auto in 3s)
+        </button>
+      </div>
+    </FullScreen>
+  );
+}
+
+function ErrorView({ message, onBack }: { message: string; onBack: () => void }) {
+  return (
+    <FullScreen>
+      <div className="text-center max-w-md">
+        <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-rose-500/20 text-4xl">
+          ⚠️
+        </div>
+        <h2 className="text-xl font-bold text-rose-400 mb-2">Something went wrong</h2>
+        <p className="text-sm text-slate-300 mb-6">{message}</p>
+        <button
+          onClick={onBack}
+          className="rounded-xl bg-indigo-500 px-6 py-3 text-base font-semibold text-white hover:bg-indigo-400"
+        >
+          Try again
+        </button>
+      </div>
+    </FullScreen>
+  );
+}
+
+// ============================================================================
+// HELPERS
+// ============================================================================
+
+function FullScreen({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4">
+      {children}
+    </div>
+  );
+}
+
+function Avatar({
+  emp,
+  size = "md",
+}: {
+  emp: Employee;
+  size?: "sm" | "md" | "lg" | "xl";
+}) {
+  const dim =
+    size === "sm" ? "h-10 w-10 text-base" :
+    size === "md" ? "h-16 w-16 text-2xl" :
+    size === "lg" ? "h-20 w-20 text-3xl" :
+    "h-28 w-28 text-4xl";
+
+  if (emp.user?.avatar_url) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={emp.user.avatar_url}
+        alt={emp.user.name || emp.employee_code}
+        className={`${dim} rounded-full object-cover border-2 border-slate-700 mx-auto`}
+      />
+    );
+  }
+
+  const initials =
+    (emp.user?.name || emp.employee_code)
+      .split(" ")
+      .map((p) => p[0]?.toUpperCase())
+      .filter(Boolean)
+      .slice(0, 2)
+      .join("") || "?";
+
+  return (
+    <div
+      className={`${dim} mx-auto rounded-full bg-indigo-500/20 border-2 border-indigo-500/40 text-indigo-300 font-bold flex items-center justify-center`}
+    >
+      {initials}
+    </div>
+  );
+}
+
+function firstName(name: string | null | undefined): string {
+  if (!name) return "";
+  return name.split(" ")[0];
+}
+
+function formatTime(ts: string | undefined | null): string {
+  if (!ts) return "";
+  try {
+    return new Date(ts).toLocaleTimeString("en-IN", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
+  } catch {
+    return ts;
+  }
+}
+
+function prettyError(raw: string, status: number): string {
+  const lc = raw.toLowerCase();
+  if (lc.includes("admin_or_kiosk_only")) return "This phone is not configured as a kiosk. Ask your owner.";
+  if (lc.includes("employee_not_in_your_company")) return "This employee isn't in your company.";
+  if (lc.includes("already_checked_in")) return "This employee is already checked in today.";
+  if (lc.includes("already_completed_today")) return "This employee already completed today's shift.";
+  if (lc.includes("not_checked_in")) return "This employee hasn't checked in yet today.";
+  if (lc.includes("weekly_off")) return "Today is a weekly off — no attendance to mark.";
+  if (lc.includes("company_holiday")) return "Today is a company holiday.";
+  if (lc.includes("location") || lc.includes("latitude")) return "Location required. Grant location permission.";
+  if (lc.includes("selfie")) return "Selfie required. Grant camera permission.";
+  if (status === 0 || lc.includes("fetch") || lc.includes("network")) return "No internet. Try again.";
+  return raw;
+}

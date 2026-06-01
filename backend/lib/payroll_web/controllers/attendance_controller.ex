@@ -243,8 +243,8 @@ defmodule PayrollWeb.AttendanceController do
   POST /api/v1/admin/attendance/check-in
   """
   def admin_check_in(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    if not can_team_checkin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_or_kiosk_only"})
     else
       do_admin_attendance(conn, scope, params, :in)
     end
@@ -255,11 +255,19 @@ defmodule PayrollWeb.AttendanceController do
   POST /api/v1/admin/attendance/check-out
   """
   def admin_check_out(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    if not can_team_checkin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_or_kiosk_only"})
     else
       do_admin_attendance(conn, scope, params, :out)
     end
+  end
+
+  # Either an admin/owner user, OR a kiosk-mode device user (dedicated
+  # phone left at an entrance). Kiosk-mode users are not regular admins
+  # — they only get permission to call THIS specific endpoint pair.
+  # Every other admin route still gates on Scope.admin?/1 alone.
+  defp can_team_checkin?(scope) do
+    Scope.admin?(scope) or (scope.user && Map.get(scope.user, :kiosk_mode) == true)
   end
 
   defp do_admin_attendance(conn, scope, params, kind) do

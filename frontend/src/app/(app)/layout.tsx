@@ -53,12 +53,11 @@ const adminItems: {
   // same content, no edit affordance.
   { href: "/admin/leave-policy", labelKey: "nav_admin_leave_policy", icon: "📋" },
   { href: "/admin/pay-runs", labelKey: "nav_pay_runs", icon: "💸" },
-  // Team Check-In — owner stays logged in on a shared phone (e.g. the
-  // kitchen entrance). Each employee walks up, takes selfie, GPS is
-  // captured, attendance marked under their record. No separate kiosk
-  // token or PIN — uses the existing owner login. See
-  // PayrollWeb.AttendanceController.admin_check_in/2.
-  { href: "/admin/team-checkin", labelKey: "nav_team_checkin", icon: "📱" },
+  // Kiosk Devices — manage dedicated phones (e.g. "Kitchen entrance")
+  // that log in via OTP on their own phone number and land on the
+  // /kiosk-mode full-screen team-checkin screen. See
+  // PayrollWeb.AdminDeviceController + users.kiosk_mode column.
+  { href: "/admin/devices", labelKey: "nav_devices", icon: "📱" },
 ];
 
 export default function AppLayout({ children }: { children: ReactNode }) {
@@ -131,6 +130,14 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     if (loading) return;
     if (!me) {
       router.replace("/login");
+      return;
+    }
+    // Kiosk-mode users are dedicated devices (e.g. the kitchen
+    // entrance phone). They don't see the regular dashboard or
+    // sidebar — they go straight to /kiosk-mode which is a
+    // full-screen team-checkin grid. See users.kiosk_mode column.
+    if (me.user?.kiosk_mode) {
+      router.replace("/kiosk-mode");
       return;
     }
     // HR can access HR-safe admin routes (see adminItems above);

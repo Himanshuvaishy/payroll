@@ -11,6 +11,13 @@ defmodule Payroll.Accounts.User do
     field :avatar_path, :string
     field :confirmed_at, :utc_datetime
     field :notification_dismissed_at, :map, default: %{}
+    # Marks this user as a "kiosk device" — a phone left at the
+    # kitchen / office entrance. On login, the web app routes them
+    # straight to the full-screen Team Check-In grid instead of the
+    # owner dashboard. The team check-in endpoints accept them even
+    # though they aren't admin/owner. See migration
+    # 20260601200000_add_kiosk_mode_to_users.
+    field :kiosk_mode, :boolean, default: false
 
     has_many :memberships, Payroll.Accounts.Membership
 

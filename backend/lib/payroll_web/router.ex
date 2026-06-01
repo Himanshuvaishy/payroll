@@ -126,13 +126,21 @@ defmodule PayrollWeb.Router do
     post "/shift-events", ShiftEventController, :create
     delete "/shift-events/:id", ShiftEventController, :delete
 
-    # Team Check-In — owner/admin uses ONE shared phone to mark
-    # attendance for any employee in their company. Same selfie + GPS
-    # flow as the per-user check-in, just authenticated as the admin
-    # who's logged in on the device. See
-    # PayrollWeb.AttendanceController.admin_check_in/2 for the design.
+    # Team Check-In — accepts owner/admin users AND kiosk-mode device
+    # users. The kiosk_mode flag is set on a User row (see migration
+    # 20260601200000_add_kiosk_mode_to_users); when true, the user
+    # logs in normally via OTP and lands on /kiosk-mode in the web UI
+    # but can still call THESE endpoints to mark attendance. See
+    # PayrollWeb.AttendanceController.admin_check_in/2.
     post "/admin/attendance/check-in", AttendanceController, :admin_check_in
     post "/admin/attendance/check-out", AttendanceController, :admin_check_out
+
+    # Manage which users are "kiosk devices" (phones left at entrances).
+    # Owner/admin only. See PayrollWeb.AdminDeviceController.
+    get "/admin/devices", AdminDeviceController, :index
+    post "/admin/devices", AdminDeviceController, :create
+    put "/admin/devices/:user_id/kiosk-mode", AdminDeviceController, :update
+    delete "/admin/devices/:user_id", AdminDeviceController, :delete
 
     # Kiosk Mode (DORMANT) — earlier shared-device design that used a
     # separate kiosk_token + per-employee PIN. Replaced by the simpler

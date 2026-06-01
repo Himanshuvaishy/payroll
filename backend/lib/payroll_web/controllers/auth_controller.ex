@@ -627,7 +627,12 @@ defmodule PayrollWeb.AuthController do
       email: user.email,
       name: user.name,
       phone: user.phone,
-      avatar_url: user.avatar_path
+      avatar_url: user.avatar_path,
+      # Kiosk-mode users are dedicated devices (e.g. the kitchen
+      # entrance phone). On login the web app routes them to the
+      # full-screen team-checkin grid instead of /dashboard.
+      # See Payroll.Accounts.User schema + migration 20260601200000.
+      kiosk_mode: Map.get(user, :kiosk_mode) || false
     }
   end
 
