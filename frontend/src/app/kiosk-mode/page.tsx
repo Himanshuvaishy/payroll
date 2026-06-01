@@ -442,6 +442,14 @@ function CaptureView({
   const [locating, setLocating] = useState(true);
   const [locError, setLocError] = useState<string | null>(null);
   const [camError, setCamError] = useState<string | null>(null);
+  // Late-reason flow — when the backend returns "needs_reason" on a
+  // late check-in (past the shift cutoff), we keep the selfie + GPS
+  // already captured and just ask the employee to type why they're
+  // late, then resubmit. Mirrors the per-user app behaviour exactly
+  // (see /attendance flow in the regular dashboard).
+  const [needsReason, setNeedsReason] = useState(false);
+  const [lateReason, setLateReason] = useState("");
+  const [submitInflight, setSubmitInflight] = useState(false);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -524,9 +532,17 @@ function CaptureView({
     setPhotoUrl(null);
   }
 
-  async function submit() {
+  async function submit(includeReason: boolean = false) {
     if (!photoBlob || !location) return;
-    onSubmitting();
+    if (includeReason && !lateReason.trim()) {
+      // Don't fire the network call yet — keep the user on the reason
+      // input. Visual nudge only; the submit button is also disabled.
+      return;
+    }
+
+    setSubmitInflight(true);
+    if (!includeReason) onSubmitting();
+
     try {
       const form = new FormData();
       form.set("employee_id", String(emp.id));
@@ -534,6 +550,9 @@ function CaptureView({
       form.set("longitude", String(location.longitude));
       if (location.accuracy != null) form.set("accuracy", String(location.accuracy));
       form.set("selfie", photoBlob, `selfie-${emp.id}.jpg`);
+      if (includeReason && lateReason.trim()) {
+        form.set("late_reason", lateReason.trim());
+      }
 
       const url = `${API_BASE}/admin/attendance/check-${mode === "in" ? "in" : "out"}`;
       const token = getToken();
@@ -544,12 +563,25 @@ function CaptureView({
       if (!r.ok) {
         const text = await r.text();
         let msg = `HTTP ${r.status}`;
+        let errKey = "";
         try {
           const parsed = JSON.parse(text);
           msg = parsed.message || parsed.error || text;
+          errKey = (parsed.error || "").toString().toLowerCase();
         } catch {
           msg = text || msg;
         }
+
+        // Late check-in past the shift's window — backend wants a
+        // reason before it'll accept. Stay on this screen, show the
+        // reason input. Don't transition to the error screen.
+        if (errKey === "needs_reason" && !includeReason) {
+          setNeedsReason(true);
+          setSubmitInflight(false);
+          return;
+        }
+
+        setSubmitInflight(false);
         onError(prettyError(msg, r.status));
         return;
       }
@@ -558,6 +590,7 @@ function CaptureView({
       const ts = mode === "in" ? log?.check_in_at : log?.check_out_at;
       onSuccess(formatTime(ts));
     } catch (e) {
+      setSubmitInflight(false);
       onError(e instanceof Error ? e.message : "Could not submit. Check internet connection.");
     }
   }
@@ -613,22 +646,68 @@ function CaptureView({
       </div>
 
       <div className="mt-3">
-        {photoBlob ? (
+        {needsReason ? (
+          // Late check-in needs a reason. We've already captured selfie
+          // + GPS; just ask the employee why they're late, then resend
+          // with the late_reason field. Backend then either marks as
+          // pending review or auto-marks half-day depending on how
+          // late — that's transparent to the kiosk; both end up as
+          // valid attendance_log rows that show in admin views.
+          <div className="space-y-3 rounded-xl border-2 border-amber-500 bg-amber-950/30 p-4">
+            <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+              ⚠ You&apos;re past your shift cutoff
+            </div>
+            <p className="text-xs text-amber-100/80 leading-snug">
+              Please tell your owner why you&apos;re late. This same dialog
+              appears on the regular app — your check-in still goes
+              through after you fill it in.
+            </p>
+            <textarea
+              value={lateReason}
+              onChange={(e) => setLateReason(e.target.value)}
+              placeholder="e.g. Doctor appointment in the morning"
+              rows={3}
+              maxLength={300}
+              className="w-full rounded-lg border-2 border-amber-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-amber-400 focus:outline-none resize-none"
+              autoFocus
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setNeedsReason(false);
+                  setLateReason("");
+                }}
+                disabled={submitInflight}
+                className="flex-1 rounded-xl border-2 border-slate-700 px-4 py-3 text-sm font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => submit(true)}
+                disabled={!lateReason.trim() || submitInflight}
+                className="flex-1 rounded-xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-400 disabled:opacity-50"
+              >
+                {submitInflight ? "Submitting…" : "Submit reason & check in"}
+              </button>
+            </div>
+          </div>
+        ) : photoBlob ? (
           <div className="flex gap-3">
             <button
               onClick={retake}
-              className="flex-1 rounded-xl border-2 border-slate-700 px-4 py-4 text-base font-medium text-slate-300 hover:bg-slate-800"
+              disabled={submitInflight}
+              className="flex-1 rounded-xl border-2 border-slate-700 px-4 py-4 text-base font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
             >
               ↻ Retake
             </button>
             <button
-              onClick={submit}
-              disabled={!ready}
+              onClick={() => submit(false)}
+              disabled={!ready || submitInflight}
               className={`flex-1 rounded-xl px-4 py-4 text-base font-semibold text-white transition ${
                 mode === "in" ? "bg-emerald-500 hover:bg-emerald-400" : "bg-rose-500 hover:bg-rose-400"
               } disabled:opacity-50`}
             >
-              {mode === "in" ? "✓ Check in" : "✕ Check out"}
+              {submitInflight ? "Submitting…" : mode === "in" ? "✓ Check in" : "✕ Check out"}
             </button>
           </div>
         ) : (
@@ -823,6 +902,7 @@ function formatTime(ts: string | undefined | null): string {
 function prettyError(raw: string, status: number): string {
   const lc = raw.toLowerCase();
   if (lc.includes("admin_or_kiosk_only")) return "This phone is not configured as a kiosk. Ask your owner.";
+  if (lc.includes("needs_reason")) return "Please type why you're late — same as the regular app.";
   if (lc.includes("employee_not_in_your_company")) return "This employee isn't in your company.";
   if (lc.includes("already_checked_in")) return "This employee is already checked in today.";
   if (lc.includes("already_completed_today")) return "This employee already completed today's shift.";
