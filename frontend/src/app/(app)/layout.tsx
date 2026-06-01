@@ -53,10 +53,12 @@ const adminItems: {
   // same content, no edit affordance.
   { href: "/admin/leave-policy", labelKey: "nav_admin_leave_policy", icon: "📋" },
   { href: "/admin/pay-runs", labelKey: "nav_pay_runs", icon: "💸" },
-  // Kiosk Mode admin — manage shared-device tokens + per-employee PINs.
-  // Owner/admin only (HR excluded — kiosk tokens are a security surface).
-  // See Payroll.Kiosk + PayrollWeb.AdminKioskController.
-  { href: "/admin/kiosk", labelKey: "nav_kiosk", icon: "📱" },
+  // Team Check-In — owner stays logged in on a shared phone (e.g. the
+  // kitchen entrance). Each employee walks up, takes selfie, GPS is
+  // captured, attendance marked under their record. No separate kiosk
+  // token or PIN — uses the existing owner login. See
+  // PayrollWeb.AttendanceController.admin_check_in/2.
+  { href: "/admin/team-checkin", labelKey: "nav_team_checkin", icon: "📱" },
 ];
 
 export default function AppLayout({ children }: { children: ReactNode }) {

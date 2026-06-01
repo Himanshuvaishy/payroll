@@ -126,10 +126,20 @@ defmodule PayrollWeb.Router do
     post "/shift-events", ShiftEventController, :create
     delete "/shift-events/:id", ShiftEventController, :delete
 
-    # Kiosk Mode admin — manage kiosk device tokens + per-employee
-    # 4-digit PINs that the kiosk app verifies before marking
-    # attendance. Owner/admin only (HR cannot manage kiosks). See
-    # PayrollWeb.AdminKioskController for the docs.
+    # Team Check-In — owner/admin uses ONE shared phone to mark
+    # attendance for any employee in their company. Same selfie + GPS
+    # flow as the per-user check-in, just authenticated as the admin
+    # who's logged in on the device. See
+    # PayrollWeb.AttendanceController.admin_check_in/2 for the design.
+    post "/admin/attendance/check-in", AttendanceController, :admin_check_in
+    post "/admin/attendance/check-out", AttendanceController, :admin_check_out
+
+    # Kiosk Mode (DORMANT) — earlier shared-device design that used a
+    # separate kiosk_token + per-employee PIN. Replaced by the simpler
+    # Team Check-In above (owner is already authenticated, no extra
+    # token / PIN needed). Routes kept temporarily for the dev test
+    # fixtures; safe to delete in a later cleanup along with the
+    # kiosk_tokens / employee_pins tables.
     get "/admin/kiosks", AdminKioskController, :index
     post "/admin/kiosks", AdminKioskController, :create
     delete "/admin/kiosks/:id", AdminKioskController, :delete

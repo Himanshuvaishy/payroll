@@ -320,7 +320,11 @@ export default function EmployeeDetailPage({
         }
       />
 
-      <KioskPinPanel employeeId={Number(id)} employeeName={emp.user?.name || emp.employee_code} />
+      {/* KioskPinPanel removed — replaced by simpler Team Check-In flow
+          at /admin/team-checkin (owner stays logged in, no PIN). The
+          panel component is still defined below for now but no longer
+          mounted; safe to delete in a later cleanup along with the
+          kiosk_tokens / employee_pins tables. */}
 
       {lifetime && (
         <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-6 shadow-sm">

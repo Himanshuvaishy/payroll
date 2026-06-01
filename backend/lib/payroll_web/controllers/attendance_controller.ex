@@ -1,6 +1,7 @@
 defmodule PayrollWeb.AttendanceController do
   use PayrollWeb, :controller
   require Logger
+  import Ecto.Query, only: [from: 2]
 
   alias Payroll.{Attendance, HR, Notifications, Repo, Scope}
 
@@ -217,6 +218,122 @@ defmodule PayrollWeb.AttendanceController do
       {:error, cs} ->
         conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
     end
+  end
+
+  @doc """
+  Team check-in — owner/admin uses ONE shared phone (logged in as
+  themselves) to mark attendance for any employee in their company.
+  The selfie + GPS captured comes from that phone in real time; each
+  employee walks up, takes their selfie, marks attendance, hands the
+  phone back. Used in kitchens where not every employee has their
+  own smartphone.
+
+  Body (multipart):
+    employee_id  — required, must belong to admin's company
+    selfie       — image file (camera capture)
+    latitude     — required
+    longitude    — required
+    accuracy     — optional
+    late_reason  — optional, only relevant on check-in
+
+  Same downstream cascade as the per-user check-in: late stamp,
+  auto-shift detection, auto-checkout cron eligibility, snapshot SMS,
+  dashboard. Just a different entry point.
+
+  POST /api/v1/admin/attendance/check-in
+  """
+  def admin_check_in(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      do_admin_attendance(conn, scope, params, :in)
+    end
+  end
+
+  @doc """
+  Team check-out — companion to admin_check_in/2.
+  POST /api/v1/admin/attendance/check-out
+  """
+  def admin_check_out(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      do_admin_attendance(conn, scope, params, :out)
+    end
+  end
+
+  defp do_admin_attendance(conn, scope, params, kind) do
+    company_id = Scope.company_id(scope)
+    target_id = parse_int(params["employee_id"])
+
+    cond do
+      is_nil(target_id) ->
+        conn |> put_status(:unprocessable_entity) |> json(%{error: "employee_id is required"})
+
+      not employee_in_company?(target_id, company_id) ->
+        conn |> put_status(:forbidden) |> json(%{error: "employee_not_in_your_company"})
+
+      true ->
+        with {:ok, attrs} <- attendance_attrs(params, target_id, kind) do
+          # Append an audit note so admin can tell shared-phone marked
+          # rows apart from individual-app marked rows. Doesn't change
+          # any downstream behaviour.
+          attrs =
+            Map.update(attrs, "note", "[marked via team check-in]", fn existing ->
+              "[marked via team check-in]" <>
+                if(is_binary(existing) and existing != "", do: " " <> existing, else: "")
+            end)
+
+          result =
+            case kind do
+              :in -> Payroll.Attendance.check_in(target_id, attrs)
+              :out -> Payroll.Attendance.check_out(target_id, attrs)
+            end
+
+          case result do
+            {:ok, log} ->
+              conn |> put_status(:created) |> json(%{data: render_log(log)})
+
+            {:error, {:already_checked_in, _}} ->
+              conn |> put_status(:conflict) |> json(%{error: "already_checked_in"})
+
+            {:error, {:already_completed_today, _}} ->
+              conn |> put_status(:conflict) |> json(%{error: "already_completed_today"})
+
+            {:error, :not_checked_in} ->
+              conn |> put_status(:conflict) |> json(%{error: "not_checked_in"})
+
+            {:error, :weekly_off} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: "weekly_off"})
+
+            {:error, :company_holiday} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: "company_holiday"})
+
+            {:error, reason} when is_atom(reason) ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: Atom.to_string(reason)})
+
+            {:error, %{kind: :validation, message: msg}} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
+
+            {:error, %Ecto.Changeset{} = cs} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+
+            {:error, other} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(other)})
+          end
+        else
+          {:error, %{kind: :validation, message: msg}} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
+        end
+    end
+  end
+
+  defp employee_in_company?(employee_id, company_id) do
+    Repo.exists?(
+      from(e in Payroll.HR.Employee,
+        where: e.id == ^employee_id and e.company_id == ^company_id
+      )
+    )
   end
 
   @doc """
