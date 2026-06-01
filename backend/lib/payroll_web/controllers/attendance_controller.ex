@@ -353,7 +353,14 @@ defmodule PayrollWeb.AttendanceController do
   GET /api/v1/admin/attendance/roll-call?date=2026-05-07
   """
   def roll_call(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.viewer?(scope) do
+    # Kiosk devices also read the roll-call so they can show today's
+    # check-in status per employee on the picker (so a fresh employee
+    # sees only "Check In" and an already-checked-in one sees only
+    # "Check Out"). Same kiosk_mode flag as /employees + the team
+    # check-in endpoints. See PayrollWeb.AttendanceController.can_team_checkin?/1.
+    can_view = Scope.viewer?(scope) or (scope.user && Map.get(scope.user, :kiosk_mode) == true)
+
+    if not can_view do
       conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       date =

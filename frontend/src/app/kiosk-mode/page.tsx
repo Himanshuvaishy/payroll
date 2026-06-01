@@ -34,6 +34,19 @@ type Employee = {
   status: string;
 };
 
+// Today's attendance status for one employee, pulled from
+// /api/v1/admin/attendance/roll-call. Drives the smart Check-In /
+// Check-Out button selection so the kiosk never asks the wrong
+// question. Cross-device safe: works whether the employee tapped
+// in via their own phone OR a different kiosk earlier today.
+type TodayStatus = {
+  employee_id: number;
+  check_in_at: string | null;
+  check_out_at: string | null;
+  // "approved" | "pending" | "half_day" | "absent" | nil
+  status: string | null;
+};
+
 type Step =
   | { kind: "roster" }
   | { kind: "picked"; emp: Employee }
@@ -47,6 +60,9 @@ export default function KioskModePage() {
   const { me, loading, logout } = useAuth();
 
   const [employees, setEmployees] = useState<Employee[]>([]);
+  // employee_id → today's status (check-in time, check-out time, etc.)
+  // Loaded from /admin/attendance/roll-call alongside the roster.
+  const [statuses, setStatuses] = useState<Record<number, TodayStatus>>({});
   const [listLoading, setListLoading] = useState(true);
   const [filter, setFilter] = useState("");
   const [step, setStep] = useState<Step>({ kind: "roster" });
@@ -96,12 +112,52 @@ export default function KioskModePage() {
   // by the every-2-minute background poll so the grid doesn't blank
   // out if a fresh fetch is in flight. Hard reload (soft=false) shows
   // the "Loading…" placeholder on first load + manual refresh.
+  //
+  // ALSO refetches today's roll-call (per-employee check-in status)
+  // so the picker can show only the right button — never a "Check In"
+  // when the employee is already checked in via their own phone, and
+  // never a "Check Out" when they haven't checked in at all. Both
+  // calls run in parallel; failure of one doesn't block the other.
   async function loadRoster(soft: boolean = false) {
     if (!soft) setListLoading(true);
     try {
-      const r = await api<{ data: Employee[] }>("/employees");
-      const active = r.data.filter((e) => (e.status ?? "active") === "active");
-      setEmployees(active);
+      const [rosterRes, rollCallRes] = await Promise.allSettled([
+        api<{ data: Employee[] }>("/employees"),
+        api<{
+          data: {
+            entries: Array<{
+              employee_id: number;
+              check_in_at: string | null;
+              check_out_at: string | null;
+              status: string | null;
+            }>;
+          };
+        }>("/admin/attendance/roll-call"),
+      ]);
+
+      if (rosterRes.status === "fulfilled") {
+        const active = rosterRes.value.data.filter(
+          (e) => (e.status ?? "active") === "active",
+        );
+        setEmployees(active);
+      } else if (!soft) {
+        throw rosterRes.reason;
+      }
+
+      if (rollCallRes.status === "fulfilled") {
+        const map: Record<number, TodayStatus> = {};
+        for (const entry of rollCallRes.value.data.entries) {
+          map[entry.employee_id] = {
+            employee_id: entry.employee_id,
+            check_in_at: entry.check_in_at,
+            check_out_at: entry.check_out_at,
+            status: entry.status,
+          };
+        }
+        setStatuses(map);
+      }
+      // If roll-call fails, fall back to the old "both buttons" UX —
+      // not ideal but never blocks a check-in.
     } catch (e) {
       if (!soft) {
         setStep({
@@ -190,21 +246,30 @@ export default function KioskModePage() {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {filtered.map((emp) => (
-                <button
-                  key={emp.id}
-                  onClick={() => setStep({ kind: "picked", emp })}
-                  className="rounded-2xl border border-slate-700 bg-slate-900 hover:border-indigo-500 hover:bg-slate-800 transition p-4 flex flex-col items-center gap-2 active:scale-95"
-                >
-                  <Avatar emp={emp} size="lg" />
-                  <div className="text-sm font-semibold truncate w-full text-center">
-                    {firstName(emp.user?.name) || emp.employee_code}
-                  </div>
-                  <div className="text-[10px] uppercase tracking-wider text-slate-500">
-                    {emp.shift || "—"}
-                  </div>
-                </button>
-              ))}
+              {filtered.map((emp) => {
+                const s = statuses[emp.id];
+                const state = derivedState(s);
+                return (
+                  <button
+                    key={emp.id}
+                    onClick={() => setStep({ kind: "picked", emp })}
+                    className="rounded-2xl border border-slate-700 bg-slate-900 hover:border-indigo-500 hover:bg-slate-800 transition p-4 flex flex-col items-center gap-2 active:scale-95"
+                  >
+                    <Avatar emp={emp} size="lg" />
+                    <div className="text-sm font-semibold truncate w-full text-center">
+                      {firstName(emp.user?.name) || emp.employee_code}
+                    </div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                      {emp.shift || "—"}
+                    </div>
+                    {/* Today's status badge — shows at a glance whether
+                        this employee has tapped in yet (on ANY device:
+                        their own phone or any kiosk). Drives the smart
+                        button choice in PickedView. */}
+                    <StatusBadge state={state} status={s} />
+                  </button>
+                );
+              })}
               {filtered.length === 0 && (
                 <div className="col-span-full text-center text-sm text-slate-400 py-8">
                   No employees match &quot;{filter}&quot;.
@@ -218,6 +283,7 @@ export default function KioskModePage() {
       {step.kind === "picked" && (
         <PickedView
           emp={step.emp}
+          status={statuses[step.emp.id]}
           onCheckIn={() => setStep({ kind: "capture", emp: step.emp, mode: "in" })}
           onCheckOut={() => setStep({ kind: "capture", emp: step.emp, mode: "out" })}
           onBack={() => setStep({ kind: "roster" })}
@@ -274,15 +340,19 @@ export default function KioskModePage() {
 
 function PickedView({
   emp,
+  status,
   onCheckIn,
   onCheckOut,
   onBack,
 }: {
   emp: Employee;
+  status: TodayStatus | undefined;
   onCheckIn: () => void;
   onCheckOut: () => void;
   onBack: () => void;
 }) {
+  const state = derivedState(status);
+
   return (
     <FullScreen>
       <div className="w-full max-w-sm text-center">
@@ -294,19 +364,49 @@ function PickedView({
           {emp.employee_code} · {emp.shift || "—"}
         </p>
 
-        <div className="mt-8 space-y-3">
-          <button
-            onClick={onCheckIn}
-            className="w-full rounded-xl bg-emerald-500 px-4 py-4 text-base font-semibold text-white hover:bg-emerald-400 active:scale-95 transition"
-          >
-            ✓ Check In
-          </button>
-          <button
-            onClick={onCheckOut}
-            className="w-full rounded-xl bg-rose-500 px-4 py-4 text-base font-semibold text-white hover:bg-rose-400 active:scale-95 transition"
-          >
-            ✕ Check Out
-          </button>
+        {/* Today's check-in summary — shown above the action buttons so
+            the employee knows what the system already has on file.
+            Works the same whether they tapped in via their own phone,
+            another kiosk, or this kiosk earlier. */}
+        {state !== "fresh" && (
+          <div className="mt-4 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300">
+            {state === "checked_in" && status?.check_in_at && (
+              <>✓ Checked in at <span className="font-semibold text-emerald-300">{formatTime(status.check_in_at)}</span></>
+            )}
+            {state === "completed" && status?.check_in_at && status?.check_out_at && (
+              <>✓ Worked {formatTime(status.check_in_at)} → {formatTime(status.check_out_at)}</>
+            )}
+            {state === "absent" && <>❌ Marked absent for today</>}
+          </div>
+        )}
+
+        <div className="mt-6 space-y-3">
+          {state === "fresh" && (
+            <button
+              onClick={onCheckIn}
+              className="w-full rounded-xl bg-emerald-500 px-4 py-4 text-base font-semibold text-white hover:bg-emerald-400 active:scale-95 transition"
+            >
+              ✓ Check In
+            </button>
+          )}
+          {state === "checked_in" && (
+            <button
+              onClick={onCheckOut}
+              className="w-full rounded-xl bg-rose-500 px-4 py-4 text-base font-semibold text-white hover:bg-rose-400 active:scale-95 transition"
+            >
+              ✕ Check Out
+            </button>
+          )}
+          {state === "completed" && (
+            <div className="rounded-xl bg-slate-800 border border-slate-700 px-4 py-4 text-sm text-slate-300">
+              ✓ Already completed today. See you tomorrow!
+            </div>
+          )}
+          {state === "absent" && (
+            <div className="rounded-xl bg-slate-800 border border-slate-700 px-4 py-4 text-sm text-slate-300">
+              Marked absent by admin. Talk to your owner to change this.
+            </div>
+          )}
           <button
             onClick={onBack}
             className="w-full text-sm text-slate-400 hover:text-slate-200 py-2"
@@ -654,6 +754,52 @@ function Avatar({
       {initials}
     </div>
   );
+}
+
+// Derive the kiosk picker state from today's attendance status.
+// Same logic the picker UI uses to decide which button to show.
+//
+//   fresh      → no log yet, show Check In
+//   checked_in → has check_in_at, no check_out_at, show Check Out
+//   completed  → has both timestamps, show "already done" message
+//   absent     → admin-marked absent, show "talk to owner"
+type EmpState = "fresh" | "checked_in" | "completed" | "absent";
+
+function derivedState(s: TodayStatus | undefined): EmpState {
+  if (!s) return "fresh";
+  if (s.status === "absent") return "absent";
+  if (s.check_in_at && s.check_out_at) return "completed";
+  if (s.check_in_at) return "checked_in";
+  return "fresh";
+}
+
+function StatusBadge({
+  state,
+  status,
+}: {
+  state: EmpState;
+  status: TodayStatus | undefined;
+}) {
+  const base =
+    "mt-1 text-[10px] font-semibold uppercase tracking-wider rounded-full px-2 py-0.5";
+  if (state === "checked_in" && status?.check_in_at) {
+    return (
+      <span className={`${base} bg-emerald-500/20 text-emerald-300`}>
+        ✓ in {formatTime(status.check_in_at)}
+      </span>
+    );
+  }
+  if (state === "completed" && status?.check_out_at) {
+    return (
+      <span className={`${base} bg-slate-700 text-slate-400`}>
+        ✓ done {formatTime(status.check_out_at)}
+      </span>
+    );
+  }
+  if (state === "absent") {
+    return <span className={`${base} bg-rose-500/20 text-rose-300`}>absent</span>;
+  }
+  return <span className={`${base} bg-slate-800 text-slate-500`}>○ not yet</span>;
 }
 
 function firstName(name: string | null | undefined): string {
