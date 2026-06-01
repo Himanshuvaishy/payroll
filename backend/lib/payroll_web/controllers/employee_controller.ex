@@ -16,7 +16,27 @@ defmodule PayrollWeb.EmployeeController do
     if not can_view do
       conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
-      json(conn, %{data: Enum.map(HR.list_employees(scope), &render_employee/1)})
+      employees = HR.list_employees(scope)
+
+      # Kiosk devices are entrance phones — each one belongs to a
+      # specific entrance and should only show the team that uses
+      # that entrance. The kitchen entrance phone (+91-7355059591)
+      # is the only kiosk for now, so we hardcode kitchen-only
+      # (morning + evening shifts) below. Tech / ops staff have
+      # their own phones and don't need to mark attendance from
+      # the kitchen entrance phone — including them would also
+      # make the grid harder to scan when the kitchen team is the
+      # one waiting in line. If we later add a tech-entrance phone
+      # or ops-entrance phone, swap this for a per-user
+      # `kiosk_team` column on users.
+      filtered =
+        if scope.user && Map.get(scope.user, :kiosk_mode) == true do
+          Enum.filter(employees, fn e -> e.shift in ["morning", "evening"] end)
+        else
+          employees
+        end
+
+      json(conn, %{data: Enum.map(filtered, &render_employee/1)})
     end
   end
 
@@ -212,7 +232,15 @@ defmodule PayrollWeb.EmployeeController do
             id: a.id,
             work_date: a.work_date,
             check_in_at: a.check_in_at,
-            late_reason: a.late_reason
+            late_reason: a.late_reason,
+            # Frozen-at-check-in late cutoff — line 290 below reads
+            # this to evaluate whether the log was actually late
+            # against the rule in effect when the check-in happened
+            # (so later edits to the Shifts table don't retroactively
+            # mark old rows late/on-time). Missing this in the select
+            # caused KeyError 500s on /employees/:id/profile for any
+            # employee with a late_reason on record.
+            late_after_at_check_in: a.late_after_at_check_in
           }
         )
         |> Repo.all()
