@@ -92,31 +92,50 @@ defmodule PayrollWeb.AdminDeviceController do
   end
 
   @doc """
-  Toggle kiosk_mode on an EXISTING user. `enabled: true|false`. Used
-  to "promote" a regular user to a device or revoke device status.
+  Update an existing kiosk device. Accepts any combination of:
+    - `name`     — rename the device (e.g. "Kitchen entrance phone" →
+                   "Counter phone")
+    - `enabled`  — toggle kiosk_mode on/off (promote a regular user
+                   into a device, or revoke device status)
+    - `phone`    — rare but supported, e.g. when the SIM is swapped.
+                   Goes through the same E.164 normalization as
+                   create/2 so a 10-digit "8882796950" becomes
+                   "+918882796950".
+
+  Only fields present in params are touched — passing `enabled` alone
+  doesn't blank `name`.
   """
   def update(%{assigns: %{scope: scope}} = conn, %{"user_id" => user_id} = params) do
     if not Scope.admin?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       company_id = Scope.company_id(scope)
-      enabled = params["enabled"] == true or params["enabled"] == "true"
 
       case Repo.get(User, user_id) do
         nil ->
           conn |> put_status(:not_found) |> json(%{error: "user_not_found"})
 
         %User{} = u ->
-          # Guard: the user MUST be in admin's company. Don't let
-          # an admin flip kiosk_mode on someone in a different
-          # company.
           if user_in_company?(u.id, company_id) do
-            u
-            |> Ecto.Changeset.change(kiosk_mode: enabled)
-            |> Repo.update()
-            |> case do
-              {:ok, updated} -> json(conn, %{data: render_device(updated)})
-              {:error, cs} -> conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+            changes =
+              %{}
+              |> maybe_put_name(params)
+              |> maybe_put_phone(params)
+              |> maybe_put_enabled(params)
+
+            if changes == %{} do
+              # Nothing to update — return the current row so the
+              # client doesn't 422 when an edit form is submitted
+              # without changes.
+              json(conn, %{data: render_device(u)})
+            else
+              u
+              |> Ecto.Changeset.change(changes)
+              |> Repo.update()
+              |> case do
+                {:ok, updated} -> json(conn, %{data: render_device(updated)})
+                {:error, cs} -> conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+              end
             end
           else
             conn |> put_status(:forbidden) |> json(%{error: "user_not_in_your_company"})
@@ -124,6 +143,26 @@ defmodule PayrollWeb.AdminDeviceController do
       end
     end
   end
+
+  defp maybe_put_name(map, %{"name" => name}) when is_binary(name) do
+    trimmed = String.trim(name)
+    if trimmed == "", do: map, else: Map.put(map, :name, trimmed)
+  end
+
+  defp maybe_put_name(map, _), do: map
+
+  defp maybe_put_phone(map, %{"phone" => phone}) when is_binary(phone) do
+    trimmed = String.trim(phone)
+    if trimmed == "", do: map, else: Map.put(map, :phone, e164_in(trimmed))
+  end
+
+  defp maybe_put_phone(map, _), do: map
+
+  defp maybe_put_enabled(map, %{"enabled" => enabled}) do
+    Map.put(map, :kiosk_mode, enabled == true or enabled == "true")
+  end
+
+  defp maybe_put_enabled(map, _), do: map
 
   @doc "Revoke device status (alias for update with enabled=false)."
   def delete(%{assigns: %{scope: scope}} = conn, %{"user_id" => user_id}) do
