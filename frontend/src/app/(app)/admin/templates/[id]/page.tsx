@@ -27,11 +27,12 @@ type Template = {
 };
 
 // Sample data used for live preview rendering — covers every field
-// listed in the merge-fields hint on the list page. The admin edits
-// the template, sees what a real send would look like for a fake
-// "Sample Employee" record. Once Phase 2 lands (per-employee send
-// from /admin/employees/[id]), the merge data comes from the real
-// employee row instead.
+// the seeded templates reference. The admin edits a template, sees
+// what a real send would look like for this fake record. Once
+// Phase 2 lands (per-employee send from /admin/employees/[id]) the
+// employee.* keys come from the real employee row; trial.*,
+// position, candidate.* are filled in at send-time by the admin in
+// the Send dialog.
 const SAMPLE_MERGE = {
   employee: {
     name: "Sample Employee",
@@ -49,6 +50,20 @@ const SAMPLE_MERGE = {
   },
   hr: {
     name: "Om",
+  },
+  // Fields the admin fills in when sending — kept in SAMPLE_MERGE so
+  // the live preview renders cleanly instead of flagging them as
+  // "unresolved placeholders".
+  position: "Junior Software Engineer (ERP)",
+  candidate: {
+    name: "Sample Candidate",
+    first_name: "Sample",
+  },
+  trial: {
+    date: "2026-06-04",
+    reporting_time: "2:00 PM",
+    start_time: "2:30 PM",
+    plating_time: "3:30 PM",
   },
   today: new Date().toISOString().slice(0, 10),
 };
