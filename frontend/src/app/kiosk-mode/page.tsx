@@ -416,9 +416,29 @@ function PickedView({
             </div>
           )}
           {state === "absent" && (
-            <div className="rounded-xl bg-slate-800 border border-slate-700 px-4 py-4 text-sm text-slate-300">
-              Marked absent by admin. Talk to your owner to change this.
-            </div>
+            <>
+              {/* Admin's daily-attendance mark sometimes lands by mistake
+                  (e.g. shift was changed morning → evening and the
+                  morning grid still showed the old shift). The
+                  backend's Attendance.check_in/2 detects the synthetic
+                  09:30 IST stamp and silently drops the absent row +
+                  matching admin leave_request before recording the
+                  real check-in — so a kiosk tap is the recovery path
+                  Shashank actually uses (no admin dashboard edit
+                  required). The note below explains what's about to
+                  happen. */}
+              <div className="rounded-xl bg-rose-500/10 border border-rose-500/40 px-4 py-3 text-xs text-rose-200 text-left">
+                <div className="font-semibold mb-1">Admin marked this employee absent today.</div>
+                If that was a mistake, tap "Override → Check In" below — admin's mark clears
+                automatically and the real check-in is recorded.
+              </div>
+              <button
+                onClick={onCheckIn}
+                className="w-full rounded-xl bg-indigo-500 px-4 py-4 text-base font-semibold text-white hover:bg-indigo-400 active:scale-95 transition"
+              >
+                ↻ Override → Check In
+              </button>
+            </>
           )}
           <button
             onClick={onBack}
@@ -933,7 +953,14 @@ function StatusBadge({
     );
   }
   if (state === "absent") {
-    return <span className={`${base} bg-rose-500/20 text-rose-300`}>absent</span>;
+    // The tile is still tappable in this state — the bottom-sheet
+    // surfaces the "Override → Check In" path so a misclick on the
+    // admin grid doesn't permanently lock the kiosk out.
+    return (
+      <span className={`${base} bg-rose-500/20 text-rose-300`}>
+        marked absent · tap to override
+      </span>
+    );
   }
   return <span className={`${base} bg-slate-800 text-slate-500`}>○ not yet</span>;
 }
