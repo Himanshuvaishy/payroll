@@ -51,7 +51,17 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # attendance. Auto-dismisses after 2.2s. Half-day / pending-review
 # surface as a tinted pill INSIDE the dialog rather than changing the
 # whole background colour.)
-version: 1.3.1+10
+#
+# Bumped 2026-06-02 → 1.3.2+11 (kiosk now distinguishes admin-marked
+# absent/half_day from a real check-in. Before, the synthetic 09:30
+# IST stamp made admin's "absent" mark render as a green "CHECKED
+# IN" badge, hiding the fact that the employee actually hadn't
+# tapped yet. Now those tiles show a rose "MARKED ABSENT · TAP TO
+# OVERRIDE" badge; tapping opens a bottom sheet with an indigo
+# "Override → Check In" button — backend silently clears the
+# synthetic log + matching leave before recording the real
+# check-in. Same UX shipped on web kiosk.)
+version: 1.3.2+11
 
 environment:
   sdk: ^3.6.2

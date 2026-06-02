@@ -178,6 +178,14 @@ class _KioskScreenState extends State<KioskScreen> {
       return;
     }
 
+    if (state == _EmpState.onLeave) {
+      _showSnack(
+        '${emp.displayName} is on approved leave today.',
+        kIndigo,
+      );
+      return;
+    }
+
     final kind = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: context.pCard,
@@ -262,6 +270,27 @@ class _KioskScreenState extends State<KioskScreen> {
                     onPressed: () => Navigator.pop(ctx, 'out'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: kRose,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      textStyle: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                if (state == _EmpState.markedAbsent ||
+                    state == _EmpState.markedHalf)
+                  ElevatedButton.icon(
+                    // Override: real check-in clears the synthetic
+                    // admin-mark on the backend (see Attendance.check_in/2
+                    // — detects synthetic 09:30 IST stamp and drops the
+                    // log + matching leave_request before recording the
+                    // real check-in). Same "in" kind as a normal tap.
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Override → Check In'),
+                    onPressed: () => Navigator.pop(ctx, 'in'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kIndigo,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       textStyle: const TextStyle(
@@ -944,13 +973,35 @@ class _KioskScreenState extends State<KioskScreen> {
 
 // ─── Models ───────────────────────────────────────────────────────────────
 
-enum _EmpState { notYet, checkedIn, completed }
+enum _EmpState { notYet, checkedIn, completed, markedAbsent, markedHalf, onLeave }
 
+// Derive UI state from the roll-call entry. Order matters: the admin-marked
+// statuses ("absent" / "half_day") have a synthetic 09:30 IST check_in_at
+// stamped by mark_daily on the backend, so we MUST check the status field
+// before falling back to the "check_in_at present → checkedIn" rule.
+// Otherwise admin's "absent" mark renders as a green "CHECKED IN" badge
+// (which mislead Shashank on 2026-06-02 — kiosk showed Nandani as
+// "CHECKED IN · 9:30 AM" when she'd actually been marked absent in error).
 _EmpState _derivedState(_TodayStatus? s) {
   if (s == null) return _EmpState.notYet;
-  if (s.checkInAt != null && s.checkOutAt != null) return _EmpState.completed;
-  if (s.checkInAt != null) return _EmpState.checkedIn;
-  return _EmpState.notYet;
+  switch (s.status) {
+    case 'absent':
+      return _EmpState.markedAbsent;
+    case 'half_day':
+      return _EmpState.markedHalf;
+    case 'leave':
+    case 'pending_leave':
+    case 'half_day_leave':
+      return _EmpState.onLeave;
+    default:
+      // Real check-in path: status was "present" or "pending_review" or
+      // "no_record". Use check_in_at / check_out_at to pick the tile.
+      if (s.checkInAt != null && s.checkOutAt != null) {
+        return _EmpState.completed;
+      }
+      if (s.checkInAt != null) return _EmpState.checkedIn;
+      return _EmpState.notYet;
+  }
 }
 
 class _Employee {
@@ -1026,6 +1077,17 @@ class _EmpCard extends StatelessWidget {
       _EmpState.notYet => (context.pMuted, 'TAP TO CHECK IN'),
       _EmpState.checkedIn => (kEmerald, 'CHECKED IN'),
       _EmpState.completed => (context.pSubText, 'DONE ✓'),
+      _EmpState.markedAbsent => (kRose, 'MARKED ABSENT · TAP TO OVERRIDE'),
+      _EmpState.markedHalf => (kAmber, 'MARKED HALF · TAP TO OVERRIDE'),
+      _EmpState.onLeave => (kIndigo, 'ON LEAVE'),
+    };
+
+    final Color borderColor = switch (state) {
+      _EmpState.checkedIn => kEmerald.withValues(alpha: 0.4),
+      _EmpState.markedAbsent => kRose.withValues(alpha: 0.4),
+      _EmpState.markedHalf => kAmber.withValues(alpha: 0.4),
+      _EmpState.onLeave => kIndigo.withValues(alpha: 0.4),
+      _ => context.pBorderSoft,
     };
 
     return InkWell(
@@ -1035,11 +1097,7 @@ class _EmpCard extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: context.pCard,
-          border: Border.all(
-            color: state == _EmpState.checkedIn
-                ? kEmerald.withValues(alpha: 0.4)
-                : context.pBorderSoft,
-          ),
+          border: Border.all(color: borderColor),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -1187,6 +1245,23 @@ class _StatusInfoBanner extends StatelessWidget {
             : 'Day complete.';
         color = context.pSubText;
         icon = Icons.task_alt;
+        break;
+      case _EmpState.markedAbsent:
+        body =
+            'Marked ABSENT by admin. Tap Check In to override — admin\'s mark gets cleared.';
+        color = kRose;
+        icon = Icons.cancel;
+        break;
+      case _EmpState.markedHalf:
+        body =
+            'Marked HALF DAY by admin. Tap Check In to override and record full attendance.';
+        color = kAmber;
+        icon = Icons.timelapse;
+        break;
+      case _EmpState.onLeave:
+        body = 'On approved leave today.';
+        color = kIndigo;
+        icon = Icons.beach_access;
         break;
     }
     return Container(
