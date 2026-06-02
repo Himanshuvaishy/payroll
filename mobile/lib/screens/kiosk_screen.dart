@@ -942,31 +942,155 @@ class _KioskScreenState extends State<KioskScreen> {
                 )
               : RefreshIndicator(
                   onRefresh: () => _load(hard: false),
-                  child: GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      childAspectRatio: 0.95,
-                    ),
-                    itemCount: filtered.length,
-                    itemBuilder: (ctx, i) {
-                      final emp = filtered[i];
-                      final s = _statuses[emp.id];
-                      final state = _derivedState(s);
-                      return _EmpCard(
-                        emp: emp,
-                        state: state,
-                        status: s,
-                        onTap: () => _onEmployeeTap(emp),
-                      );
-                    },
-                  ),
+                  child: _gridBody(filtered, q),
                 ),
         ),
       ],
+    );
+  }
+
+  /// Renders the employee grid. When the search box is empty, splits
+  /// the list into two visually distinct sections — MORNING TEAM ☀️
+  /// then EVENING TEAM 🌙 — so the team-leader can scan only the
+  /// relevant shift instead of one mixed alphabetical wall. When the
+  /// search box has a query, sections are dropped and matches show
+  /// flat so the user sees all hits at once regardless of shift.
+  Widget _gridBody(List<_Employee> filtered, String q) {
+    final morning =
+        filtered.where((e) => (e.shift ?? '') == 'morning').toList();
+    final evening =
+        filtered.where((e) => (e.shift ?? '') == 'evening').toList();
+    final other = filtered
+        .where((e) => !(['morning', 'evening'].contains(e.shift ?? '')))
+        .toList();
+
+    // Searching → flat grid, no section split (less visual noise).
+    if (q.isNotEmpty) {
+      return _flatGrid(filtered);
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        if (morning.isNotEmpty) ...[
+          _sectionHeader('☀️', 'MORNING TEAM', morning.length, kAmber),
+          const SizedBox(height: 8),
+          _innerGrid(morning),
+          const SizedBox(height: 18),
+        ],
+        if (evening.isNotEmpty) ...[
+          _sectionHeader('🌙', 'EVENING TEAM', evening.length, kIndigo),
+          const SizedBox(height: 8),
+          _innerGrid(evening),
+          const SizedBox(height: 18),
+        ],
+        if (other.isNotEmpty) ...[
+          // Defensive bucket: catches shift codes that aren't kitchen
+          // morning/evening if the backend filter ever loosens (e.g.
+          // a multi-team kiosk in future). Currently the kiosk-only
+          // /employees filter only returns morning + evening so this
+          // section should never render. Kept so the team-leader
+          // never sees an "invisible" employee.
+          _sectionHeader('🔹', 'OTHER', other.length, context.pMuted),
+          const SizedBox(height: 8),
+          _innerGrid(other),
+          const SizedBox(height: 18),
+        ],
+      ],
+    );
+  }
+
+  Widget _innerGrid(List<_Employee> list) {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 0.95,
+      ),
+      itemCount: list.length,
+      itemBuilder: (ctx, i) {
+        final emp = list[i];
+        final s = _statuses[emp.id];
+        final state = _derivedState(s);
+        return _EmpCard(
+          emp: emp,
+          state: state,
+          status: s,
+          onTap: () => _onEmployeeTap(emp),
+        );
+      },
+    );
+  }
+
+  Widget _flatGrid(List<_Employee> list) {
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 0.95,
+      ),
+      itemCount: list.length,
+      itemBuilder: (ctx, i) {
+        final emp = list[i];
+        final s = _statuses[emp.id];
+        final state = _derivedState(s);
+        return _EmpCard(
+          emp: emp,
+          state: state,
+          status: s,
+          onTap: () => _onEmployeeTap(emp),
+        );
+      },
+    );
+  }
+
+  /// Visually anchors each section of the grid. Big emoji + label +
+  /// count pill on a tinted bar. Tone matches the section (amber for
+  /// morning, indigo for evening, muted slate for fallback).
+  Widget _sectionHeader(String emoji, String label, int count, Color tone) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.10),
+        border: Border.all(color: tone.withValues(alpha: 0.30)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Text(emoji, style: const TextStyle(fontSize: 16)),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: TextStyle(
+              color: tone,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.2,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: tone.withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                color: tone,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
