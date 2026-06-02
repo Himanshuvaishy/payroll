@@ -696,11 +696,28 @@ defmodule Payroll.Dashboard do
       # default-to-worked: working_days minus leaves minus admin-marked
       # absences. If neither leave nor absent record exists, the day
       # counts as worked. Half-day leaves contribute 0.5.
-      days_worked_dec =
+      #
+      # EXCEPT for today specifically: the day isn't over yet, so we
+      # don't auto-credit it until something actually happens. Otherwise
+      # a brand-new employee like Sagar (joined 2026-06-02, hasn't
+      # tapped Check In yet, no leave on file) saw "1 / 1 days worked"
+      # on his own dashboard, which read like "you've completed today"
+      # before he even arrived. Past gap days still default to worked
+      # (the original rule for forgot-to-tap days).
+      raw_days_worked_dec =
         Decimal.new(working_days)
         |> Decimal.sub(leaves_taken_dec)
         |> Decimal.sub(Decimal.new(days_absent))
         |> Decimal.max(Decimal.new(0))
+
+      days_worked_dec =
+        if today_counts_as_pending?(employee.id, today, holidays, weekly_off) do
+          # Today is a working day, employee has no check-in and no
+          # leave covering it → don't include it in days_worked yet.
+          Decimal.max(Decimal.sub(raw_days_worked_dec, Decimal.new(1)), Decimal.new(0))
+        else
+          raw_days_worked_dec
+        end
 
       %{
         joining_date: joining,
@@ -713,6 +730,39 @@ defmodule Payroll.Dashboard do
         leaves_taken: decimal_to_number(leaves_taken_dec),
         days_absent: days_absent
       }
+    end
+  end
+
+  # True iff `today` is a working day for this employee, AND they
+  # have no attendance log of any kind for today, AND no pending /
+  # approved leave covers today. In that state today shouldn't be
+  # counted as "worked yet" — the day is still in progress, the
+  # employee hasn't tapped in, and treating it as worked makes the
+  # personal dashboard read "1 / 1 days worked" before the employee
+  # has even arrived (Sagar repro 2026-06-02).
+  defp today_counts_as_pending?(employee_id, %Date{} = today, holidays, weekly_off) do
+    is_working_day =
+      not MapSet.member?(holidays, today) and
+        not MapSet.member?(weekly_off, today.day_of_week)
+
+    if not is_working_day do
+      false
+    else
+      has_log =
+        Repo.exists?(
+          from l in AttendanceLog,
+            where: l.employee_id == ^employee_id and l.work_date == ^today
+        )
+
+      has_leave =
+        Repo.exists?(
+          from r in LeaveRequest,
+            where:
+              r.employee_id == ^employee_id and r.status in ["pending", "approved"] and
+                r.start_date <= ^today and r.end_date >= ^today
+        )
+
+      not has_log and not has_leave
     end
   end
 
