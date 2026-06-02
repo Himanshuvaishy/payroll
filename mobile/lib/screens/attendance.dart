@@ -263,11 +263,74 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           fields: fields,
         );
       } on ApiException catch (e) {
-        // Two backend errors we handle in-line here:
-        //   1. window_closed / needs_reason → ask employee for a
+        // Three backend errors we handle in-line here:
+        //   1. kitchen_must_use_kiosk → policy: kitchen team marks
+        //      attendance only on the kitchen entrance phone. Show
+        //      a clear dialog explaining where to tap.
+        //   2. window_closed / needs_reason → ask employee for a
         //      reason, retry with late_reason included.
-        //   2. already_completed_today → show a friendly "see you
+        //   3. already_completed_today → show a friendly "see you
         //      tomorrow" message. Don't retry — one session per day.
+        if (e.code == 'kitchen_must_use_kiosk') {
+          if (!mounted) return;
+          setState(() => _busy = false);
+          await showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: context.pCard,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              titlePadding: EdgeInsets.zero,
+              title: Container(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+                decoration: BoxDecoration(
+                  color: kIndigo.withValues(alpha: 0.12),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(16)),
+                  border: Border(
+                      bottom: BorderSide(color: kIndigo.withValues(alpha: 0.35))),
+                ),
+                child: Row(children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: kIndigo.withValues(alpha: 0.22),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.smartphone, color: kIndigo, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Use the kitchen phone',
+                      style: TextStyle(
+                          color: kIndigo,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ]),
+              ),
+              content: Text(
+                e.message,
+                style: TextStyle(color: context.pText, fontSize: 13, height: 1.4),
+              ),
+              actions: [
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Got it'),
+                  ),
+                ),
+              ],
+            ),
+          );
+          return;
+        }
         if (e.code == 'already_completed_today' ||
             e.message.toLowerCase().contains('already completed')) {
           if (mounted) {
