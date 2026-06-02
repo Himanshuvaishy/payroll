@@ -743,7 +743,7 @@ defmodule Payroll.Dashboard do
   defp today_counts_as_pending?(employee_id, %Date{} = today, holidays, weekly_off) do
     is_working_day =
       not MapSet.member?(holidays, today) and
-        not MapSet.member?(weekly_off, today.day_of_week)
+        not MapSet.member?(weekly_off, Date.day_of_week(today))
 
     if not is_working_day do
       false
