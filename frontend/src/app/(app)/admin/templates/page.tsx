@@ -310,6 +310,31 @@ export default function TemplatesPage() {
             <span className="text-indigo-600 dark:text-indigo-400">{`{{today}}`}</span>{" "}
             — today's date
           </div>
+          <div>
+            <span className="text-indigo-600 dark:text-indigo-400">{`{{hr.name}}`}</span>{" "}
+            — who's sending (e.g. Om)
+          </div>
+          <div>
+            <span className="text-indigo-600 dark:text-indigo-400">{`{{position}}`}</span>{" "}
+            — role title (for outreach / candidates)
+          </div>
+          <div>
+            <span className="text-indigo-600 dark:text-indigo-400">{`{{candidate.name}}`}</span>,{" "}
+            <span className="text-indigo-600 dark:text-indigo-400">{`{{candidate.first_name}}`}</span>
+          </div>
+          <div>
+            <span className="text-indigo-600 dark:text-indigo-400">{`{{trial.date}}`}</span>,{" "}
+            <span className="text-indigo-600 dark:text-indigo-400">{`{{trial.reporting_time}}`}</span>
+          </div>
+          <div>
+            <span className="text-indigo-600 dark:text-indigo-400">{`{{trial.start_time}}`}</span>,{" "}
+            <span className="text-indigo-600 dark:text-indigo-400">{`{{trial.plating_time}}`}</span>
+          </div>
+        </div>
+        <div className="mt-2 text-[10px] italic text-slate-500">
+          Tip: <code>employee.*</code> fields come from the employee row.{" "}
+          <code>candidate.*</code>, <code>trial.*</code>, <code>position</code>{" "}
+          are filled in by you at send time (Phase 2).
         </div>
       </div>
     </div>
