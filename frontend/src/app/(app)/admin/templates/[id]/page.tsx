@@ -360,9 +360,10 @@ export default function TemplateEditPage({
               required
             />
             <span className="mt-1 block text-[10px] text-slate-500">
-              Use {`{{employee.name}}`}, {`{{employee.date_of_joining}}`},{" "}
-              {`{{company.name}}`}, etc. See the list page for the full set
-              of merge fields.
+              Use placeholders like {`{{employee.name}}`},{" "}
+              {`{{employee.date_of_joining}}`}, {`{{company.name}}`},{" "}
+              {`{{hr.name}}`}, {`{{today}}`}. The live preview on the right
+              flags any unknown placeholders before you save.
             </span>
           </label>
 
