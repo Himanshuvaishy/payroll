@@ -142,6 +142,19 @@ defmodule PayrollWeb.Router do
     put "/admin/devices/:user_id/kiosk-mode", AdminDeviceController, :update
     delete "/admin/devices/:user_id", AdminDeviceController, :delete
 
+    # HR message templates — onboarding emails, trial invites, cold
+    # outreach, relieving copy, etc. See PayrollWeb.AdminTemplateController
+    # + Payroll.HR.Templates. Viewer-gated (owner/admin/hr); each
+    # company sees only its own templates. Seeded from Om's
+    # HR_Templates.pdf on the migration that creates the table.
+    get "/admin/templates", AdminTemplateController, :index
+    post "/admin/templates", AdminTemplateController, :create
+    get "/admin/templates/:id", AdminTemplateController, :show
+    patch "/admin/templates/:id", AdminTemplateController, :update
+    put "/admin/templates/:id", AdminTemplateController, :update
+    delete "/admin/templates/:id", AdminTemplateController, :delete
+    post "/admin/templates/:id/preview", AdminTemplateController, :preview
+
     # Kiosk Mode (DORMANT) — earlier shared-device design that used a
     # separate kiosk_token + per-employee PIN. Replaced by the simpler
     # Team Check-In above (owner is already authenticated, no extra
