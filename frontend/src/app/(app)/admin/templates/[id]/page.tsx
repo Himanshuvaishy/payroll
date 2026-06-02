@@ -431,15 +431,6 @@ export default function TemplateEditPage({
               </div>
             </div>
           )}
-
-          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100/60 dark:bg-slate-800/40 px-3 py-2 text-[10px] text-slate-600 dark:text-slate-400">
-            <div className="font-semibold mb-1 text-slate-700 dark:text-slate-300">
-              Sample data used for preview
-            </div>
-            <code className="font-mono text-[10px] leading-4 block whitespace-pre-wrap">
-              {JSON.stringify(SAMPLE_MERGE, null, 2)}
-            </code>
-          </div>
         </div>
       </form>
     </div>
