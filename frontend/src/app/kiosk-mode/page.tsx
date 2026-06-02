@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { checkInGreeting, checkOutGreeting } from "@/lib/greeting";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:4100/api/v1";
 
@@ -845,24 +846,61 @@ function SuccessView({
   onContinue: () => void;
 }) {
   useEffect(() => {
-    const t = setTimeout(onContinue, 3000);
+    const t = setTimeout(onContinue, 3500);
     return () => clearTimeout(t);
   }, [onContinue]);
 
+  // Pick the time-of-day greeting for THIS employee's name. Uses
+  // the same helper as the per-user dashboard (`@/lib/greeting`)
+  // so a kiosk check-in shows the same "Good morning, Hanif!" the
+  // employee would see on their own app. Subtitle softly says
+  // "Have a great shift" / "Thank you for today's work" depending
+  // on direction.
+  const g =
+    mode === "in"
+      ? checkInGreeting(emp.user?.name)
+      : checkOutGreeting(emp.user?.name);
+
+  const accent = mode === "in" ? "emerald" : "rose";
+
   return (
     <FullScreen>
-      <div className="text-center">
-        <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-full bg-emerald-500/20 text-5xl">
-          ✓
+      {/* Centered card with big emoji circle, headline, subtitle, time.
+          Mirrors the mobile kiosk's centered modal (kiosk_screen.dart
+          _showGreeting). Auto-dismisses after 3.5s so the next employee
+          can tap without waiting. */}
+      <div className="w-full max-w-sm rounded-3xl border border-slate-700 bg-slate-900/80 backdrop-blur p-8 text-center shadow-2xl">
+        <div
+          className={`mx-auto mb-5 flex h-24 w-24 items-center justify-center rounded-full text-6xl ${
+            accent === "emerald"
+              ? "bg-emerald-500/15 ring-2 ring-emerald-500/30"
+              : "bg-rose-500/15 ring-2 ring-rose-500/30"
+          }`}
+        >
+          {g.emoji}
         </div>
-        <h2 className="text-2xl font-bold text-emerald-400">
-          {mode === "in" ? "Checked in" : "Checked out"}
+        <h2
+          className={`text-2xl font-extrabold ${
+            accent === "emerald" ? "text-emerald-300" : "text-rose-300"
+          }`}
+        >
+          {g.headline}
         </h2>
-        <p className="mt-2 text-lg">{emp.user?.name || emp.employee_code}</p>
-        <p className="mt-1 text-sm text-slate-400">{time}</p>
+        <p className="mt-2 text-sm text-slate-300">{g.subtitle}</p>
+        <div className="mt-5 inline-flex items-center gap-2 rounded-full bg-slate-800/80 border border-slate-700 px-4 py-1.5">
+          <span
+            className={`text-xs font-semibold uppercase tracking-wider ${
+              accent === "emerald" ? "text-emerald-400" : "text-rose-400"
+            }`}
+          >
+            {mode === "in" ? "Checked in" : "Checked out"}
+          </span>
+          <span className="text-xs text-slate-400">·</span>
+          <span className="text-xs font-mono text-slate-300">{time}</span>
+        </div>
         <button
           onClick={onContinue}
-          className="mt-6 text-sm text-slate-400 hover:text-slate-200"
+          className="mt-6 block w-full text-xs text-slate-500 hover:text-slate-300"
         >
           Continue → (auto in 3s)
         </button>
