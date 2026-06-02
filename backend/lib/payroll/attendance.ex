@@ -1119,25 +1119,75 @@ defmodule Payroll.Attendance do
   def check_in(employee_id, attrs \\ %{}) do
     case active_log(employee_id) do
       %AttendanceLog{} = existing ->
-        # A stale open log from a PREVIOUS operational day shouldn't
-        # block today's check-in. This happens when an employee forgot
-        # to tap out yesterday and the auto-checkout cron — disabled
-        # 2026-05-27 per Shashank — is no longer back-stamping a close.
-        # Without this guard, active_log/1 (which scans the last 48h)
-        # returns yesterday's still-open log and we'd reject today's
-        # check-in as :already_checked_in. The check-OUT path still
-        # calls active_log/1 unchanged, so late-night kitchen-evening
-        # shifts (15:00–23:59 IST → next-morning UTC tap-out, same
-        # work_date) keep working.
-        if existing.work_date && Date.compare(existing.work_date, ist_today()) == :lt do
-          check_in_fresh(employee_id, attrs)
-        else
-          {:error, {:already_checked_in, existing}}
+        today = ist_today()
+
+        cond do
+          # A stale open log from a PREVIOUS operational day shouldn't
+          # block today's check-in. This happens when an employee forgot
+          # to tap out yesterday and the auto-checkout cron — disabled
+          # 2026-05-27 per Shashank — is no longer back-stamping a close.
+          # Without this guard, active_log/1 (which scans the last 48h)
+          # returns yesterday's still-open log and we'd reject today's
+          # check-in as :already_checked_in. The check-OUT path still
+          # calls active_log/1 unchanged, so late-night kitchen-evening
+          # shifts (15:00–23:59 IST → next-morning UTC tap-out, same
+          # work_date) keep working.
+          existing.work_date && Date.compare(existing.work_date, today) == :lt ->
+            check_in_fresh(employee_id, attrs)
+
+          # Admin accidentally marked the employee absent / half-day
+          # via /admin/daily-attendance, but the employee actually
+          # shows up. Let their real check-in override the admin's
+          # synthetic log — exactly the "shift changed morning →
+          # evening, mam marked absent in error" repro from
+          # 2026-06-02. Detected by the synthetic 04:00 UTC marker
+          # time used in sync_attendance_log!/3 (no real check-in
+          # lands at exactly 00:00:00 IST + 09:30 in UTC), combined
+          # with the absent/half_day review status. Clearing the
+          # synthetic log + the matching "Marked by manager"
+          # leave_request returns the day to a clean slate so the
+          # fresh check-in below records the real timestamp.
+          existing.review_status in ["absent", "half_day"] and
+              synthetic_admin_mark?(existing) ->
+            clear_synthetic_admin_mark!(existing)
+            check_in_fresh(employee_id, attrs)
+
+          true ->
+            {:error, {:already_checked_in, existing}}
         end
 
       nil ->
         check_in_fresh(employee_id, attrs)
     end
+  end
+
+  # True iff `log` looks like a synthetic admin-marked-absent row
+  # (inserted by sync_attendance_log!/3 when admin marks daily). Those
+  # use a hard-coded 04:00:00 UTC check_in_at (= 09:30 IST) so we can
+  # tell them apart from any real check-in timestamp.
+  defp synthetic_admin_mark?(%AttendanceLog{check_in_at: %DateTime{} = t}) do
+    t.hour == 4 and t.minute == 0 and t.second == 0
+  end
+
+  defp synthetic_admin_mark?(_), do: false
+
+  # Drop the synthetic absent/half_day log + the matching admin-created
+  # leave_request for the same date. The matching leave is identified
+  # by employee_id, exact work_date span, and status=approved — the
+  # mark_daily flow always produces a one-day approved leave keyed to
+  # the synthetic log. Reason text isn't part of the match (admin may
+  # have edited it after the auto-create).
+  defp clear_synthetic_admin_mark!(%AttendanceLog{employee_id: eid, work_date: d} = log) do
+    Repo.delete!(log)
+
+    from(r in LeaveRequest,
+      where:
+        r.employee_id == ^eid and r.start_date == ^d and r.end_date == ^d and
+          r.status == "approved"
+    )
+    |> Repo.delete_all()
+
+    :ok
   end
 
   # Shared "no active session — proceed to check-in" path. Used both
