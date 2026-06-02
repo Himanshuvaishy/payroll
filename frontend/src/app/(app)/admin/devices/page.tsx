@@ -44,6 +44,12 @@ export default function DevicesPage() {
   const [err, setErr] = useState<string | null>(null);
   const [createdMsg, setCreatedMsg] = useState<string | null>(null);
 
+  // Edit-in-place state. We track the currently-editing device id +
+  // its draft name. Only one row can be in edit mode at a time —
+  // clicking Edit on a different row swaps the focus.
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+
   useEffect(() => {
     if (loading) return;
     if (!isOwnerOrAdmin) router.replace("/dashboard");
@@ -108,6 +114,45 @@ export default function DevicesPage() {
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not revoke");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function startEdit(d: Device) {
+    setEditingId(d.id);
+    setEditName(d.name);
+    setErr(null);
+    setCreatedMsg(null);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditName("");
+  }
+
+  async function saveEdit(d: Device) {
+    const trimmed = editName.trim();
+    if (!trimmed) {
+      setErr("Device name can't be empty");
+      return;
+    }
+    if (trimmed === d.name) {
+      // No actual change — just close the editor.
+      cancelEdit();
+      return;
+    }
+    setBusy(d.id);
+    setErr(null);
+    try {
+      await api(`/admin/devices/${d.id}/kiosk-mode`, {
+        method: "PUT",
+        body: { name: trimmed, enabled: true },
+      });
+      cancelEdit();
+      await load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not rename device");
     } finally {
       setBusy(null);
     }
@@ -234,32 +279,97 @@ export default function DevicesPage() {
         </div>
       ) : (
         <div className="space-y-2">
-          {devices.map((d) => (
-            <div
-              key={d.id}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                    📱 {d.name}
-                  </h3>
-                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="font-mono">{d.phone || "—"}</span>
-                    <span>·</span>
-                    <span>Added {new Date(d.created_at).toLocaleDateString()}</span>
+          {devices.map((d) => {
+            const isEditing = editingId === d.id;
+            return (
+              <div
+                key={d.id}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4"
+              >
+                {isEditing ? (
+                  // Inline rename mode — replaces the name row with an
+                  // input + Save / Cancel. Phone + created date stay
+                  // visible underneath so the admin still knows which
+                  // device they're editing. Submit on Enter, escape
+                  // to cancel — same keyboard affordances as a
+                  // standard list-row inline edit.
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void saveEdit(d);
+                        }
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          cancelEdit();
+                        }
+                      }}
+                      autoFocus
+                      placeholder="Device label"
+                      className="w-full rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-semibold"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-mono">{d.phone || "—"}</span>
+                        <span>·</span>
+                        <span>Added {new Date(d.created_at).toLocaleDateString()}</span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={cancelEdit}
+                          disabled={busy === d.id}
+                          className="text-xs text-slate-500 dark:text-slate-400 hover:underline disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={() => void saveEdit(d)}
+                          disabled={busy === d.id || !editName.trim()}
+                          className="rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
+                        >
+                          {busy === d.id ? "Saving…" : "Save"}
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <button
-                  onClick={() => revoke(d)}
-                  disabled={busy === d.id}
-                  className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-50 whitespace-nowrap"
-                >
-                  {busy === d.id ? "Revoking…" : "Revoke"}
-                </button>
+                ) : (
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        📱 {d.name}
+                      </h3>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-mono">{d.phone || "—"}</span>
+                        <span>·</span>
+                        <span>Added {new Date(d.created_at).toLocaleDateString()}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 whitespace-nowrap">
+                      <button
+                        onClick={() => startEdit(d)}
+                        disabled={busy === d.id}
+                        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
+                      >
+                        Edit
+                      </button>
+                      <span className="text-slate-300 dark:text-slate-600">·</span>
+                      <button
+                        onClick={() => revoke(d)}
+                        disabled={busy === d.id}
+                        className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-50"
+                      >
+                        {busy === d.id ? "Revoking…" : "Revoke"}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
