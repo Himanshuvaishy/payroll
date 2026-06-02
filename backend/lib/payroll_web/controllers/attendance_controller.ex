@@ -74,7 +74,7 @@ defmodule PayrollWeb.AttendanceController do
           |> json(%{
             error: "kitchen_must_use_kiosk",
             message:
-              "Kitchen team marks attendance on the kitchen entrance phone. Please tap your name there."
+              "Please use your restaurant phone to check in / check out. Kitchen team marks attendance on the shared restaurant phone — tap your name there."
           })
         else
           do_personal_check_in(conn, scope, emp, params)
@@ -227,7 +227,7 @@ defmodule PayrollWeb.AttendanceController do
           |> json(%{
             error: "kitchen_must_use_kiosk",
             message:
-              "Kitchen team marks attendance on the kitchen entrance phone. Please tap your name there to check out."
+              "Please use your restaurant phone to check out. Kitchen team marks attendance on the shared restaurant phone — tap your name there."
           })
         else
           do_personal_check_out(conn, emp, params)

@@ -305,7 +305,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   const SizedBox(width: 12),
                   const Expanded(
                     child: Text(
-                      'Use the kitchen phone',
+                      'Use your restaurant phone',
                       style: TextStyle(
                           color: kIndigo,
                           fontSize: 15,
