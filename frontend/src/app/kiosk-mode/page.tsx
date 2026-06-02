@@ -796,18 +796,23 @@ function CaptureView({
             </div>
           </div>
         ) : photoBlob ? (
-          <div className="flex gap-3">
+          // Stacked layout: retake on top (secondary), check-in/out
+          // below (primary). Putting the primary action at the bottom
+          // keeps it under the user's thumb on phones; retake stays
+          // visible but visually subordinate (outlined border vs.
+          // filled emerald/rose).
+          <div className="flex flex-col gap-3">
             <button
               onClick={retake}
               disabled={submitInflight}
-              className="flex-1 rounded-xl border-2 border-slate-700 px-4 py-4 text-base font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+              className="w-full rounded-xl border-2 border-slate-700 px-4 py-3 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:border-slate-500 disabled:opacity-50"
             >
-              ↻ Retake
+              ↻ Retake photo
             </button>
             <button
               onClick={() => submit(false)}
               disabled={!ready || submitInflight}
-              className={`flex-1 rounded-xl px-4 py-4 text-base font-semibold text-white transition ${
+              className={`w-full rounded-xl px-4 py-4 text-base font-semibold text-white transition ${
                 mode === "in" ? "bg-emerald-500 hover:bg-emerald-400" : "bg-rose-500 hover:bg-rose-400"
               } disabled:opacity-50`}
             >
