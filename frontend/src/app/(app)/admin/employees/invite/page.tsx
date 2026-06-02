@@ -17,11 +17,26 @@ function normalizeIndianPhone(raw: string): string {
   return v;
 }
 
+type Shift = {
+  id: number;
+  code: string;
+  name: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  active: boolean;
+};
+
 type State = {
   phone: string;
   name: string;
   role: "employee" | "manager" | "hr" | "admin";
-  shift: "morning" | "evening";
+  // Free-form shift code — the dropdown lists all shifts fetched from
+  // /shifts, plus an inline "Custom…" path that creates a new shift on
+  // the fly. Previously this was hardcoded to "morning" | "evening"
+  // which meant inviting a tech (9 AM – 6 PM) employee was impossible
+  // from this wizard (Shashank repro 2026-06-02). Now `shift` is the
+  // code of whatever the admin picks.
+  shift: string;
   department_id: number | "";
   employee_code: string;
   date_of_joining: string;
@@ -51,6 +66,7 @@ export default function InviteWizardPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [teams, setTeams] = useState<Department[]>([]);
+  const [shifts, setShifts] = useState<Shift[]>([]);
   const [s, setS] = useState<State>({
     phone: "",
     name: "",
@@ -69,12 +85,66 @@ export default function InviteWizardPage() {
   const [creatingBusy, setCreatingBusy] = useState(false);
   const [createErr, setCreateErr] = useState<string | null>(null);
 
-  // Pull the team list once so the dropdown on step 2 is populated.
+  // Inline-create-shift state — same pattern as team: admin can define
+  // a custom shift right here (e.g. "Late night 6 PM – 2 AM") without
+  // bouncing to /admin/shifts first. New shift is auto-selected on
+  // success. Backend creates it via POST /shifts, then it appears for
+  // every future invite too.
+  const [creatingShift, setCreatingShift] = useState(false);
+  const [newShiftName, setNewShiftName] = useState("");
+  const [newShiftStart, setNewShiftStart] = useState("09:00");
+  const [newShiftEnd, setNewShiftEnd] = useState("18:00");
+  const [creatingShiftBusy, setCreatingShiftBusy] = useState(false);
+  const [createShiftErr, setCreateShiftErr] = useState<string | null>(null);
+
+  // Pull the team + shift lists once so the dropdowns on step 2 are
+  // populated. /shifts returns only active rows; deactivated shifts
+  // are intentionally excluded so we don't offer historical codes to
+  // new hires.
   useEffect(() => {
     void api<{ data: Department[] }>("/departments")
       .then((r) => setTeams(r.data))
       .catch(() => setTeams([]));
+    void api<{ data: Shift[] }>("/shifts")
+      .then((r) => setShifts(r.data.filter((sh) => sh.active !== false)))
+      .catch(() => setShifts([]));
   }, []);
+
+  async function createShiftInline() {
+    const name = newShiftName.trim();
+    if (!name) {
+      setCreateShiftErr("Shift name is required.");
+      return;
+    }
+    if (!newShiftStart || !newShiftEnd) {
+      setCreateShiftErr("Start and end times are required.");
+      return;
+    }
+    setCreatingShiftBusy(true);
+    setCreateShiftErr(null);
+    try {
+      // Backend auto-generates a code from the name if not provided.
+      // We pass the human label as `name`; the new shift comes back
+      // with a slug `code` we can store on the employee row.
+      const res = await api<{ data: Shift }>("/shifts", {
+        method: "POST",
+        body: {
+          name,
+          start_time: newShiftStart,
+          end_time: newShiftEnd,
+        },
+      });
+      const created = res.data;
+      setShifts((prev) => [...prev, created]);
+      setS((prev) => ({ ...prev, shift: created.code }));
+      setCreatingShift(false);
+      setNewShiftName("");
+    } catch (e) {
+      setCreateShiftErr(e instanceof Error ? e.message : "Could not create shift.");
+    } finally {
+      setCreatingShiftBusy(false);
+    }
+  }
 
   async function createTeamInline() {
     const name = newTeamName.trim();
@@ -297,15 +367,120 @@ export default function InviteWizardPage() {
                   ["admin", "Admin"],
                 ]}
               />
-              <SelectField
-                label="Shift"
-                value={s.shift}
-                onChange={(v) => setS({ ...s, shift: v as State["shift"] })}
-                options={[
-                  ["morning", "Morning (7 AM – 4 PM)"],
-                  ["evening", "Evening (2 PM – 11 PM)"],
-                ]}
-              />
+              <div>
+                <label className="block">
+                  <span className="text-xs text-slate-600 dark:text-slate-400">Shift</span>
+                  <select
+                    value={s.shift}
+                    onChange={(e) => {
+                      // "__custom__" is a sentinel — never sent to the
+                      // backend, just toggles the inline create form
+                      // below. Picking any real shift code dismisses
+                      // the form if it was open.
+                      const v = e.target.value;
+                      if (v === "__custom__") {
+                        setCreatingShift(true);
+                      } else {
+                        setS({ ...s, shift: v });
+                        setCreatingShift(false);
+                      }
+                    }}
+                    className={inputCls + " mt-1"}
+                  >
+                    {shifts.length === 0 && (
+                      <>
+                        {/* Sensible defaults while /shifts is still
+                            loading or returns empty. Matches the legacy
+                            hardcoded list so first-load isn't blank. */}
+                        <option value="morning">Morning (7 AM – 4 PM)</option>
+                        <option value="evening">Evening (2 PM – 11 PM)</option>
+                      </>
+                    )}
+                    {shifts.map((sh) => {
+                      const range =
+                        sh.start_time && sh.end_time
+                          ? ` (${fmtShiftTime(sh.start_time)} – ${fmtShiftTime(sh.end_time)})`
+                          : "";
+                      return (
+                        <option key={sh.code} value={sh.code}>
+                          {sh.name}
+                          {range}
+                        </option>
+                      );
+                    })}
+                    <option value="__custom__">+ Custom range…</option>
+                  </select>
+                </label>
+
+                {creatingShift && (
+                  <div className="mt-2 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50/60 dark:bg-indigo-950/30 p-3 space-y-2">
+                    <div className="text-[11px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300 font-semibold">
+                      New custom shift
+                    </div>
+                    <input
+                      type="text"
+                      value={newShiftName}
+                      onChange={(e) => setNewShiftName(e.target.value)}
+                      placeholder="Name (e.g. Late night)"
+                      className={inputCls}
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="text-[10px] text-slate-600 dark:text-slate-400">
+                          Start
+                        </span>
+                        <input
+                          type="time"
+                          value={newShiftStart}
+                          onChange={(e) => setNewShiftStart(e.target.value)}
+                          className={inputCls + " mt-0.5"}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[10px] text-slate-600 dark:text-slate-400">
+                          End
+                        </span>
+                        <input
+                          type="time"
+                          value={newShiftEnd}
+                          onChange={(e) => setNewShiftEnd(e.target.value)}
+                          className={inputCls + " mt-0.5"}
+                        />
+                      </label>
+                    </div>
+                    {createShiftErr && (
+                      <div className="text-[11px] text-rose-600 dark:text-rose-300">
+                        {createShiftErr}
+                      </div>
+                    )}
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={creatingShiftBusy}
+                        onClick={() => void createShiftInline()}
+                        className="text-xs rounded-md bg-indigo-500 hover:bg-indigo-400 text-white px-3 py-1.5 font-medium disabled:opacity-60"
+                      >
+                        {creatingShiftBusy ? "Saving…" : "Save shift"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreatingShift(false);
+                          setCreateShiftErr(null);
+                          // Snap selection back to a real value so the
+                          // dropdown doesn't stay stuck on __custom__.
+                          if (s.shift === "__custom__") {
+                            setS({ ...s, shift: shifts[0]?.code || "morning" });
+                          }
+                        }}
+                        className="text-xs text-slate-500 dark:text-slate-400 hover:underline"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
             <div className="mt-3 space-y-2">
               <label className="block">
@@ -513,6 +688,20 @@ export default function InviteWizardPage() {
 
 const inputCls =
   "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-4 py-3 text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200";
+
+// "09:15" / "15:00" → "9:15 AM" / "3 PM". Keeps the dropdown label
+// short on small screens. Anything we can't parse is passed through
+// so future formats (24h, ISO datetimes) don't blow up the render.
+function fmtShiftTime(t: string | null | undefined): string {
+  if (!t) return "";
+  const m = /^(\d{1,2}):(\d{2})/.exec(t);
+  if (!m) return t;
+  const h = Number(m[1]);
+  const min = m[2];
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+  return min === "00" ? `${h12} ${ampm}` : `${h12}:${min} ${ampm}`;
+}
 
 function StepBlock({
   title,
