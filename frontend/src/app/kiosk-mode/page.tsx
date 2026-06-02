@@ -258,38 +258,65 @@ export default function KioskModePage() {
             <div className="text-sm text-slate-400 py-8 text-center">
               Loading employees…
             </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {filtered.map((emp) => {
-                const s = statuses[emp.id];
-                const state = derivedState(s);
-                return (
-                  <button
-                    key={emp.id}
-                    onClick={() => setStep({ kind: "picked", emp })}
-                    className="rounded-2xl border border-slate-700 bg-slate-900 hover:border-indigo-500 hover:bg-slate-800 transition p-4 flex flex-col items-center gap-2 active:scale-95"
-                  >
-                    <Avatar emp={emp} size="lg" />
-                    <div className="text-sm font-semibold truncate w-full text-center">
-                      {firstName(emp.user?.name) || emp.employee_code}
-                    </div>
-                    <div className="text-[10px] uppercase tracking-wider text-slate-500">
-                      {emp.shift || "—"}
-                    </div>
-                    {/* Today's status badge — shows at a glance whether
-                        this employee has tapped in yet (on ANY device:
-                        their own phone or any kiosk). Drives the smart
-                        button choice in PickedView. */}
-                    <StatusBadge state={state} status={s} />
-                  </button>
-                );
-              })}
-              {filtered.length === 0 && (
-                <div className="col-span-full text-center text-sm text-slate-400 py-8">
-                  No employees match &quot;{filter}&quot;.
-                </div>
-              )}
+          ) : filtered.length === 0 ? (
+            <div className="text-center text-sm text-slate-400 py-8">
+              No employees match &quot;{filter}&quot;.
             </div>
+          ) : (
+            // When the user is actively searching, drop the morning/evening
+            // section headers and just render a flat grid of matches — less
+            // visual noise when the team-leader knows the name they want.
+            // When the search box is empty, split into ☀️ MORNING and 🌙
+            // EVENING sections so each shift's roster is a single visual
+            // chunk to scan. Defensive "Other" bucket catches stray shift
+            // codes if the backend ever loosens the kiosk-only filter.
+            filter.trim() ? (
+              <KioskGrid emps={filtered} statuses={statuses} onPick={(emp) => setStep({ kind: "picked", emp })} />
+            ) : (
+              <div className="space-y-5">
+                {(() => {
+                  const morning = filtered.filter((e) => e.shift === "morning");
+                  const evening = filtered.filter((e) => e.shift === "evening");
+                  const other = filtered.filter(
+                    (e) => e.shift !== "morning" && e.shift !== "evening",
+                  );
+                  return (
+                    <>
+                      {morning.length > 0 && (
+                        <KioskSection
+                          emoji="☀️"
+                          label="MORNING TEAM"
+                          tone="amber"
+                          emps={morning}
+                          statuses={statuses}
+                          onPick={(emp) => setStep({ kind: "picked", emp })}
+                        />
+                      )}
+                      {evening.length > 0 && (
+                        <KioskSection
+                          emoji="🌙"
+                          label="EVENING TEAM"
+                          tone="indigo"
+                          emps={evening}
+                          statuses={statuses}
+                          onPick={(emp) => setStep({ kind: "picked", emp })}
+                        />
+                      )}
+                      {other.length > 0 && (
+                        <KioskSection
+                          emoji="🔹"
+                          label="OTHER"
+                          tone="slate"
+                          emps={other}
+                          statuses={statuses}
+                          onPick={(emp) => setStep({ kind: "picked", emp })}
+                        />
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            )
           )}
         </div>
       )}
@@ -963,6 +990,93 @@ function StatusBadge({
     );
   }
   return <span className={`${base} bg-slate-800 text-slate-500`}>○ not yet</span>;
+}
+
+// Renders one section of the kiosk grid: a tinted header band (emoji
+// + label + count) followed by the employee cards. The `tone` prop
+// keys into a pre-baked Tailwind class set — Tailwind's JIT cannot
+// scan dynamic class strings, so the classes are hard-coded per tone.
+type SectionTone = "amber" | "indigo" | "slate";
+const TONE_HEADER: Record<SectionTone, string> = {
+  amber:
+    "bg-amber-500/10 border-amber-500/40 text-amber-300",
+  indigo:
+    "bg-indigo-500/10 border-indigo-500/40 text-indigo-300",
+  slate:
+    "bg-slate-800/60 border-slate-700 text-slate-300",
+};
+const TONE_PILL: Record<SectionTone, string> = {
+  amber: "bg-amber-500/25 text-amber-200",
+  indigo: "bg-indigo-500/25 text-indigo-200",
+  slate: "bg-slate-700 text-slate-200",
+};
+
+function KioskSection({
+  emoji,
+  label,
+  tone,
+  emps,
+  statuses,
+  onPick,
+}: {
+  emoji: string;
+  label: string;
+  tone: SectionTone;
+  emps: Employee[];
+  statuses: Record<number, TodayStatus>;
+  onPick: (emp: Employee) => void;
+}) {
+  return (
+    <div>
+      <div
+        className={`flex items-center gap-2 rounded-lg border px-3 py-2 mb-3 ${TONE_HEADER[tone]}`}
+      >
+        <span className="text-base leading-none">{emoji}</span>
+        <span className="text-xs font-bold tracking-widest">{label}</span>
+        <span
+          className={`text-[10px] font-bold rounded-full px-2 py-0.5 ${TONE_PILL[tone]}`}
+        >
+          {emps.length}
+        </span>
+      </div>
+      <KioskGrid emps={emps} statuses={statuses} onPick={onPick} />
+    </div>
+  );
+}
+
+function KioskGrid({
+  emps,
+  statuses,
+  onPick,
+}: {
+  emps: Employee[];
+  statuses: Record<number, TodayStatus>;
+  onPick: (emp: Employee) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+      {emps.map((emp) => {
+        const s = statuses[emp.id];
+        const state = derivedState(s);
+        return (
+          <button
+            key={emp.id}
+            onClick={() => onPick(emp)}
+            className="rounded-2xl border border-slate-700 bg-slate-900 hover:border-indigo-500 hover:bg-slate-800 transition p-4 flex flex-col items-center gap-2 active:scale-95"
+          >
+            <Avatar emp={emp} size="lg" />
+            <div className="text-sm font-semibold truncate w-full text-center">
+              {firstName(emp.user?.name) || emp.employee_code}
+            </div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">
+              {emp.shift || "—"}
+            </div>
+            <StatusBadge state={state} status={s} />
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 function firstName(name: string | null | undefined): string {
