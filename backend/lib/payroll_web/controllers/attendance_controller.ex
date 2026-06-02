@@ -62,121 +62,152 @@ defmodule PayrollWeb.AttendanceController do
         conn |> put_status(:forbidden) |> json(%{error: "owners_dont_check_in"})
 
       {:ok, emp} ->
-        with {:ok, attrs} <- attendance_attrs(params, emp.id, :in),
-             {:ok, log} <- Attendance.check_in(emp.id, attrs) do
-          # Three possible late-check-in outcomes for the client to handle:
-          #
-          #   needs_review = true   → status "pending", admin must act.
-          #                           Show "we'll let you know" + admin
-          #                           contacts.
-          #
-          #   auto_half_day = true  → 3+ hours late, status "half_day"
-          #                           was AUTO-assigned by the backend.
-          #                           No admin action. Show clear info
-          #                           dialog so employee knows their day
-          #                           was marked half.
-          #
-          #   neither → normal approved check-in, no dialog.
-          auto_half_day? =
-            log.review_status == "half_day" and
-              is_binary(log.late_reason) and log.late_reason != ""
-
-          needs_review? =
-            log.review_status == "pending" and
-              is_binary(log.late_reason) and log.late_reason != ""
-
-          # Notify admins for BOTH cases — they want to know who came
-          # very late even if no action is required. The notification
-          # body distinguishes the two via the log's review_status.
-          if needs_review? or auto_half_day? do
-            spawn_notify_late_checkin(scope, emp, log)
-          end
-
+        if kitchen_team_today?(emp) do
+          # Policy (locked in 2026-06-02): kitchen team must tap on
+          # the kitchen entrance phone, not their own. Keeps the
+          # team-leader's eye-on-the-line check (they see who
+          # actually walked in) and stops staff from marking
+          # attendance from home / on the way. Tech, ops, HR, owner
+          # still use their own phones. See payroll_kiosk_contract.md.
           conn
-          |> put_status(:created)
+          |> put_status(:forbidden)
           |> json(%{
-            data: render_log(log),
-            needs_review: needs_review?,
-            auto_half_day: auto_half_day?,
-            admins:
-              if(needs_review? or auto_half_day?,
-                do: list_admin_contacts(scope),
-                else: nil
-              )
+            error: "kitchen_must_use_kiosk",
+            message:
+              "Kitchen team marks attendance on the kitchen entrance phone. Please tap your name there."
           })
         else
-          {:error, {:already_checked_in, log}} ->
-            conn |> put_status(:conflict) |> json(%{error: "already_checked_in", data: render_log(log)})
-
-          {:error, {:already_completed_today, log}} ->
-            # Employee has already checked in AND out today. We don't
-            # allow a second session — one row per employee per day.
-            # Frontend hides the Check-in button when this state is
-            # visible, so a request hitting this branch came from
-            # someone bypassing the UI (curl, racing on a stale tab).
-            conn
-            |> put_status(:conflict)
-            |> json(%{
-              error: "already_completed_today",
-              data: render_log(log),
-              message:
-                "You've already completed your work today. See you tomorrow!"
-            })
-
-          {:error, {:too_early, start_str}} ->
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{
-              error: "too_early",
-              message:
-                "Attendance window not open yet. Your shift starts at #{format_time(start_str)} — please come back then."
-            })
-
-          {:error, {:window_closed, start_str, late_str}} ->
-            # Employee didn't supply a reason yet; tell client to collect one.
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{
-              error: "window_closed",
-              message:
-                "Window was #{format_time(start_str)}–#{format_time(late_str)}. " <>
-                  "You can still mark attendance — please add a reason and your admin will review it."
-            })
-
-          {:error, :needs_reason} ->
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{
-              error: "needs_reason",
-              message: "Please add a reason — your admin will review your late check-in."
-            })
-
-          {:error, :weekly_off} ->
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{
-              error: "weekly_off",
-              message: "Today is your weekly off (Sunday) — no attendance to mark."
-            })
-
-          {:error, :company_holiday} ->
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{
-              error: "company_holiday",
-              message: "Today is a company holiday — no attendance to mark."
-            })
-
-          {:error, %{kind: :validation, message: msg}} ->
-            conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
-
-          {:error, cs} ->
-            conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+          do_personal_check_in(conn, scope, emp, params)
         end
 
       {:error, cs} ->
         conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
     end
+  end
+
+  defp do_personal_check_in(conn, scope, emp, params) do
+    with {:ok, attrs} <- attendance_attrs(params, emp.id, :in),
+         {:ok, log} <- Attendance.check_in(emp.id, attrs) do
+      # Three possible late-check-in outcomes for the client to handle:
+      #
+      #   needs_review = true   → status "pending", admin must act.
+      #                           Show "we'll let you know" + admin
+      #                           contacts.
+      #
+      #   auto_half_day = true  → 3+ hours late, status "half_day"
+      #                           was AUTO-assigned by the backend.
+      #                           No admin action. Show clear info
+      #                           dialog so employee knows their day
+      #                           was marked half.
+      #
+      #   neither → normal approved check-in, no dialog.
+      auto_half_day? =
+        log.review_status == "half_day" and
+          is_binary(log.late_reason) and log.late_reason != ""
+
+      needs_review? =
+        log.review_status == "pending" and
+          is_binary(log.late_reason) and log.late_reason != ""
+
+      # Notify admins for BOTH cases — they want to know who came
+      # very late even if no action is required. The notification
+      # body distinguishes the two via the log's review_status.
+      if needs_review? or auto_half_day? do
+        spawn_notify_late_checkin(scope, emp, log)
+      end
+
+      conn
+      |> put_status(:created)
+      |> json(%{
+        data: render_log(log),
+        needs_review: needs_review?,
+        auto_half_day: auto_half_day?,
+        admins:
+          if(needs_review? or auto_half_day?,
+            do: list_admin_contacts(scope),
+            else: nil
+          )
+      })
+    else
+      {:error, {:already_checked_in, log}} ->
+        conn |> put_status(:conflict) |> json(%{error: "already_checked_in", data: render_log(log)})
+
+      {:error, {:already_completed_today, log}} ->
+        # Employee has already checked in AND out today. We don't
+        # allow a second session — one row per employee per day.
+        # Frontend hides the Check-in button when this state is
+        # visible, so a request hitting this branch came from
+        # someone bypassing the UI (curl, racing on a stale tab).
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          error: "already_completed_today",
+          data: render_log(log),
+          message:
+            "You've already completed your work today. See you tomorrow!"
+        })
+
+      {:error, {:too_early, start_str}} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "too_early",
+          message:
+            "Attendance window not open yet. Your shift starts at #{format_time(start_str)} — please come back then."
+        })
+
+      {:error, {:window_closed, start_str, late_str}} ->
+        # Employee didn't supply a reason yet; tell client to collect one.
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "window_closed",
+          message:
+            "Window was #{format_time(start_str)}–#{format_time(late_str)}. " <>
+              "You can still mark attendance — please add a reason and your admin will review it."
+        })
+
+      {:error, :needs_reason} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "needs_reason",
+          message: "Please add a reason — your admin will review your late check-in."
+        })
+
+      {:error, :weekly_off} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "weekly_off",
+          message: "Today is your weekly off (Sunday) — no attendance to mark."
+        })
+
+      {:error, :company_holiday} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "company_holiday",
+          message: "Today is a company holiday — no attendance to mark."
+        })
+
+      {:error, %{kind: :validation, message: msg}} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
+
+      {:error, cs} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+    end
+  end
+
+  # True iff the employee's EFFECTIVE shift today is kitchen
+  # (morning or evening). Kitchen team is restricted to checking
+  # in/out via the kiosk only; this predicate gates the personal
+  # /attendance/check-in and /attendance/check-out endpoints.
+  # Respects today's shift_overrides so an employee temporarily
+  # moved to tech for one day can still use their own phone.
+  defp kitchen_team_today?(emp) do
+    effective = Payroll.HR.shift_for_date(emp, Date.utc_today())
+    effective in ["morning", "evening"]
   end
 
   def check_out(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
@@ -185,35 +216,54 @@ defmodule PayrollWeb.AttendanceController do
         conn |> put_status(:forbidden) |> json(%{error: "owners_dont_check_in"})
 
       {:ok, emp} ->
-        with {:ok, attrs} <- attendance_attrs(params, emp.id, :out),
-             {:ok, log} <- Attendance.check_out(emp.id, attrs) do
-          json(conn, %{data: render_log(log)})
+        if kitchen_team_today?(emp) do
+          # Same kitchen-must-use-kiosk policy as check_in/2 above.
+          # Without this, kitchen staff could check IN at the kiosk
+          # but then check OUT on their own phone from home, breaking
+          # the audit trail (the team-leader expects to see them tap
+          # out at the entrance on their way home).
+          conn
+          |> put_status(:forbidden)
+          |> json(%{
+            error: "kitchen_must_use_kiosk",
+            message:
+              "Kitchen team marks attendance on the kitchen entrance phone. Please tap your name there to check out."
+          })
         else
-          {:error, :not_checked_in} ->
-            conn |> put_status(:unprocessable_entity) |> json(%{error: "not_checked_in"})
-
-          {:error, :weekly_off} ->
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{
-              error: "weekly_off",
-              message: "Today is your weekly off (Sunday) — no attendance to mark."
-            })
-
-          {:error, :company_holiday} ->
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{
-              error: "company_holiday",
-              message: "Today is a company holiday — no attendance to mark."
-            })
-
-          {:error, %{kind: :validation, message: msg}} ->
-            conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
-
-          {:error, cs} ->
-            conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+          do_personal_check_out(conn, emp, params)
         end
+
+      {:error, cs} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+    end
+  end
+
+  defp do_personal_check_out(conn, emp, params) do
+    with {:ok, attrs} <- attendance_attrs(params, emp.id, :out),
+         {:ok, log} <- Attendance.check_out(emp.id, attrs) do
+      json(conn, %{data: render_log(log)})
+    else
+      {:error, :not_checked_in} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{error: "not_checked_in"})
+
+      {:error, :weekly_off} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "weekly_off",
+          message: "Today is your weekly off (Sunday) — no attendance to mark."
+        })
+
+      {:error, :company_holiday} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "company_holiday",
+          message: "Today is a company holiday — no attendance to mark."
+        })
+
+      {:error, %{kind: :validation, message: msg}} ->
+        conn |> put_status(:unprocessable_entity) |> json(%{error: msg})
 
       {:error, cs} ->
         conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
