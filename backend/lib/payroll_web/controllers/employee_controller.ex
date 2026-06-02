@@ -1,7 +1,10 @@
 defmodule PayrollWeb.EmployeeController do
   use PayrollWeb, :controller
 
+  import Ecto.Query, only: [from: 2]
+
   alias Payroll.{Accounts, HR, Repo, Scope}
+  alias Payroll.HR.ShiftOverride
 
   def index(%{assigns: %{scope: scope}} = conn, _params) do
     # viewer? — owner/admin/hr can list employees. HR access added
@@ -18,6 +21,8 @@ defmodule PayrollWeb.EmployeeController do
     else
       employees = HR.list_employees(scope)
 
+      is_kiosk = scope.user && Map.get(scope.user, :kiosk_mode) == true
+
       # Kiosk devices are entrance phones — each one belongs to a
       # specific entrance and should only show the team that uses
       # that entrance. The kitchen entrance phone (+91-7355059591)
@@ -29,14 +34,63 @@ defmodule PayrollWeb.EmployeeController do
       # one waiting in line. If we later add a tech-entrance phone
       # or ops-entrance phone, swap this for a per-user
       # `kiosk_team` column on users.
+      #
+      # IMPORTANT: when the requester is a kiosk, we substitute each
+      # employee's `shift` with the EFFECTIVE shift for today
+      # (shift_overrides table takes precedence over the permanent
+      # employees.shift column). Repro from 2026-06-02: mam moved
+      # Nandani from morning → evening for today only, but the kiosk
+      # still rendered her in the ☀️ MORNING section because the
+      # employees.shift column was unchanged. Without this swap, the
+      # team-leader can't tell who's actually expected on each shift
+      # today. The swap is read-only (no DB write).
       filtered =
-        if scope.user && Map.get(scope.user, :kiosk_mode) == true do
-          Enum.filter(employees, fn e -> e.shift in ["morning", "evening"] end)
+        if is_kiosk do
+          override_map = today_shift_overrides_for_company(Scope.company_id(scope))
+
+          employees
+          |> Enum.map(fn e ->
+            case Map.get(override_map, e.id) do
+              nil -> e
+              shift -> %{e | shift: shift}
+            end
+          end)
+          |> Enum.filter(fn e -> e.shift in ["morning", "evening"] end)
         else
           employees
         end
 
       json(conn, %{data: Enum.map(filtered, &render_employee/1)})
+    end
+  end
+
+  # Returns a %{employee_id => shift_code} map of today's manual
+  # shift overrides for everyone in this company. One DB hit, used
+  # to render the kiosk roster with the effective shift instead of
+  # the permanent one. operational_today_ist/0 matches the rest of
+  # the codebase's 3 AM IST day-cutoff so a 2 AM kitchen-closing
+  # check-out still sees yesterday's overrides.
+  defp today_shift_overrides_for_company(company_id) do
+    today = operational_today_ist()
+
+    Repo.all(
+      from o in ShiftOverride,
+        join: e in Payroll.HR.Employee,
+        on: o.employee_id == e.id,
+        where: e.company_id == ^company_id and o.date == ^today,
+        select: {o.employee_id, o.shift}
+    )
+    |> Map.new()
+  end
+
+  defp operational_today_ist do
+    utc = DateTime.utc_now()
+    ist = DateTime.add(utc, 5 * 3600 + 30 * 60, :second)
+
+    if ist.hour < 3 do
+      Date.add(DateTime.to_date(ist), -1)
+    else
+      DateTime.to_date(ist)
     end
   end
 
