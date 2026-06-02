@@ -50,6 +50,17 @@ export default function DevicesPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
 
+  // Current host + protocol — used in the "How it works" panel so the
+  // login URL matches whichever environment the admin is on (prod →
+  // payroll.amigo.gg/login, staging → staging.payroll.amigo.gg/login).
+  // Computed in useEffect to avoid SSR hydration mismatches.
+  const [loginUrl, setLoginUrl] = useState("payroll.amigo.gg/login");
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setLoginUrl(`${window.location.host}/login`);
+    }
+  }, []);
+
   useEffect(() => {
     if (loading) return;
     if (!isOwnerOrAdmin) router.replace("/dashboard");
@@ -380,7 +391,7 @@ export default function DevicesPage() {
         <ol className="list-decimal pl-5 space-y-1">
           <li>Create a device here (give it a label + the phone&apos;s number).</li>
           <li>On the shared phone, go to {" "}
-            <span className="font-mono text-indigo-600 dark:text-indigo-400">staging.payroll.amigo.gg/login</span> →
+            <span className="font-mono text-indigo-600 dark:text-indigo-400">{loginUrl}</span> →
             sign in via OTP using that phone number.</li>
           <li>Device lands on the full-screen team-checkin grid (no
             sidebar, no other menus — just attendance).</li>
