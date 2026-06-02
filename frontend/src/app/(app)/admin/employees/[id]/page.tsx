@@ -1904,8 +1904,16 @@ function RecentAttendanceCard({
         entries.push({ type: "log", date: cursor, log });
       } else if (leaveByDate.has(cursor)) {
         entries.push({ type: "leave", date: cursor, leave: leaveByDate.get(cursor)! });
-      } else if (!isWeeklyOff(cursor)) {
-        // Working day with no record AND no leave → absent.
+      } else if (!isWeeklyOff(cursor) && cursor !== today) {
+        // Working day with no record AND no leave AND NOT today →
+        // absent. Today is still in progress so we don't paint
+        // everyone red before lunch — same rule the personal
+        // dashboard applies to days_worked (see
+        // Payroll.Dashboard.today_counts_as_pending?/4). If
+        // today's shift ends without a check-in, the day-close
+        // cron at 23:59 IST inserts an attendance_log with
+        // review_status="absent" overnight — that surfaces as a
+        // "log" entry in this table tomorrow.
         entries.push({ type: "absent", date: cursor });
       }
       cursor = addDays(cursor, 1);
