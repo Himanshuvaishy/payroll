@@ -57,7 +57,8 @@ defmodule PayrollWeb.AdminDeviceController do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       name = (params["name"] || "") |> to_string() |> String.trim()
-      phone = (params["phone"] || "") |> to_string() |> String.trim()
+      phone_raw = (params["phone"] || "") |> to_string() |> String.trim()
+      phone = e164_in(phone_raw)
 
       cond do
         name == "" ->
@@ -211,5 +212,30 @@ defmodule PayrollWeb.AdminDeviceController do
         String.replace(acc, "%{#{k}}", to_string(v))
       end)
     end)
+  end
+
+  # Normalize Indian phone numbers to E.164 (`+91XXXXXXXXXX`) so the
+  # OTP login flow finds the user. Without this, a 10-digit "8882796950"
+  # gets stored as-is on the user row, but the OTP system verifies
+  # "+918882796950" → no match → user lands on the signup screen
+  # instead of the kiosk grid. Repro on 2026-06-02: kitchen operations
+  # phone created without +91 prefix.
+  #
+  # Behaviour:
+  #   "8882796950"      → "+918882796950"   (10-digit Indian mobile)
+  #   "918882796950"    → "+918882796950"   (11+digit, assume India CC)
+  #   "+918882796950"   → "+918882796950"   (already E.164)
+  #   "+15551234567"    → "+15551234567"    (other countries — pass-through)
+  #   ""                → ""                (let the controller reject)
+  defp e164_in(raw) do
+    cleaned = raw |> String.replace(~r/[\s\-()]/, "")
+
+    cond do
+      cleaned == "" -> ""
+      String.starts_with?(cleaned, "+") -> cleaned
+      Regex.match?(~r/^[6-9]\d{9}$/, cleaned) -> "+91" <> cleaned
+      Regex.match?(~r/^91[6-9]\d{9}$/, cleaned) -> "+" <> cleaned
+      true -> cleaned
+    end
   end
 end

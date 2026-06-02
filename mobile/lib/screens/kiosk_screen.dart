@@ -654,46 +654,100 @@ class _KioskScreenState extends State<KioskScreen> {
     required bool needsReview,
   }) {
     if (!mounted) return;
-    final Color bg = autoHalfDay || needsReview ? kAmber : kEmerald;
-    final extra = autoHalfDay
-        ? '\nLogged as HALF DAY (3+ hrs late).'
+    // Centered modal greeting (replaces the previous bottom snackbar).
+    // The kitchen team-leader said the bottom snackbar was easy to
+    // miss when they tapped the next employee right after marking
+    // attendance — a centered dialog with the emoji + headline grabs
+    // attention and auto-dismisses after 2.2s so the next person can
+    // tap without anyone clicking OK.
+    //
+    // Half-day / pending-review still ride along but as a tinted pill
+    // INSIDE the dialog instead of changing the whole background —
+    // keeps the friendly emerald palette dominant for the common case.
+    final Color accent = autoHalfDay || needsReview ? kAmber : kEmerald;
+    final String? statusNote = autoHalfDay
+        ? 'Logged as HALF DAY (3+ hrs late).'
         : needsReview
-            ? '\nLate — admin will review.'
-            : '';
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: bg,
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.all(12),
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        duration: const Duration(seconds: 5),
-        content: Row(children: [
-          Text(g.emoji, style: const TextStyle(fontSize: 24)),
-          const SizedBox(width: 10),
-          Expanded(
+            ? 'Late — admin will review.'
+            : null;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (ctx) {
+        Future.delayed(const Duration(milliseconds: 2200), () {
+          if (Navigator.of(ctx, rootNavigator: true).canPop()) {
+            Navigator.of(ctx, rootNavigator: true).pop();
+          }
+        });
+        return Dialog(
+          backgroundColor: context.pCard,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
+                Container(
+                  width: 80,
+                  height: 80,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(g.emoji, style: const TextStyle(fontSize: 44)),
+                ),
+                const SizedBox(height: 14),
                 Text(
                   g.headline,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                  style: TextStyle(
+                    color: context.pText,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
                   ),
+                  textAlign: TextAlign.center,
                 ),
+                const SizedBox(height: 4),
                 Text(
-                  '${g.subtitle}$extra',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  g.subtitle,
+                  style: TextStyle(
+                    color: context.pSubText,
+                    fontSize: 13,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
+                if (statusNote != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                          color: accent.withValues(alpha: 0.35)),
+                    ),
+                    child: Text(
+                      statusNote,
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-        ]),
-      ),
+        );
+      },
     );
   }
 
