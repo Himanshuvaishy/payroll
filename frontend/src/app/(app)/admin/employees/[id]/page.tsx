@@ -826,9 +826,11 @@ export default function EmployeeDetailPage({
           yet." which Divya found redundant for newer employees.
           Filter pills (Today / Yesterday / This month / Last month
           / FY / All) let admin narrow the table without paginating. */}
-      {logs.length > 0 && (
+      {(logs.length > 0 || leaves.length > 0) && (
         <RecentAttendanceCard
           logs={logs}
+          leaves={leaves}
+          joiningDate={emp.date_of_joining}
           range={attendanceRange}
           onRangeChange={setAttendanceRange}
         />
@@ -1776,29 +1778,154 @@ function ProbationBadge({ endDate }: { endDate?: string | null }) {
   );
 }
 
+// Add N days to a YYYY-MM-DD date string, returning the new YYYY-MM-DD.
+// Uses Date(year, monthIndex, day) so JS doesn't auto-shift across DST.
+function addDays(iso: string, n: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + n);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+// True iff the given YYYY-MM-DD date falls on Sunday. The Salad House
+// (and most clients) treat Sunday as the weekly off. If a company
+// has a different weekly off later, plumb company.weekly_off_days
+// through and replace this check.
+function isWeeklyOff(iso: string): boolean {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).getDay() === 0; // 0 = Sunday
+}
+
+// Today's date in IST as YYYY-MM-DD. We avoid Date.toISOString() (UTC)
+// because in late-evening IST it would roll the date forward and the
+// table would show an "absent" row for tomorrow.
+function todayIsoIst(): string {
+  const now = new Date();
+  const istMs = now.getTime() + (5 * 60 + 30) * 60 * 1000 + now.getTimezoneOffset() * 60 * 1000;
+  const ist = new Date(istMs);
+  const yy = ist.getUTCFullYear();
+  const mm = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(ist.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+// Lower bound for the "All" preset — pick the oldest reference date we
+// have (earliest log, earliest leave, or joining date). Falls back to
+// 30 days ago if nothing is available so an empty roster still renders
+// some history.
+function earliestRelevantDate(
+  logs: AttendanceLog[],
+  leaves: LeaveRequest[],
+  joiningDate: string | null | undefined,
+): string {
+  const dates: string[] = [];
+  for (const l of logs) if (l.work_date) dates.push(l.work_date);
+  for (const r of leaves) if (r.start_date) dates.push(r.start_date);
+  if (joiningDate) dates.push(joiningDate);
+  if (dates.length === 0) return addDays(todayIsoIst(), -30);
+  return dates.reduce((min, d) => (d < min ? d : min));
+}
+
 // Recent attendance card — filtered table with date-range pills.
 // Used on the admin employee profile page so Shashank/Divya can quickly
 // flip between Today / Yesterday / This month / Last month / FY / All
 // without paginating or scrolling through months of rows.
+type DayEntry =
+  | { type: "log"; date: string; log: AttendanceLog }
+  | { type: "leave"; date: string; leave: LeaveRequest }
+  | { type: "absent"; date: string };
+
 function RecentAttendanceCard({
   logs,
+  leaves,
+  joiningDate,
   range,
   onRangeChange,
 }: {
   logs: AttendanceLog[];
+  leaves: LeaveRequest[];
+  joiningDate: string | null | undefined;
   range: DateRange;
   onRangeChange: (r: DateRange) => void;
 }) {
-  const filtered = useMemo(() => {
-    if (range.preset === "all") return logs;
-    return logs.filter((l) => {
-      const d = l.work_date;
-      if (!d) return false;
-      return d >= range.from && d <= range.to;
-    });
-  }, [logs, range]);
+  // Build a unified day-by-day list within the active range:
+  //   - Days with a real attendance_log → "log" entry (existing UI)
+  //   - Days inside an approved/pending leave → "leave" entry
+  //   - Working days with NEITHER log NOR leave (joined-on or later,
+  //     not weekly off, not in the future) → "absent" entry
+  // Sundays + future dates are skipped — the table is about what an
+  // employee owed the company on a workday, not the whole calendar.
+  // Per Shashank 2026-06-02: admin wants to see gaps inline so the
+  // recent-attendance table tells a complete story, not just the
+  // happy-path check-ins.
+  const filtered = useMemo<DayEntry[]>(() => {
+    const fromDate = range.preset === "all" ? earliestRelevantDate(logs, leaves, joiningDate) : range.from;
+    const toDateRaw = range.preset === "all" ? todayIsoIst() : range.to;
+    if (!fromDate || !toDateRaw) return [];
 
-  const totalHours = filtered.reduce((sum, l) => sum + (Number(l.hours) || 0), 0);
+    // Clamp upper bound to TODAY so we don't fill the rest of the
+    // current month with synthetic absent rows for dates that haven't
+    // happened yet. Also clamp lower bound to joining date.
+    const today = todayIsoIst();
+    const toDate = toDateRaw > today ? today : toDateRaw;
+    const lower = joiningDate && joiningDate > fromDate ? joiningDate : fromDate;
+    if (lower > toDate) return [];
+
+    const logByDate = new Map<string, AttendanceLog>();
+    for (const l of logs) {
+      if (l.work_date) logByDate.set(l.work_date, l);
+    }
+
+    // Pre-compute leave coverage map: any approved/pending leave for
+    // this employee that touches [lower, toDate]. Each calendar day
+    // gets at most one leave entry (we pick the first that covers it).
+    const leaveByDate = new Map<string, LeaveRequest>();
+    for (const r of leaves) {
+      if (r.status !== "approved" && r.status !== "pending") continue;
+      const start = r.start_date;
+      const end = r.end_date || r.start_date;
+      if (!start) continue;
+      // Walk every date in [start, end] within our range
+      let d = start > lower ? start : lower;
+      while (d <= end && d <= toDate) {
+        if (!leaveByDate.has(d)) leaveByDate.set(d, r);
+        d = addDays(d, 1);
+      }
+    }
+
+    const entries: DayEntry[] = [];
+    let cursor = lower;
+    while (cursor <= toDate) {
+      const log = logByDate.get(cursor);
+      if (log) {
+        entries.push({ type: "log", date: cursor, log });
+      } else if (leaveByDate.has(cursor)) {
+        entries.push({ type: "leave", date: cursor, leave: leaveByDate.get(cursor)! });
+      } else if (!isWeeklyOff(cursor)) {
+        // Working day with no record AND no leave → absent.
+        entries.push({ type: "absent", date: cursor });
+      }
+      cursor = addDays(cursor, 1);
+    }
+
+    // Newest first — matches the previous default ordering.
+    return entries.sort((a, b) => (a.date < b.date ? 1 : -1));
+  }, [logs, leaves, joiningDate, range]);
+
+  const totalHours = filtered.reduce(
+    (sum, e) => sum + (e.type === "log" ? Number(e.log.hours) || 0 : 0),
+    0,
+  );
+  const counts = filtered.reduce(
+    (acc, e) => {
+      acc[e.type]++;
+      return acc;
+    },
+    { log: 0, leave: 0, absent: 0 } as Record<DayEntry["type"], number>,
+  );
 
   return (
     <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
@@ -1815,7 +1942,7 @@ function RecentAttendanceCard({
         range={range}
         onChange={onRangeChange}
         presets={["today", "yesterday", "month", "lastMonth", "fy", "all"]}
-        summary={`${totalHours.toFixed(2)} hrs · ${filtered.length} day(s)`}
+        summary={`${totalHours.toFixed(2)} hrs · ${counts.log} present · ${counts.leave} leave · ${counts.absent} absent`}
         className="mb-3"
       />
 
@@ -1840,7 +1967,77 @@ function RecentAttendanceCard({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((l) => (
+              {filtered.map((entry) => {
+                if (entry.type === "absent") {
+                  return (
+                    <tr
+                      key={`absent-${entry.date}`}
+                      className="border-b border-slate-200/50 align-top bg-rose-50/40 dark:bg-rose-950/15"
+                    >
+                      <td className="py-2 pr-2">
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-rose-100 dark:bg-rose-950/60 text-rose-500 dark:text-rose-400">
+                          ✕
+                        </span>
+                      </td>
+                      <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base text-slate-700 dark:text-slate-300">
+                        {formatIndianDate(entry.date)}
+                      </td>
+                      <td className="py-2 pr-2" colSpan={5}>
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300"
+                          title="No check-in, no leave filed — counted as absent."
+                        >
+                          Absent
+                        </span>
+                        <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">
+                          No check-in, no leave filed.
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                }
+
+                if (entry.type === "leave") {
+                  const r = entry.leave;
+                  const leaveTypeName =
+                    (r.leave_type && r.leave_type.name) || "Leave";
+                  const isPending = r.status === "pending";
+                  return (
+                    <tr
+                      key={`leave-${entry.date}-${r.id}`}
+                      className="border-b border-slate-200/50 align-top bg-indigo-50/40 dark:bg-indigo-950/15"
+                    >
+                      <td className="py-2 pr-2">
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-indigo-100 dark:bg-indigo-950/60 text-indigo-500 dark:text-indigo-400 text-base">
+                          🌴
+                        </span>
+                      </td>
+                      <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base text-slate-700 dark:text-slate-300">
+                        {formatIndianDate(entry.date)}
+                      </td>
+                      <td className="py-2 pr-2" colSpan={5}>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+                            isPending
+                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                              : "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
+                          }`}
+                          title={isPending ? "Leave request pending admin review" : "Approved leave"}
+                        >
+                          {isPending ? "Leave (pending)" : "On leave"}
+                        </span>
+                        <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">
+                          {leaveTypeName}
+                          {r.reason ? <> · {r.reason.slice(0, 60)}{r.reason.length > 60 ? "…" : ""}</> : null}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                }
+
+                // type === "log" → render the existing present-day row.
+                const l = entry.log;
+                return (
                 <tr key={l.id} className="border-b border-slate-200/50 align-top">
                   <td className="py-2 pr-2">
                     {l.check_in_selfie_url ? (
@@ -1967,7 +2164,8 @@ function RecentAttendanceCard({
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
