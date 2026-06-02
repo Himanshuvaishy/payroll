@@ -58,6 +58,10 @@ const adminItems: {
   // /kiosk-mode full-screen team-checkin screen. See
   // PayrollWeb.AdminDeviceController + users.kiosk_mode column.
   { href: "/admin/devices", labelKey: "nav_devices", icon: "📱" },
+  // HR Templates — onboarding emails, trial invites, cold outreach,
+  // relieving letter copy. Editable per-company. See
+  // PayrollWeb.AdminTemplateController + Payroll.HR.Templates.
+  { href: "/admin/templates", labelKey: "nav_templates", icon: "📝", hrSafe: true },
 ];
 
 export default function AppLayout({ children }: { children: ReactNode }) {
