@@ -6,15 +6,22 @@ defmodule PayrollWeb.DocumentController do
   @doc """
   List documents.
     - default: signed-in user's own
-    - admin can pass ?employee_id=N to view someone else's
-    - admin can pass ?all=true to view everyone's
+    - owner / admin / HR can pass ?employee_id=N to view someone else's
+    - owner / admin can pass ?all=true to view everyone's (HR excluded;
+      they should drill into a specific employee, not bulk-export)
+
+  PRIVACY: Without the Scope.viewer? broadening on the
+  ?employee_id branch (added 2026-06-03), HR users hitting the
+  admin employee-detail page were silently FALLING THROUGH to the
+  own-docs path — so Om (hr) saw HIS OWN documents listed on every
+  employee profile he opened. Caught by Himanshu's screenshot.
   """
   def index(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
     cond do
       Scope.admin?(scope) and params["all"] == "true" ->
         json(conn, %{data: Enum.map(Documents.list_for_company(scope), &render_doc/1)})
 
-      Scope.admin?(scope) and params["employee_id"] ->
+      Scope.viewer?(scope) and params["employee_id"] ->
         case Integer.parse(to_string(params["employee_id"])) do
           {id, _} ->
             json(conn, %{data: Enum.map(Documents.list_for_employee(scope, id), &render_doc/1)})
