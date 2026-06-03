@@ -13,19 +13,55 @@ class DocumentsScreen extends StatefulWidget {
   State<DocumentsScreen> createState() => _DocumentsScreenState();
 }
 
-// Document types employees can upload. Expanded 2026-05-19 to cover
-// the Core Features brief — bank proof, offer letter, salary slip,
-// and other ID proofs. Keep keys + labels in sync with the web's
-// KIND_LABELS map at frontend/src/app/(app)/documents/page.tsx.
+// Document types employees can upload. Keep keys + labels in sync
+// with the web's KIND_LABELS map at
+// frontend/src/app/(app)/documents/page.tsx.
+//
+// Trimmed 2026-06-03:
+//   - removed id_proof + tech_cert from the picker (legacy rows still
+//     render with the friendly labels below if the backend returns
+//     them, but employees can't pick those for new uploads)
+//   - renamed offer + experience labels for clarity
+//
+// `_selectableKinds` drives BOTH the dropdown render AND the auto-
+// advance after successful upload. Order matches the verification-
+// document HR template flow.
 const _docTypes = <String, String>{
   'pan': 'PAN card',
   'aadhaar': 'Aadhaar',
   'bank': 'Bank passbook / Cancelled cheque',
-  'offer': 'Offer letter',
+  'resume': 'Resume / CV',
+  'tenth': '10th Certificate',
+  'twelfth': '12th Certificate',
+  'degree': 'Degree / Diploma Certificate',
+  'internship': 'Internship Certificate',
+  'ojt': 'OJT (On-the-Job Training) Certificate',
+  'offer': 'Offer Letter / Joining Letter from Previous Employer',
   'salary': 'Previous salary slip',
-  'id_proof': 'Other ID proof',
+  'experience': 'Experience Letter(s)',
   'other': 'Other',
+  // Legacy kinds — kept here so any old rows already in the DB still
+  // get a friendly title, but excluded from _selectableKinds below so
+  // new uploads can't pick them.
+  'id_proof': 'Other ID proof (Voter / DL / Passport)',
+  'tech_cert': 'Technical Certification',
 };
+
+const _selectableKinds = <String>[
+  'pan',
+  'aadhaar',
+  'bank',
+  'resume',
+  'tenth',
+  'twelfth',
+  'degree',
+  'internship',
+  'ojt',
+  'offer',
+  'salary',
+  'experience',
+  'other',
+];
 
 class _DocumentsScreenState extends State<DocumentsScreen> {
   bool _loading = true;
@@ -66,12 +102,33 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     }
   }
 
+  // Walk `_selectableKinds` after the just-uploaded kind and pick the
+  // first one the employee hasn't filed yet. Skips "other" since it's
+  // a catch-all, not a checklist item. Wraps from the end of the list
+  // back to the start so an out-of-order uploader (e.g. did Resume
+  // first) still lands on the next missing slot.
+  String _nextKindAfterUpload(String justUploaded) {
+    final have = <String>{for (final d in _docs) d['kind']?.toString() ?? ''};
+    have.add(justUploaded);
+    final startIdx = _selectableKinds.indexOf(justUploaded);
+    for (var step = 1; step <= _selectableKinds.length; step++) {
+      final idx = (startIdx + step) % _selectableKinds.length;
+      final candidate = _selectableKinds[idx];
+      if (candidate == 'other') continue;
+      if (!have.contains(candidate)) return candidate;
+    }
+    return 'other';
+  }
+
   Future<void> _upload() async {
     final picked = await _picker.pickImage(
       source: ImageSource.gallery,
       imageQuality: 90,
     );
     if (picked == null) return;
+
+    final uploadedKind = _selectedType;
+    final uploadedLabel = _docTypes[uploadedKind] ?? uploadedKind;
 
     setState(() {
       _uploading = true;
@@ -80,20 +137,39 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     try {
       // Send both `kind` (machine code) and `title` (friendly label) so
       // the backend can store either; the web upload form does the same.
-      final label = _docTypes[_selectedType] ?? _selectedType;
       await Api.instance.upload(
         '/documents',
         file: File(picked.path),
         fileField: 'file',
         fields: {
-          'kind': _selectedType,
-          'title': label,
+          'kind': uploadedKind,
+          'title': uploadedLabel,
         },
       );
+
+      // Reload BEFORE picking the next slot so _nextKindAfterUpload
+      // sees the fresh upload + every other doc already on file.
       await _load();
+
+      final nextKind = _nextKindAfterUpload(uploadedKind);
+      final missing = _selectableKinds
+          .where((k) =>
+              k != 'other' &&
+              !_docs.any((d) => d['kind']?.toString() == k))
+          .toList();
+
       if (mounted) {
+        setState(() {
+          _selectedType = missing.isEmpty ? 'other' : nextKind;
+        });
+        final snackText = missing.isEmpty
+            ? '✓ Uploaded $uploadedLabel. All documents on file — thanks!'
+            : '✓ Uploaded $uploadedLabel. Next: ${_docTypes[nextKind] ?? nextKind}';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$label uploaded.')),
+          SnackBar(
+            content: Text(snackText),
+            duration: const Duration(seconds: 4),
+          ),
         );
       }
     } on ApiException catch (e) {
@@ -261,13 +337,13 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            t.tr('Upload your PAN card and Aadhaar'),
+            t.tr('Upload your verification documents'),
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 4),
           Text(
             t.tr(
-                'Images (jpg / png / webp) or PDF up to 5 MB. Only PAN and Aadhaar are accepted.'),
+                'Images (jpg / png / webp) or PDF up to 5 MB. The picker jumps to the next document automatically after each upload.'),
             style: const TextStyle(fontSize: 11, color: Colors.black54),
           ),
           const SizedBox(height: 10),
@@ -283,12 +359,15 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                     contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 8),
                   ),
-                  items: _docTypes.entries
-                      .map((e) => DropdownMenuItem(
-                            value: e.key,
-                            child: Text(e.value),
-                          ))
-                      .toList(),
+                  items: _selectableKinds.map((k) {
+                    final done = _docs
+                        .any((d) => d['kind']?.toString() == k);
+                    final label = _docTypes[k] ?? k;
+                    return DropdownMenuItem(
+                      value: k,
+                      child: Text(done ? '✓ $label' : label),
+                    );
+                  }).toList(),
                   onChanged: _uploading
                       ? null
                       : (v) {
