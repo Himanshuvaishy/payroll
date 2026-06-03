@@ -236,14 +236,27 @@ export default function TemplateEditPage({
     }
   }
 
-  // Download the rendered preview as a PDF by opening a new window with
-  // a polished, paper-card stylesheet (mirrors the attendance report
-  // PDF for visual parity) and auto-triggering the browser's print
-  // dialog. User picks "Save as PDF" — zero new deps, perfect Unicode
-  // (✅ ₹ – etc.) and emoji support via the browser's own font stack.
-  function downloadAsPdf() {
-    const safeTitle = (form.title || "Template").replace(/[^a-zA-Z0-9 _.-]/g, "");
-    const escapedTitle = safeTitle
+  // Render the polished template HTML to a hidden DOM node and run
+  // html2pdf on it — gives a direct PDF download with the user-picked
+  // filename, no print dialog. The browser still respects its
+  // "ask where to save" setting if the user has that on, so they get
+  // a native Save As dialog with the suggested filename pre-filled.
+  async function downloadAsPdf() {
+    const safeBase = (form.title || "Template")
+      .replace(/[^a-zA-Z0-9 _.-]/g, "_")
+      .replace(/\s+/g, "_")
+      .replace(/_+/g, "_")
+      .replace(/^_|_$/g, "");
+    const suggested = `${safeBase || "Template"}.pdf`;
+
+    const chosen = window.prompt(
+      "Save PDF as: (you can rename before saving)",
+      suggested,
+    );
+    if (!chosen) return; // user cancelled
+
+    const filename = chosen.toLowerCase().endsWith(".pdf") ? chosen : `${chosen}.pdf`;
+    const escapedTitle = (form.title || "Template")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
@@ -306,110 +319,64 @@ export default function TemplateEditPage({
       year: "numeric",
     });
 
-    const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>${escapedTitle}</title>
-<style>
-  * { box-sizing: border-box; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-    color: #1e293b;
-    background: #f8fafc;
-    margin: 0;
-    padding: 32px 20px;
-    font-size: 13px;
-    line-height: 1.55;
-  }
-  .page {
-    max-width: 780px;
-    margin: 0 auto;
-    background: white;
-    padding: 38px 44px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
-    border-radius: 12px;
-  }
-
-  header {
+    // Polished paper-card HTML, mirrors the attendance report visual.
+    // Renders into a hidden container; html2pdf snapshots it and saves
+    // directly. No print dialog, no popup.
+    const pageHtml = `
+<div class="amigo-pdf-page" style="
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+  color: #1e293b;
+  background: white;
+  padding: 32px 36px;
+  font-size: 13px;
+  line-height: 1.55;
+  width: 780px;
+  box-sizing: border-box;
+">
+  <div style="
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
     padding-bottom: 18px;
     margin-bottom: 24px;
     border-bottom: 2px solid #e2e8f0;
-  }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand-mark {
-    width: 44px; height: 44px;
-    background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
-    color: white;
-    border-radius: 10px;
-    display: flex; align-items: center; justify-content: center;
-    font-weight: 700; font-size: 22px;
-    box-shadow: 0 1px 3px rgba(79,70,229,0.3);
-  }
-  .brand-text { display: flex; flex-direction: column; }
-  .brand-name { font-weight: 700; font-size: 15px; color: #0f172a; line-height: 1.1; }
-  .brand-tag { font-size: 10px; color: #64748b; letter-spacing: 0.4px; text-transform: uppercase; margin-top: 2px; }
+  ">
+    <div style="display: flex; align-items: center; gap: 12px;">
+      <div style="
+        width: 44px; height: 44px;
+        background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+        color: white;
+        border-radius: 10px;
+        display: flex; align-items: center; justify-content: center;
+        font-weight: 700; font-size: 22px;
+      ">₹</div>
+      <div style="display: flex; flex-direction: column;">
+        <div style="font-weight: 700; font-size: 15px; color: #0f172a; line-height: 1.1;">Amigo PayRoll</div>
+        <div style="font-size: 10px; color: #64748b; letter-spacing: 0.4px; text-transform: uppercase; margin-top: 2px;">HR Document</div>
+      </div>
+    </div>
+    <div style="text-align: right;">
+      <span style="
+        display: inline-block;
+        background: #eef2ff;
+        color: #4338ca;
+        font-size: 10px;
+        font-weight: 600;
+        padding: 3px 9px;
+        border-radius: 999px;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+        border: 1px solid #c7d2fe;
+      ">${escapeHtml(categoryLabel)}</span>
+      <div style="color: #475569; font-size: 11px; margin-top: 6px;">${escapeHtml(channelLabel)} · ${todayHuman}</div>
+    </div>
+  </div>
 
-  .meta-right { text-align: right; }
-  .meta-chip {
-    display: inline-block;
-    background: #eef2ff;
-    color: #4338ca;
-    font-size: 10px;
-    font-weight: 600;
-    padding: 3px 9px;
-    border-radius: 999px;
-    letter-spacing: 0.3px;
-    text-transform: uppercase;
-    border: 1px solid #c7d2fe;
-  }
-  .meta-date {
-    color: #475569;
-    font-size: 11px;
-    margin-top: 6px;
-  }
+  <h1 style="margin: 0 0 6px 0; font-size: 22px; color: #0f172a; font-weight: 700; letter-spacing: -0.2px;">${escapedTitle}</h1>
 
-  h1 {
-    margin: 0 0 6px 0;
-    font-size: 22px;
-    color: #0f172a;
-    font-weight: 700;
-    letter-spacing: -0.2px;
-  }
-  .subtitle {
-    color: #475569;
-    font-size: 13px;
-    margin-bottom: 18px;
-  }
+  ${bodyHtml}
 
-  .section {
-    font-weight: 700;
-    font-size: 15px;
-    color: #0f172a;
-    margin-top: 22px;
-    margin-bottom: 6px;
-    padding-bottom: 4px;
-    border-bottom: 1px solid #f1f5f9;
-  }
-  .item {
-    margin-left: 6px;
-    padding: 2px 0 2px 18px;
-    position: relative;
-    color: #334155;
-  }
-  .item .bullet {
-    position: absolute;
-    left: 4px;
-    color: #6366f1;
-    font-weight: 700;
-  }
-  .line { color: #334155; }
-  .spacer { height: 6px; }
-
-  footer {
+  <div style="
     margin-top: 32px;
     padding-top: 14px;
     border-top: 1px solid #e2e8f0;
@@ -417,92 +384,79 @@ export default function TemplateEditPage({
     color: #64748b;
     font-size: 10px;
     letter-spacing: 0.3px;
-  }
-  footer strong { color: #334155; }
-
-  .actions {
-    position: sticky;
-    top: 0;
-    background: #f8fafc;
-    padding: 10px 0;
-    margin: -32px -20px 20px -20px;
-    text-align: center;
-    z-index: 10;
-    border-bottom: 1px solid #e2e8f0;
-  }
-  .actions button {
-    padding: 8px 16px;
-    background: #4f46e5;
-    color: white;
-    border: 0;
-    border-radius: 8px;
-    font-weight: 600;
-    font-size: 13px;
-    cursor: pointer;
-    margin: 0 4px;
-  }
-  .actions button:hover { background: #4338ca; }
-  .actions button.secondary { background: #475569; }
-  .actions button.secondary:hover { background: #334155; }
-
-  @media print {
-    body { background: white; padding: 0; }
-    .page {
-      box-shadow: none;
-      border-radius: 0;
-      max-width: none;
-      padding: 20px 24px;
-    }
-    .no-print { display: none !important; }
-    @page { margin: 0.35in; size: A4 portrait; }
-  }
-</style>
-</head>
-<body>
-  <div class="actions no-print">
-    <button onclick="window.print()">📄 Save as PDF</button>
-    <button class="secondary" onclick="window.close()">Close</button>
+  ">
+    Generated from <strong style="color: #334155;">Amigo PayRoll</strong> · ${todayHuman}
   </div>
+</div>`;
 
-  <div class="page">
-    <header>
-      <div class="brand">
-        <div class="brand-mark">₹</div>
-        <div class="brand-text">
-          <div class="brand-name">Amigo PayRoll</div>
-          <div class="brand-tag">HR Document</div>
-        </div>
-      </div>
-      <div class="meta-right">
-        <span class="meta-chip">${escapeHtml(categoryLabel)}</span>
-        <div class="meta-date">${escapeHtml(channelLabel)} · ${todayHuman}</div>
-      </div>
-    </header>
+    // Inline-style the body lines so html2canvas catches them (it
+    // computes from rendered DOM, not from class names — without the
+    // inline styles every line came out plain text).
+    const styledBody = pageHtml
+      .replace(
+        /<div class="section">/g,
+        '<div style="font-weight:700; font-size:15px; color:#0f172a; margin-top:22px; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid #f1f5f9;">',
+      )
+      .replace(
+        /<div class="item">/g,
+        '<div style="margin-left:6px; padding:2px 0 2px 18px; position:relative; color:#334155;">',
+      )
+      .replace(
+        /<span class="bullet">/g,
+        '<span style="position:absolute; left:4px; color:#6366f1; font-weight:700;">',
+      )
+      .replace(/<div class="line">/g, '<div style="color:#334155;">')
+      .replace(/<div class="spacer"><\/div>/g, '<div style="height:6px;"></div>')
+      .replace(/<div class="subtitle">/g, '<div style="color:#475569; font-size:13px; margin-bottom:18px;">');
 
-    <h1>${escapedTitle}</h1>
-    ${bodyHtml}
+    // Stage off-screen so the page doesn't visibly flicker. The fixed
+    // 780px width makes html2canvas measure the same shape that the
+    // PDF will get, regardless of the user's viewport width.
+    const container = document.createElement("div");
+    container.style.position = "absolute";
+    container.style.left = "-99999px";
+    container.style.top = "0";
+    container.style.width = "780px";
+    container.style.background = "#ffffff";
+    container.innerHTML = styledBody;
+    document.body.appendChild(container);
 
-    <footer>
-      Generated from <strong>Amigo PayRoll</strong> · ${todayHuman}
-    </footer>
-  </div>
+    try {
+      // html2pdf.js has no TS types — dynamic import + minimal local
+      // shape. Lazy-loaded so the ~600KB library only ships when an
+      // admin actually clicks Download PDF (not on every page load).
+      type Html2Pdf = {
+        set: (opts: Record<string, unknown>) => Html2Pdf;
+        from: (el: HTMLElement) => Html2Pdf;
+        save: () => Promise<void>;
+      };
+      const html2pdfModule = (await import("html2pdf.js")) as unknown as {
+        default: () => Html2Pdf;
+      };
+      const html2pdf = html2pdfModule.default;
 
-  <script>
-    window.addEventListener('load', function() {
-      setTimeout(function() { window.print(); }, 250);
-    });
-  </script>
-</body>
-</html>`;
+      await html2pdf()
+        .set({
+          margin: [8, 8, 8, 8],
+          filename,
+          image: { type: "jpeg", quality: 0.98 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+          pagebreak: { mode: ["avoid-all", "css", "legacy"] },
+        })
+        .from(container.querySelector(".amigo-pdf-page") as HTMLElement)
+        .save();
 
-    const w = window.open("", "_blank", "width=820,height=900");
-    if (!w) {
-      setErr("Browser blocked the popup. Allow popups for payroll.amigo.gg and try again.");
-      return;
+      setSavedMsg(`Downloaded ${filename}`);
+      setTimeout(() => setSavedMsg(null), 2500);
+    } catch (e) {
+      setErr(
+        "Could not generate PDF: " +
+          (e instanceof Error ? e.message : "unknown error"),
+      );
+    } finally {
+      document.body.removeChild(container);
     }
-    w.document.open();
-    w.document.write(html);
-    w.document.close();
   }
 
   return (
