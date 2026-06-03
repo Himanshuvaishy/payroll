@@ -708,15 +708,11 @@ export default function TemplateEditPage({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 text-sm text-slate-800 dark:text-slate-100 min-h-[20rem] font-sans leading-relaxed">
-            {rendered.trim() ? (
-              <RenderedPreview text={rendered} />
-            ) : (
-              <span className="text-slate-400 italic">
-                Type in the body — your preview will appear here.
-              </span>
-            )}
-          </div>
+          <ChannelPreview
+            channel={form.channel}
+            title={form.title}
+            rendered={rendered}
+          />
 
           {unresolvedPlaceholders.length > 0 && (
             <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
@@ -774,6 +770,177 @@ function RenderedPreview({ text }: { text: string }) {
         }
         return <div key={i}>{line}</div>;
       })}
+    </div>
+  );
+}
+
+// Channel-aware live preview: wraps the rendered text in a UI that
+// resembles where the recipient would actually see it — WhatsApp
+// chat bubble, SMS thread, or email card. Helps admins eyeball the
+// length + formatting BEFORE they send (a long onboarding doc
+// belongs in email, a 2-line reminder in WhatsApp / SMS).
+function ChannelPreview({
+  channel,
+  title,
+  rendered,
+}: {
+  channel: string;
+  title: string;
+  rendered: string;
+}) {
+  const empty = !rendered.trim();
+  const placeholder = (
+    <span className="text-slate-400 italic">
+      Type in the body — your preview will appear here.
+    </span>
+  );
+
+  // Stable "now" approximation for the preview chrome. Fixed at noon
+  // so the preview stays consistent across re-renders (the admin
+  // editing for an hour shouldn't see "12:01 · 12:02 · 12:03 …").
+  const sampleTime = "12:00 PM";
+
+  if (channel === "whatsapp") {
+    return (
+      <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 min-h-[20rem]">
+        {/* WhatsApp top bar */}
+        <div className="flex items-center gap-3 bg-emerald-700 px-3 py-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/40 text-white text-sm font-semibold">
+            HR
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold text-white truncate">
+              {title || "HR Team"}
+            </div>
+            <div className="text-[10px] text-emerald-100">online</div>
+          </div>
+          <div className="text-emerald-100 text-base">⋮</div>
+        </div>
+        {/* Chat backdrop */}
+        <div
+          className="px-4 py-5 min-h-[16rem]"
+          style={{
+            backgroundColor: "#efeae2",
+            backgroundImage:
+              "radial-gradient(circle at 20% 40%, rgba(0,0,0,0.025) 1px, transparent 1px), radial-gradient(circle at 80% 60%, rgba(0,0,0,0.025) 1px, transparent 1px)",
+            backgroundSize: "16px 16px",
+          }}
+        >
+          {empty ? (
+            <div className="text-xs text-slate-500 italic">{placeholder}</div>
+          ) : (
+            <div className="relative max-w-[80%] rounded-lg bg-white px-3 py-2 shadow-sm">
+              <div className="text-sm text-slate-800 leading-relaxed">
+                <RenderedPreview text={rendered} />
+              </div>
+              <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-slate-500">
+                <span>{sampleTime}</span>
+                <span className="text-sky-500">✓✓</span>
+              </div>
+              {/* Tiny bubble tail in the bottom-left */}
+              <div
+                className="absolute -left-1.5 bottom-0 h-2 w-2 bg-white"
+                style={{ clipPath: "polygon(100% 0, 100% 100%, 0 100%)" }}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (channel === "sms") {
+    return (
+      <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 min-h-[20rem]">
+        {/* SMS phone-style header */}
+        <div className="flex items-center justify-between bg-slate-200 dark:bg-slate-800 px-4 py-2 border-b border-slate-300 dark:border-slate-700">
+          <span className="text-xs text-slate-600 dark:text-slate-300">‹ Messages</span>
+          <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[60%]">
+            {title || "HR"}
+          </span>
+          <span className="text-xs text-slate-600 dark:text-slate-300">ⓘ</span>
+        </div>
+        <div className="px-4 py-5 min-h-[16rem]">
+          {empty ? (
+            <div className="text-xs text-slate-500 italic">{placeholder}</div>
+          ) : (
+            <>
+              <div className="text-center text-[10px] uppercase tracking-wider text-slate-500 mb-2">
+                Text Message · {sampleTime}
+              </div>
+              <div className="max-w-[85%] rounded-2xl bg-slate-200 dark:bg-slate-700 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
+                <RenderedPreview text={rendered} />
+              </div>
+              <div className="mt-2 text-[10px] text-slate-500">
+                {/* Render approximate segments — SMS caps each segment at
+                    160 chars (single-encoded) or 70 (Unicode); we show
+                    the simpler 160 estimate so admins know when their
+                    long text will split into multiple billable messages. */}
+                ~{Math.max(1, Math.ceil(rendered.length / 160))} SMS segment
+                {Math.max(1, Math.ceil(rendered.length / 160)) === 1 ? "" : "s"}
+                {" · "}
+                {rendered.length} char{rendered.length === 1 ? "" : "s"}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (channel === "email") {
+    // Split body at the first blank line into a 1-line subject candidate
+    // + the rest of the body. If there's no blank line we use the title
+    // for the subject (typical Joining / Trial templates start with
+    // "Hi {{first_name}}," so the title makes a cleaner subject).
+    const firstLine = rendered.split("\n").find((l) => l.trim() !== "") || "";
+    const subject = title || firstLine.slice(0, 80);
+
+    return (
+      <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 min-h-[20rem]">
+        {/* Email envelope header */}
+        <div className="bg-slate-50 dark:bg-slate-900/40 px-4 py-3 border-b border-slate-200 dark:border-slate-700">
+          <div className="text-xs text-slate-500">
+            <span className="inline-block w-12 font-semibold">From:</span>
+            <span className="text-slate-800 dark:text-slate-100">
+              HR Team &lt;hr@thesaladhouse.co&gt;
+            </span>
+          </div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            <span className="inline-block w-12 font-semibold">To:</span>
+            <span className="text-slate-800 dark:text-slate-100">
+              candidate@example.com
+            </span>
+          </div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            <span className="inline-block w-12 font-semibold">Date:</span>
+            <span className="text-slate-800 dark:text-slate-100">
+              {new Date().toLocaleDateString("en-IN", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+              })}
+              {" · "}
+              {sampleTime}
+            </span>
+          </div>
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-2 truncate">
+            {subject || "(no subject)"}
+          </div>
+        </div>
+        {/* Email body */}
+        <div className="px-5 py-4 min-h-[14rem] text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
+          {empty ? placeholder : <RenderedPreview text={rendered} />}
+        </div>
+      </div>
+    );
+  }
+
+  // "any" or unknown channel — generic plain card. Same as the
+  // previous default behaviour.
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 text-sm text-slate-800 dark:text-slate-100 min-h-[20rem] font-sans leading-relaxed">
+      {empty ? placeholder : <RenderedPreview text={rendered} />}
     </div>
   );
 }
