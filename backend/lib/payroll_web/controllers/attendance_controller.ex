@@ -28,6 +28,14 @@ defmodule PayrollWeb.AttendanceController do
         today = Date.utc_today()
         effective_shift = HR.shift_for_date(emp, today)
 
+        # Kitchen team today? Pre-flagged in status so the client can
+        # SHORT-CIRCUIT before asking for camera + location. Previously
+        # we only learned this after a failed personal check-in attempt
+        # (camera + selfie + GPS captured, upload + 403 back). Now the
+        # /attendance page renders a clean "use restaurant phone" panel
+        # immediately and never opens the camera at all.
+        must_use_kiosk? = effective_shift in ["morning", "evening"]
+
         json(conn, %{
           data: %{
             active: active && render_log(active),
@@ -47,7 +55,14 @@ defmodule PayrollWeb.AttendanceController do
               shift: effective_shift,
               default_shift: emp.shift,
               overridden_today: effective_shift != emp.shift
-            }
+            },
+            must_use_kiosk: must_use_kiosk?,
+            must_use_kiosk_message:
+              if(must_use_kiosk?,
+                do:
+                  "Please mark your attendance on the shared restaurant phone — tap your name there. Kitchen team can't check in / check out from personal phones.",
+                else: nil
+              )
           }
         })
 

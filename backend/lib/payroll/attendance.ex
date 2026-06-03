@@ -1088,10 +1088,16 @@ defmodule Payroll.Attendance do
   def active_log(employee_id) do
     cutoff = DateTime.utc_now() |> DateTime.add(-48 * 3600, :second)
 
+    # Exclude synthetic admin-marked-absent rows (review_status="absent",
+    # no real check-in selfie/location). They're admin markers, not real
+    # sessions — without this filter, admin marking an employee absent
+    # today made their personal phone think they were "checked in" and
+    # offer the Check Out button, which then hit the
+    # kitchen_must_use_kiosk wall when tapped (Divya 2026-06-03 repro).
     from(l in AttendanceLog,
       where:
         l.employee_id == ^employee_id and is_nil(l.check_out_at) and
-          l.check_in_at >= ^cutoff,
+          l.check_in_at >= ^cutoff and l.review_status != "absent",
       order_by: [desc: l.check_in_at],
       limit: 1
     )

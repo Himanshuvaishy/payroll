@@ -229,6 +229,13 @@ defmodule Payroll.AttendanceSnapshot do
     # Without this, Divya (OWNER-DIVYA, Ops team) was being counted
     # in the daily Ops team snapshot as "absent" because the snapshot
     # expected her to check in.
+    #
+    # Kiosk-mode users are also excluded (added 2026-06-03): the
+    # "Kitchen operations phone", "TSH support phone" etc. are shared
+    # restaurant phones, not employees. They auto-created Employee
+    # rows during OTP signup but represent devices. Without this filter
+    # they showed up in the morning snapshot's "Not in yet" list as if
+    # the phone itself was a person who failed to come to work.
     Repo.all(
       from e in Employee,
         left_join: u in assoc(e, :user),
@@ -237,7 +244,8 @@ defmodule Payroll.AttendanceSnapshot do
         where:
           e.company_id == ^company_id and e.status == "active" and
             (is_nil(e.date_of_joining) or e.date_of_joining <= ^work_date) and
-            m.role != "owner" and m.active == true,
+            m.role != "owner" and m.active == true and
+            (is_nil(u.kiosk_mode) or u.kiosk_mode == false),
         preload: [:user],
         order_by: [
           asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
@@ -296,23 +304,33 @@ defmodule Payroll.AttendanceSnapshot do
   defp build_check_in_message({emoji, label}, work_date, employees, logs_by_emp) do
     date_line = format_date_human(work_date)
 
-    {on_time, late, not_in} =
-      Enum.reduce(employees, {[], [], []}, fn emp, {ok, lt, nx} ->
+    {on_time, late, absent, not_in} =
+      Enum.reduce(employees, {[], [], [], []}, fn emp, {ok, lt, ab, nx} ->
         case Map.get(logs_by_emp, emp.id) do
           nil ->
-            {ok, lt, [emp | nx]}
+            {ok, lt, ab, [emp | nx]}
 
           log ->
-            if log.review_status == "pending" or has_late_reason?(log) do
-              {ok, [{emp, log} | lt], nx}
-            else
-              {[{emp, log} | ok], lt, nx}
+            cond do
+              # Admin-marked absent (synthetic 04:00 UTC = 9:30 IST
+              # marker). Without this branch the row was rendered as
+              # "On time — 9:30 AM" which misled the SMS recipient
+              # into thinking the employee had checked in.
+              log.review_status == "absent" ->
+                {ok, lt, [emp | ab], nx}
+
+              log.review_status == "pending" or has_late_reason?(log) ->
+                {ok, [{emp, log} | lt], ab, nx}
+
+              true ->
+                {[{emp, log} | ok], lt, ab, nx}
             end
         end
       end)
 
     on_time = Enum.reverse(on_time)
     late = Enum.reverse(late)
+    absent = Enum.reverse(absent)
     not_in = Enum.reverse(not_in)
 
     title = "#{emoji} #{label} · #{date_line}"
@@ -344,17 +362,29 @@ defmodule Payroll.AttendanceSnapshot do
       end
 
     sections =
+      if absent != [] do
+        absent_lines = Enum.map(absent, fn emp -> " • #{emp_name(emp)}" end)
+
+        sections ++
+          ["❌ Marked absent (#{length(absent)}):\n" <> Enum.join(absent_lines, "\n")]
+      else
+        sections
+      end
+
+    sections =
       if not_in != [] do
         not_in_lines =
           Enum.map(not_in, fn emp -> " • #{emp_name(emp)}" end)
 
         sections ++
-          ["❌ Not in yet (#{length(not_in)}):\n" <> Enum.join(not_in_lines, "\n")]
+          ["⏳ Not in yet (#{length(not_in)}):\n" <> Enum.join(not_in_lines, "\n")]
       else
         sections
       end
 
-    summary = "#{length(on_time)}/#{length(employees)} on time · #{length(not_in)} pending"
+    summary =
+      "#{length(on_time)}/#{length(employees)} on time · " <>
+        "#{length(not_in)} pending · #{length(absent)} absent"
     # "View: …/admin/attendance" link removed 2026-05-27 per Shashank —
     # the snapshot is just names + times now.
     sections = sections ++ [summary]

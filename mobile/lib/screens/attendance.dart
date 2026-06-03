@@ -1609,6 +1609,76 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final shiftLabel = (todayShift?['shift'] as String?) ?? '';
     final defaultShift = (todayShift?['default_shift'] as String?) ?? '';
 
+    // must_use_kiosk: kitchen team marks attendance only on the shared
+    // restaurant phone. SHORT-CIRCUIT the whole card — no Check-in /
+    // Check-out buttons, no camera prompt, no GPS request. Just a
+    // clear banner pointing them to the shared phone. Backend exposes
+    // the message string so admins can edit copy without a redeploy.
+    final mustUseKiosk =
+        (_status?['data']?['must_use_kiosk'] as bool?) ?? false;
+    final kioskMessage =
+        (_status?['data']?['must_use_kiosk_message'] as String?) ??
+            'Please mark your attendance on the shared restaurant phone — tap your name there.';
+
+    if (mustUseKiosk) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: kIndigo.withValues(alpha: 0.10),
+          border: Border.all(color: kIndigo.withValues(alpha: 0.45)),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('TODAY',
+              style: TextStyle(
+                  color: context.pMuted, fontSize: 10, letterSpacing: 1.2)),
+          const SizedBox(height: 10),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: kIndigo.withValues(alpha: 0.20),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.smartphone, color: kIndigo, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Use the shared restaurant phone',
+                      style: TextStyle(
+                          color: kIndigo,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      kioskMessage,
+                      style: TextStyle(
+                          color: context.pText, fontSize: 13, height: 1.4),
+                    ),
+                    if (shiftOverridden) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '🔁 Today only: moved to $shiftLabel shift'
+                        '${defaultShift.isNotEmpty ? " (default $defaultShift)" : ""}.',
+                        style: const TextStyle(
+                            color: kIndigo,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ]),
+            ),
+          ]),
+        ]),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(

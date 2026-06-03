@@ -34,6 +34,12 @@ type AttendanceStatus = {
     default_shift: string;
     overridden_today: boolean;
   } | null;
+  // Kitchen team today? Backend flags this so we can SHORT-CIRCUIT
+  // before opening the camera / GPS flow. Kitchen staff mark
+  // attendance on the shared restaurant phone — the personal app
+  // shows them a banner here instead of the Check-in button.
+  must_use_kiosk?: boolean;
+  must_use_kiosk_message?: string | null;
 };
 
 type MySummary = {
@@ -1133,6 +1139,10 @@ function ClockCard({
   const checkedIn = !!active;
   const off = attendance?.off_today;
   const todayShift = attendance?.today_shift;
+  const mustUseKiosk = !!attendance?.must_use_kiosk;
+  const kioskMessage =
+    attendance?.must_use_kiosk_message ||
+    "Please mark your attendance on the shared restaurant phone — tap your name there.";
 
   // Detect "day already complete" — they checked in AND out today.
   // Pre-fix UX: card just read "You haven't checked in yet" with
@@ -1177,6 +1187,35 @@ function ClockCard({
   const offDayActive = !!off;
   const checkInDisabled = busy || checkedIn || offDayActive;
   const checkOutDisabled = busy || !checkedIn;
+
+  // Kitchen team must use the shared restaurant phone — render a
+  // pure-information card here, no camera button, no GPS request.
+  // Previously the user had to grant camera + location and capture a
+  // selfie BEFORE learning they couldn't check in this way.
+  if (mustUseKiosk) {
+    return (
+      <section className="rounded-2xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/30 p-5">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-xl">
+            📱
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold text-indigo-800 dark:text-indigo-200">
+              Use the shared restaurant phone
+            </h2>
+            <p className="mt-1 text-sm text-indigo-900/90 dark:text-indigo-100/90">
+              {kioskMessage}
+            </p>
+            {todayShift?.overridden_today && (
+              <p className="mt-2 text-xs text-indigo-700 dark:text-indigo-300">
+                🔁 Today only: moved to <b>{todayShift.shift}</b> shift (default {todayShift.default_shift})
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 sm:flex-row sm:items-center">

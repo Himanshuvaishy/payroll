@@ -29,12 +29,17 @@ defmodule Payroll.AutoCheckout do
   @default_shift_minutes 8 * 60
 
   def close_overdue() do
+    # Excludes review_status="absent" — those are admin-mark synthetic
+    # rows (created at 04:00 UTC by /attendance/mark-absent), never a
+    # real session, so they should NOT receive an auto-close stamp.
+    # Without this filter the cron stamped them as if they'd worked a
+    # full shift, which confused payroll + cleared the absence marker.
     open_logs =
       from(al in AttendanceLog,
         join: e in Employee, on: e.id == al.employee_id,
         where:
           not is_nil(al.check_in_at) and is_nil(al.check_out_at) and
-            e.status == "active",
+            e.status == "active" and al.review_status != "absent",
         preload: [employee: e]
       )
       |> Repo.all()
