@@ -642,7 +642,7 @@ export default function EmployeeDetailPage({
         <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/60 pb-3">
           <div>
             <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              Personal &amp; employment
+              Personal &amp; Employment Detail
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
               Identity, contact, and employment status.
