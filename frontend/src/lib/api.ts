@@ -203,6 +203,11 @@ export type Employee = {
   emergency_contact_phone?: string | null;
   emergency_contact_relation?: string | null;
   probation_end_date?: string | null;
+  // Doc kinds the admin marked "Not required for this employee" on
+  // the verification-documents checklist. Used by the Documents
+  // section on /admin/employees/[id] to hide rows + keep the
+  // Submitted / Required counter accurate. Defaults to empty array.
+  excluded_doc_kinds?: string[];
 };
 
 export type Payslip = {

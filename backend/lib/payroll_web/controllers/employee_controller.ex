@@ -696,7 +696,12 @@ defmodule PayrollWeb.EmployeeController do
           "emergency_contact_name",
           "emergency_contact_phone",
           "emergency_contact_relation",
-          "probation_end_date"
+          "probation_end_date",
+          # Per-employee opt-out list for required documents — admin
+          # ticks "Not required for this employee" on a row of the
+          # verification-documents table and the kind lands in this
+          # array. See excluded_doc_kinds in HR.Employee.
+          "excluded_doc_kinds"
         ])
         |> maybe_resolve_department(params["department_name"], scope)
         |> maybe_resolve_designation(params["designation_title"], scope)
@@ -832,6 +837,11 @@ defmodule PayrollWeb.EmployeeController do
       emergency_contact_phone: e.emergency_contact_phone,
       emergency_contact_relation: e.emergency_contact_relation,
       probation_end_date: e.probation_end_date,
+      # Doc kinds the admin marked "Not required for this employee"
+      # (e.g. a fresher exempt from salary slips). Used by the
+      # Documents table on /admin/employees/[id] to hide rows + keep
+      # the Submitted / Required counter accurate.
+      excluded_doc_kinds: e.excluded_doc_kinds || [],
       user:
         if(Ecto.assoc_loaded?(e.user) and e.user,
           do: %{

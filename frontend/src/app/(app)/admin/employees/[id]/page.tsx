@@ -137,6 +137,13 @@ export default function EmployeeDetailPage({
   // each employee has uploaded without making them screenshot it.
   const [docs, setDocs] = useState<EmployeeDoc[]>([]);
   const [expanded, setExpanded] = useState<"leaves" | "late" | "absent" | null>(null);
+  // Document viewer modal — opens when admin taps a doc row. The
+  // index lets Prev / Next cycle through everything the employee
+  // has uploaded without closing + reopening.
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // In-flight "Mark not required" / "Mark required" toggle so the
+  // button can show "Saving…" and disable double-clicks.
+  const [exemptBusy, setExemptBusy] = useState<string | null>(null);
   const [editingPersonal, setEditingPersonal] = useState(false);
   const [savingPersonal, setSavingPersonal] = useState(false);
   const [personalErr, setPersonalErr] = useState<string | null>(null);
@@ -817,13 +824,19 @@ export default function EmployeeDetailPage({
           </>
         ) : (
           <>
-            <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {/* Compact read-view 2026-06-03: 3-column grid + tight
+                vertical rhythm so the 9 fields fit in ~3 rows instead
+                of taking 5 rows of stacked label/value pairs (admin
+                feedback: "personal section taking too much space"). */}
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {fields.map(([k, v]) => (
-                <div key={k}>
-                  <dt className="text-xs uppercase tracking-wider text-slate-500">
+                <div key={k} className="min-w-0">
+                  <dt className="text-[10px] uppercase tracking-wider text-slate-500">
                     {k}
                   </dt>
-                  <dd className="mt-1 text-sm text-slate-900 dark:text-slate-100">{v || "—"}</dd>
+                  <dd className="text-sm text-slate-900 dark:text-slate-100 truncate">
+                    {v || "—"}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -831,17 +844,17 @@ export default function EmployeeDetailPage({
             {/* Emergency contact — read view. Shown even when empty so
                 admin notices the gap and uses the Edit button to fill
                 it in. Same divider styling as the edit form. */}
-            <div className="mt-6 border-t border-slate-200 dark:border-slate-700 pt-5">
-              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <div className="mt-4 border-t border-slate-200 dark:border-slate-700 pt-3">
+              <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                 Emergency contact
               </h3>
-              <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-3">
                 {emergencyFields.map(([k, v]) => (
-                  <div key={k}>
-                    <dt className="text-xs uppercase tracking-wider text-slate-500">
+                  <div key={k} className="min-w-0">
+                    <dt className="text-[10px] uppercase tracking-wider text-slate-500">
                       {k}
                     </dt>
-                    <dd className="mt-1 text-sm text-slate-900 dark:text-slate-100">
+                    <dd className="text-sm text-slate-900 dark:text-slate-100 truncate">
                       {v || <span className="text-slate-400 dark:text-slate-500">Not set</span>}
                     </dd>
                   </div>
@@ -852,29 +865,83 @@ export default function EmployeeDetailPage({
         )}
       </section>
 
-      {/* KYC documents uploaded by this employee — read-only admin view.
-          Source: GET /documents?employee_id=N (owner/admin authorised).
-          Files open in a new tab; we don't expose delete here so an
-          admin can't accidentally wipe an employee's PAN/Aadhaar.
-          Section order chosen 2026-06-03 per admin feedback: Personal
-          & Employment → Documents → Recent Attendance up top so the
-          most-frequently-accessed surfaces are above the fold. */}
+      {/* Verification documents checklist — one row per REQUIRED_DOC_KINDS
+          entry, plus extras for any uploaded "other" / legacy kinds.
+          Each row is in one of THREE states:
+            uploaded  → file metadata + View (opens modal) + Delete
+            missing   → N/A + "Mark not required" toggle
+            exempted  → "Not required" badge + "Mark required" toggle
+          The header counter respects exemptions so "Submitted X /
+          Required Y · Exempt Z" stays accurate. */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
-        <div className="mb-4 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-3">
-          <div>
-            <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              Documents — {REQUIRED_DOC_KINDS.length}
-              {(() => {
-                const submittedKinds = new Set(
-                  docs
-                    .map((d) => d.kind)
-                    .filter((k) => REQUIRED_DOC_KINDS.includes(k)),
-                );
-                const submitted = submittedKinds.size;
-                const remaining = REQUIRED_DOC_KINDS.length - submitted;
-                return (
-                  <>
-                    {" "}
+        {(() => {
+          const excluded = emp?.excluded_doc_kinds ?? [];
+          const requiredKinds = REQUIRED_DOC_KINDS.filter(
+            (k) => !excluded.includes(k),
+          );
+          const docByKind = new Map<string, EmployeeDoc>();
+          for (const d of docs) docByKind.set(d.kind, d);
+          const submitted = requiredKinds.filter((k) => docByKind.has(k)).length;
+          const remaining = requiredKinds.length - submitted;
+
+          // Build the row list: every required kind first (uploaded
+          // or missing), then exempted kinds (so admin can revert),
+          // then any extra docs that don't belong to a required kind
+          // (legacy id_proof, "other" uploads).
+          type Row =
+            | { type: "uploaded"; kind: string; doc: EmployeeDoc }
+            | { type: "missing"; kind: string }
+            | { type: "exempted"; kind: string }
+            | { type: "extra"; doc: EmployeeDoc };
+          const rows: Row[] = [];
+          for (const k of REQUIRED_DOC_KINDS) {
+            if (excluded.includes(k)) {
+              rows.push({ type: "exempted", kind: k });
+            } else if (docByKind.has(k)) {
+              rows.push({ type: "uploaded", kind: k, doc: docByKind.get(k)! });
+            } else {
+              rows.push({ type: "missing", kind: k });
+            }
+          }
+          // Uploaded docs whose kind isn't in REQUIRED_DOC_KINDS
+          // (e.g. "other", legacy "id_proof"). Show at the bottom so
+          // admin can View/Delete them too.
+          for (const d of docs) {
+            if (!REQUIRED_DOC_KINDS.includes(d.kind)) {
+              rows.push({ type: "extra", doc: d });
+            }
+          }
+
+          // Flat list of viewable docs (uploaded + extras) — drives the
+          // modal's Prev/Next navigation.
+          const viewable: EmployeeDoc[] = rows
+            .map((r) => (r.type === "uploaded" || r.type === "extra" ? r.doc : null))
+            .filter((d): d is EmployeeDoc => d != null);
+
+          async function toggleExempt(kind: string, exemptNow: boolean) {
+            setExemptBusy(kind);
+            try {
+              const next = exemptNow
+                ? [...excluded, kind]
+                : excluded.filter((k) => k !== kind);
+              const r = await api<{ data: Employee }>(`/employees/${id}`, {
+                method: "PATCH",
+                body: { excluded_doc_kinds: next },
+              });
+              setEmp(r.data);
+            } catch (e) {
+              alert(e instanceof Error ? e.message : "Could not update");
+            } finally {
+              setExemptBusy(null);
+            }
+          }
+
+          return (
+            <>
+              <div className="mb-4 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+                <div>
+                  <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                    Documents — {requiredKinds.length}{" "}
                     <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
                       (Submitted ={" "}
                       <span className="font-semibold text-emerald-600 dark:text-emerald-400">
@@ -891,102 +958,226 @@ export default function EmployeeDetailPage({
                       >
                         {remaining}
                       </span>
+                      {excluded.length > 0 && (
+                        <>
+                          {" · "}Exempt ={" "}
+                          <span className="font-semibold text-slate-500">
+                            {excluded.length}
+                          </span>
+                        </>
+                      )}
                       )
                     </span>
-                  </>
-                );
-              })()}
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              KYC and verification documents uploaded by the employee.
-            </p>
-          </div>
-          <span className="text-xs text-slate-500">{docs.length} on file</span>
-        </div>
-        {docs.length === 0 ? (
-          <div className="flex flex-col items-center gap-1 py-6 text-center">
-            <div className="text-3xl" aria-hidden>📄</div>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              {emp?.user?.name || "This employee"} hasn&apos;t uploaded any documents yet.
-            </p>
-            <p className="text-xs text-slate-500">
-              Ask them to add their PAN and Aadhaar from the Documents page in the app.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto -mx-6 px-6">
-            <table className="w-full text-sm min-w-[560px]">
-              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="pb-2">Type</th>
-                  <th className="pb-2">File</th>
-                  <th className="pb-2 text-right">Size</th>
-                  <th className="pb-2">Uploaded</th>
-                  <th className="pb-2 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {docs.map((d) => (
-                  <tr key={d.id} className="border-b border-slate-200/50">
-                    <td className="py-2">
-                      <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                        {DOC_KIND_LABEL[d.kind as keyof typeof DOC_KIND_LABEL] || d.kind}
-                      </span>
-                    </td>
-                    <td className="py-2 max-w-[260px] truncate" title={d.title}>
-                      {d.title}
-                    </td>
-                    <td className="py-2 text-right text-slate-600 dark:text-slate-400">
-                      {(() => {
-                        const n = d.size_bytes;
-                        if (n < 1024) return `${n} B`;
-                        if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-                        return `${(n / 1024 / 1024).toFixed(1)} MB`;
-                      })()}
-                    </td>
-                    <td className="py-2 text-sm text-slate-600 dark:text-slate-400">
-                      {formatIndianDate(d.inserted_at)}
-                    </td>
-                    <td className="py-2 text-right whitespace-nowrap">
-                      <a
-                        href={d.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 mr-3"
-                      >
-                        View
-                      </a>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (
-                            !window.confirm(
-                              `Delete this ${d.kind.toUpperCase()} (${d.title})?\n\nThe employee will be notified by SMS / in-app to upload a valid replacement.`
-                            )
-                          ) {
-                            return;
-                          }
-                          try {
-                            await api(`/documents/${d.id}`, { method: "DELETE" });
-                            // Refresh the doc list so the row disappears
-                            setDocs((prev) => prev.filter((x) => x.id !== d.id));
-                          } catch (e) {
-                            alert(
-                              e instanceof Error ? e.message : "Could not delete document"
-                            );
-                          }
-                        }}
-                        className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700 hover:underline"
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    KYC + verification checklist. Use the toggle to mark
+                    a row not-required if it doesn&apos;t apply (e.g. fresher
+                    with no salary slip).
+                  </p>
+                </div>
+                <span className="text-xs text-slate-500">
+                  {docs.length} on file
+                </span>
+              </div>
+
+              <div className="overflow-x-auto -mx-6 px-6">
+                <table className="w-full text-sm min-w-[640px]">
+                  <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="pb-2">Type</th>
+                      <th className="pb-2">File</th>
+                      <th className="pb-2 text-right">Size</th>
+                      <th className="pb-2">Uploaded</th>
+                      <th className="pb-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row, idx) => {
+                      const kind = row.type === "extra" ? row.doc.kind : row.kind;
+                      const label =
+                        DOC_KIND_LABEL[kind as keyof typeof DOC_KIND_LABEL] ||
+                        kind;
+
+                      // ─── Uploaded ──────────────────────────────────
+                      if (row.type === "uploaded" || row.type === "extra") {
+                        const d = row.doc;
+                        const viewerIdx = viewable.findIndex(
+                          (v) => v.id === d.id,
+                        );
+                        return (
+                          <tr
+                            key={`r-${kind}-${d.id}`}
+                            className="border-b border-slate-200/50"
+                          >
+                            <td className="py-2">
+                              <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                                {label}
+                              </span>
+                            </td>
+                            <td
+                              className="py-2 max-w-[260px] truncate"
+                              title={d.title}
+                            >
+                              {d.title}
+                            </td>
+                            <td className="py-2 text-right text-slate-600 dark:text-slate-400">
+                              {(() => {
+                                const n = d.size_bytes;
+                                if (n < 1024) return `${n} B`;
+                                if (n < 1024 * 1024)
+                                  return `${(n / 1024).toFixed(1)} KB`;
+                                return `${(n / 1024 / 1024).toFixed(1)} MB`;
+                              })()}
+                            </td>
+                            <td className="py-2 text-sm text-slate-600 dark:text-slate-400">
+                              {formatIndianDate(d.inserted_at)}
+                            </td>
+                            <td className="py-2 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setViewerIndex(viewerIdx)}
+                                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline mr-3"
+                              >
+                                View
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (
+                                    !window.confirm(
+                                      `Delete this ${kind.toUpperCase()} (${d.title})?\n\nThe employee will be notified by SMS / in-app to upload a valid replacement.`,
+                                    )
+                                  )
+                                    return;
+                                  try {
+                                    await api(`/documents/${d.id}`, {
+                                      method: "DELETE",
+                                    });
+                                    setDocs((prev) =>
+                                      prev.filter((x) => x.id !== d.id),
+                                    );
+                                  } catch (e) {
+                                    alert(
+                                      e instanceof Error
+                                        ? e.message
+                                        : "Could not delete document",
+                                    );
+                                  }
+                                }}
+                                className="text-xs text-rose-700 dark:text-rose-300 hover:underline"
+                              >
+                                Delete
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      // ─── Missing (N/A row with "Mark not required") ──
+                      if (row.type === "missing") {
+                        return (
+                          <tr
+                            key={`r-missing-${kind}-${idx}`}
+                            className="border-b border-slate-200/50"
+                          >
+                            <td className="py-2">
+                              <span className="rounded-full bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                                {label}
+                              </span>
+                            </td>
+                            <td className="py-2 text-slate-400 dark:text-slate-500 italic">
+                              N/A
+                            </td>
+                            <td className="py-2 text-right">
+                              <span className="text-slate-400 dark:text-slate-600">
+                                —
+                              </span>
+                            </td>
+                            <td className="py-2 text-sm">
+                              <span className="rounded-full bg-rose-100 dark:bg-rose-950/60 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                                Not uploaded
+                              </span>
+                            </td>
+                            <td className="py-2 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                disabled={exemptBusy === kind}
+                                onClick={() => toggleExempt(kind, true)}
+                                className="text-xs text-slate-600 dark:text-slate-400 hover:underline disabled:opacity-50"
+                                title="Mark this doc as not required for this employee — removes it from the Required count."
+                              >
+                                {exemptBusy === kind
+                                  ? "Saving…"
+                                  : "Mark not required"}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      // ─── Exempted ─────────────────────────────────
+                      return (
+                        <tr
+                          key={`r-exempt-${kind}-${idx}`}
+                          className="border-b border-slate-200/50 opacity-70"
+                        >
+                          <td className="py-2">
+                            <span className="rounded-full bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              {label}
+                            </span>
+                          </td>
+                          <td className="py-2 text-slate-400 dark:text-slate-500 italic">
+                            N/A
+                          </td>
+                          <td className="py-2 text-right">
+                            <span className="text-slate-400 dark:text-slate-600">
+                              —
+                            </span>
+                          </td>
+                          <td className="py-2 text-sm">
+                            <span className="rounded-full bg-slate-200 dark:bg-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                              Not required
+                            </span>
+                          </td>
+                          <td className="py-2 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              disabled={exemptBusy === kind}
+                              onClick={() => toggleExempt(kind, false)}
+                              className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
+                            >
+                              {exemptBusy === kind ? "Saving…" : "Mark required"}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* In-app viewer modal — Prev / Close / Next */}
+              {viewerIndex != null && viewable[viewerIndex] && (
+                <DocumentViewerModal
+                  doc={viewable[viewerIndex]}
+                  index={viewerIndex}
+                  total={viewable.length}
+                  onClose={() => setViewerIndex(null)}
+                  onPrev={
+                    viewerIndex > 0
+                      ? () => setViewerIndex(viewerIndex - 1)
+                      : undefined
+                  }
+                  onNext={
+                    viewerIndex < viewable.length - 1
+                      ? () => setViewerIndex(viewerIndex + 1)
+                      : undefined
+                  }
+                />
+              )}
+            </>
+          );
+        })()}
       </section>
 
       {/* Recent attendance — hidden entirely when there's nothing to
@@ -2490,6 +2681,156 @@ function EmployeeDetailSkeleton() {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+// In-app document viewer modal. Renders PDFs in an <iframe> and
+// images via <img>; admin can step through every uploaded doc with
+// Prev / Next without closing. Hosted under the same origin so
+// authentication cookies work automatically — no extra CORS dance.
+function DocumentViewerModal({
+  doc,
+  index,
+  total,
+  onClose,
+  onPrev,
+  onNext,
+}: {
+  doc: EmployeeDoc;
+  index: number;
+  total: number;
+  onClose: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+}) {
+  // ESC closes, ← Prev / → Next mirror physical keys.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowLeft" && onPrev) onPrev();
+      else if (e.key === "ArrowRight" && onNext) onNext();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, onPrev, onNext]);
+
+  const isImage = doc.mime?.startsWith("image/");
+  const isPdf = doc.mime === "application/pdf";
+  const label =
+    DOC_KIND_LABEL[doc.kind as keyof typeof DOC_KIND_LABEL] || doc.kind;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-6"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="relative w-full max-w-4xl max-h-[90vh] rounded-2xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal header */}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-700 px-5 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                {label}
+              </span>
+              <span className="text-[11px] text-slate-500">
+                {index + 1} of {total}
+              </span>
+            </div>
+            <div
+              className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100 truncate"
+              title={doc.title}
+            >
+              {doc.title}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            title="Close (Esc)"
+            className="shrink-0 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 h-9 w-9 flex items-center justify-center text-lg text-slate-700 dark:text-slate-300"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="relative flex-1 bg-slate-100 dark:bg-slate-950 flex items-center justify-center overflow-hidden">
+          {isImage ? (
+            <img
+              src={doc.url}
+              alt={doc.title}
+              className="max-w-full max-h-[70vh] object-contain"
+            />
+          ) : isPdf ? (
+            <iframe
+              src={doc.url}
+              title={doc.title}
+              className="w-full h-[70vh]"
+            />
+          ) : (
+            <div className="p-8 text-center">
+              <div className="text-4xl mb-2" aria-hidden>📎</div>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Preview not available for {doc.mime || "this file type"}.
+              </p>
+              <a
+                href={doc.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-block text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Open in new tab ↗
+              </a>
+            </div>
+          )}
+
+          {/* Prev / Next nav buttons (only when available) */}
+          {onPrev && (
+            <button
+              type="button"
+              onClick={onPrev}
+              aria-label="Previous"
+              title="Previous (←)"
+              className="absolute left-3 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 shadow text-slate-800 dark:text-slate-100 flex items-center justify-center text-lg"
+            >
+              ‹
+            </button>
+          )}
+          {onNext && (
+            <button
+              type="button"
+              onClick={onNext}
+              aria-label="Next"
+              title="Next (→)"
+              className="absolute right-3 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 shadow text-slate-800 dark:text-slate-100 flex items-center justify-center text-lg"
+            >
+              ›
+            </button>
+          )}
+        </div>
+
+        {/* Footer with the absolute URL + download link */}
+        <div className="border-t border-slate-200 dark:border-slate-700 px-5 py-2.5 flex items-center justify-between gap-3 text-xs text-slate-500">
+          <div className="truncate" title={doc.url}>
+            {doc.url}
+          </div>
+          <a
+            href={doc.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            Open ↗
+          </a>
+        </div>
+      </div>
     </div>
   );
 }

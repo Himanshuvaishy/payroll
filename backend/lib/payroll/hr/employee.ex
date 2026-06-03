@@ -22,6 +22,14 @@ defmodule Payroll.HR.Employee do
     field :emergency_contact_relation, :string
     field :probation_end_date, :date
 
+    # Per-employee opt-out list for the verification documents
+    # checklist. Each entry is a doc kind ("salary", "experience", …)
+    # that admin marked "Not required for this employee" (e.g. a
+    # fresher won't have salary slips). The frontend hides those
+    # rows from the Documents table and excludes them from the
+    # Submitted / Required count.
+    field :excluded_doc_kinds, {:array, :string}, default: []
+
     belongs_to :company, Payroll.Accounts.Company
     belongs_to :user, Payroll.Accounts.User
     belongs_to :department, Payroll.HR.Department
@@ -41,6 +49,7 @@ defmodule Payroll.HR.Employee do
              aadhaar_last4 bank_account_last4 ifsc status shift
              emergency_contact_name emergency_contact_phone
              emergency_contact_relation probation_end_date
+             excluded_doc_kinds
              company_id user_id department_id designation_id manager_id)a
 
   def changeset(employee, attrs) do
