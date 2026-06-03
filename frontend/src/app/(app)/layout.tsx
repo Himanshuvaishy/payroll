@@ -39,6 +39,7 @@ const adminItems: {
   labelKey: string;
   icon: string;
   hrSafe?: boolean;
+  hidden?: boolean;
 }[] = [
   { href: "/admin/employees", labelKey: "nav_employees", icon: "👥", hrSafe: true },
   { href: "/admin/attendance", labelKey: "nav_daily_attendance", icon: "✓", hrSafe: true },
@@ -62,6 +63,13 @@ const adminItems: {
   // relieving letter copy. Editable per-company. See
   // PayrollWeb.AdminTemplateController + Payroll.HR.Templates.
   { href: "/admin/templates", labelKey: "nav_templates", icon: "📝", hrSafe: true },
+  // Teams page is reachable from the Employees page header and from
+  // various deep links — not rendered in the sidebar (no labelKey
+  // entry in adminItems would make it appear, so we DO list it here
+  // for the hrSafe redirect-allow-list and rely on the sidebar
+  // renderer's check against labelKey/i18n to skip it). Marked hrSafe
+  // so Om (hr) can manage teams the same way owners do — 2026-06-03.
+  { href: "/admin/teams", labelKey: "nav_teams", icon: "👥", hrSafe: true, hidden: true },
 ];
 
 export default function AppLayout({ children }: { children: ReactNode }) {
@@ -242,7 +250,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <>
             {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_admin_section")}</SectionLabel>}
             <NavLink href="/dashboard" label={t("nav_dashboard")} icon="▦" active={pathname === "/dashboard"} collapsed={mode === "desktop" && collapsed} />
-            {adminItems.map((it) => (
+            {adminItems.filter((it) => !it.hidden).map((it) => (
               <NavLink
                 key={it.href}
                 href={it.href}
@@ -282,7 +290,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             {!(mode === "desktop" && collapsed) && (
               <SectionLabel className="mt-6">{t("nav_admin_section")}</SectionLabel>
             )}
-            {adminItems.map((it) => (
+            {adminItems.filter((it) => !it.hidden).map((it) => (
               <NavLink
                 key={it.href}
                 href={it.href}
@@ -329,7 +337,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               <SectionLabel className="mt-6">{t("nav_hr_section")}</SectionLabel>
             )}
             {adminItems
-              .filter((it) => it.hrSafe)
+              .filter((it) => it.hrSafe && !it.hidden)
               .map((it) => (
                 <NavLink
                   key={it.href}

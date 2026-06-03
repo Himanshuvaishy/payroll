@@ -74,7 +74,7 @@ defmodule PayrollWeb.DepartmentController do
   end
 
   def create(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
+    if not can_manage?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       case HR.create_department(scope, params) do
@@ -90,7 +90,7 @@ defmodule PayrollWeb.DepartmentController do
   end
 
   def update(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
-    if not Scope.admin?(scope) do
+    if not can_manage?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       case HR.update_department(scope, id, Map.drop(params, ["id"])) do
@@ -107,7 +107,7 @@ defmodule PayrollWeb.DepartmentController do
   end
 
   def delete(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
-    if not Scope.admin?(scope) do
+    if not can_manage?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       case HR.delete_department(scope, id) do
@@ -122,7 +122,7 @@ defmodule PayrollWeb.DepartmentController do
   # employees into this team. Body: `%{"employee_ids" => [1, 2, 3]}`.
   # Idempotent — assigning someone who's already in the team is a no-op.
   def add_members(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
-    if not Scope.admin?(scope) do
+    if not can_manage?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       case HR.get_department(scope, id) do
@@ -156,6 +156,17 @@ defmodule PayrollWeb.DepartmentController do
           json(conn, %{data: %{updated: count}})
       end
     end
+  end
+
+  # Owners + admins + HR can manage teams (added HR 2026-06-03 — per
+  # Shashank, Om handles team-org admin in practice and shouldn't have
+  # to ping the owner for a Kitchen/Tech reshuffle). This intentionally
+  # broadens the standard Scope.admin? guard for THIS controller only —
+  # most other write surfaces (payroll, leave-policy, etc.) stay
+  # owner+admin only.
+  defp can_manage?(scope) do
+    role = scope && scope.role
+    role in ["owner", "admin", "hr"]
   end
 
   defp errors(cs) do

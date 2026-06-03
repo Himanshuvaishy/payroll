@@ -32,7 +32,11 @@ type EventShift = {
 
 export default function TeamsAdminPage() {
   const { me } = useAuth();
-  const isAdmin = me?.role === "admin" || me?.role === "owner";
+  // HR included 2026-06-03 — Om needs to manage teams the same way
+  // owners do (per Shashank). Backend already allows HR on /departments
+  // mutations; the page-level guard was the only thing blocking.
+  const isAdmin =
+    me?.role === "admin" || me?.role === "owner" || me?.role === "hr";
 
   const [teams, setTeams] = useState<Department[]>([]);
   const [showNew, setShowNew] = useState(false);
