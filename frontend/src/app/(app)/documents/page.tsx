@@ -22,6 +22,11 @@ type Doc = {
 // (from previous employer), and other ID proofs. Backend's existing
 // validate_inclusion on documents.kind already permits these values,
 // so this is a pure UI change.
+// Note: id_proof + tech_cert are kept on the type union for back-
+// compat with existing rows that already hold these kinds; the upload
+// dropdown no longer surfaces them per the 2026-06-03 picklist trim
+// (admins felt PAN + Aadhaar already cover ID, and Technical
+// Certification overlaps with Degree / Diploma).
 type DocKind =
   | "pan"
   | "aadhaar"
@@ -39,26 +44,50 @@ type DocKind =
   | "experience"
   | "other";
 
-// Listed in upload order — Identity → Address/Bank → Education → Work → Other.
-// Matches the verification-documents HR template layout so employees see the
-// types in the same sequence the template asked for them.
+// Listed in upload order — Identity → Bank → Education → Work → Other.
+// Matches the verification-documents HR template layout so employees see
+// the types in the same sequence the template asked for them. Trimmed
+// 2026-06-03: id_proof + tech_cert removed from the picklist; offer +
+// experience labels expanded for clarity.
 const KIND_LABELS: Record<DocKind, string> = {
   pan: "PAN card",
   aadhaar: "Aadhaar",
-  id_proof: "Other ID proof (Voter / DL / Passport)",
   bank: "Bank passbook / Cancelled cheque",
   resume: "Resume / CV",
   tenth: "10th Certificate",
   twelfth: "12th Certificate",
   degree: "Degree / Diploma Certificate",
-  tech_cert: "Technical Certification",
   internship: "Internship Certificate",
   ojt: "OJT (On-the-Job Training) Certificate",
-  offer: "Offer / Joining letter",
+  offer: "Offer Letter / Joining Letter from Previous Employer",
   salary: "Previous salary slip",
-  experience: "Experience letter",
+  experience: "Experience Letter(s)",
   other: "Other",
+  // Legacy kinds — kept as type members but hidden from the picklist.
+  id_proof: "Other ID proof (Voter / DL / Passport)",
+  tech_cert: "Technical Certification",
 };
+
+// Ordered list of kinds that ACTUALLY appear in the upload dropdown.
+// Drives the picklist render AND the auto-advance after upload — once
+// the employee submits one type, the next entry in this list that
+// they haven't uploaded yet is auto-selected. Legacy id_proof and
+// tech_cert are intentionally absent.
+const SELECTABLE_KINDS: DocKind[] = [
+  "pan",
+  "aadhaar",
+  "bank",
+  "resume",
+  "tenth",
+  "twelfth",
+  "degree",
+  "internship",
+  "ojt",
+  "offer",
+  "salary",
+  "experience",
+  "other",
+];
 
 export default function DocumentsPage() {
   const { me } = useAuth();
@@ -86,6 +115,26 @@ export default function DocumentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me]);
 
+  // Pick the next document type the user hasn't uploaded yet, walking
+  // through SELECTABLE_KINDS in order. If they've uploaded everything,
+  // returns "other" as a sensible default. Skips "other" when picking
+  // the next slot since that's a catch-all, not a checklist item.
+  function nextKindAfterUpload(uploaded: Doc[], justUploadedKind: DocKind): DocKind {
+    const haveByKind = new Set<string>(uploaded.map((d) => d.kind));
+    haveByKind.add(justUploadedKind);
+    const startIdx = SELECTABLE_KINDS.indexOf(justUploadedKind);
+    // Walk forward from the kind we just uploaded; wrap to the start
+    // if necessary so even an out-of-order uploader (e.g. did Resume
+    // first) sees the next missing checklist item.
+    for (let step = 1; step <= SELECTABLE_KINDS.length; step++) {
+      const idx = (startIdx + step) % SELECTABLE_KINDS.length;
+      const candidate = SELECTABLE_KINDS[idx];
+      if (candidate === "other") continue;
+      if (!haveByKind.has(candidate)) return candidate;
+    }
+    return "other";
+  }
+
   async function upload(e: FormEvent) {
     e.preventDefault();
     setErr(null);
@@ -97,15 +146,36 @@ export default function DocumentsPage() {
       return;
     }
 
+    const uploadedKind = kind;
+
     setBusy(true);
     try {
       const fd = new FormData();
       fd.append("file", file);
-      fd.append("kind", kind);
+      fd.append("kind", uploadedKind);
       await api("/documents", { method: "POST", body: fd });
-      setInfo(`Uploaded ${file.name}.`);
       if (fileRef.current) fileRef.current.value = "";
-      await load();
+
+      // Load FIRST so nextKindAfterUpload sees the freshly-uploaded
+      // row when it walks the canonical order, and so the "Your
+      // documents" table reflects the new entry immediately.
+      const r = await api<{ data: Doc[] }>("/documents");
+      setDocs(r.data);
+
+      const nextKind = nextKindAfterUpload(r.data, uploadedKind);
+      const stillMissing = SELECTABLE_KINDS.filter(
+        (k) => k !== "other" && !r.data.some((d) => d.kind === k),
+      );
+
+      if (stillMissing.length === 0) {
+        setInfo(`✓ Uploaded ${KIND_LABELS[uploadedKind]}. All documents on file — thanks!`);
+        setKind("other");
+      } else {
+        setKind(nextKind);
+        setInfo(
+          `✓ Uploaded ${KIND_LABELS[uploadedKind]}. Next: ${KIND_LABELS[nextKind]}.`,
+        );
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Upload failed");
     } finally {
@@ -153,11 +223,14 @@ export default function DocumentsPage() {
               onChange={(e) => setKind(e.target.value as DocKind)}
               className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             >
-              {(Object.keys(KIND_LABELS) as DocKind[]).map((k) => (
-                <option key={k} value={k}>
-                  {KIND_LABELS[k]}
-                </option>
-              ))}
+              {SELECTABLE_KINDS.map((k) => {
+                const done = docs.some((d) => d.kind === k);
+                return (
+                  <option key={k} value={k}>
+                    {done ? "✓ " : ""}{KIND_LABELS[k]}
+                  </option>
+                );
+              })}
             </select>
           </label>
 

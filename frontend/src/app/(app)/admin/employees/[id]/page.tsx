@@ -70,8 +70,8 @@ const DOC_KIND_LABEL: Record<string, string> = {
   pan: "PAN",
   aadhaar: "Aadhaar",
   bank: "Bank proof",
-  offer: "Offer letter",
-  salary: "Salary slip",
+  offer: "Offer / Joining letter",
+  salary: "Previous salary slip",
   id_proof: "ID proof",
   resume: "Resume",
   tenth: "10th cert",
@@ -80,7 +80,7 @@ const DOC_KIND_LABEL: Record<string, string> = {
   tech_cert: "Tech cert",
   internship: "Internship cert",
   ojt: "OJT cert",
-  experience: "Experience letter",
+  experience: "Experience letter(s)",
   other: "Other",
 };
 
