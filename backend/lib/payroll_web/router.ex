@@ -285,7 +285,7 @@ defmodule PayrollWeb.Router do
     get "/reimbursements/by-employee", ReimbursementController, :by_employee
     get "/reimbursements/summary", ReimbursementController, :summary
     post "/reimbursements", ReimbursementController, :create
-    patch "/reimbursements/:id", ReimbursementController, :update_status
+    patch "/reimbursements/:id", ReimbursementController, :update
     post "/reimbursements/:id/approve", ReimbursementController, :approve
     post "/reimbursements/:id/reject", ReimbursementController, :reject
     post "/reimbursements/:id/pay", ReimbursementController, :pay

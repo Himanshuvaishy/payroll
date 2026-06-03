@@ -112,14 +112,52 @@ defmodule PayrollWeb.ReimbursementController do
     end
   end
 
-  # PATCH /reimbursements/:id — legacy generic status update (kept for
-  # backwards compatibility with the older frontend). New code uses the
-  # explicit /approve, /reject, /pay endpoints.
-  def update_status(%{assigns: %{scope: scope}} = conn, %{"id" => id, "status" => status}) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
-    else
-      do_transition(conn, scope, id, status, %{})
+  @doc """
+  PATCH /reimbursements/:id — owner edit. The employee who filed the
+  claim can amend it while it's still pending. Once admin acts (approve
+  / reject / pay) the claim is frozen — backend returns 422
+  already_actioned and the UI hides the edit affordance.
+
+  Admin status transitions go through the explicit POST /approve,
+  /reject, /pay endpoints — never through PATCH.
+  """
+  def update(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id} = params) do
+    case HR.get_employee_for_user(scope, user.id) do
+      nil ->
+        conn |> put_status(:unprocessable_entity) |> json(%{error: "no_employee_record"})
+
+      emp ->
+        attrs = %{
+          "reimbursement_type_id" => parse_int(params["reimbursement_type_id"]),
+          "category" => params["category"],
+          "amount" => params["amount"],
+          "description" => params["description"],
+          "expense_date" => params["expense_date"],
+          "details" => parse_details(params["details"])
+        }
+        # Strip nils so we don't blank out fields the client didn't send.
+        attrs = attrs |> Enum.reject(fn {_k, v} -> is_nil(v) end) |> Map.new()
+
+        case Reimbursements.update_pending_claim(scope, id, emp.id, attrs) do
+          {:ok, claim} ->
+            json(conn, %{data: render_claim(claim)})
+
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+          {:error, :forbidden} ->
+            conn
+            |> put_status(:forbidden)
+            |> json(%{error: "not_your_claim"})
+
+          {:error, {:already_actioned, status}} ->
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{error: "already_actioned", status: status})
+
+          {:error, cs} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+        end
     end
   end
 

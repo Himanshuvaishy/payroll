@@ -339,6 +339,10 @@ export default function ReimbursementsPage() {
   const [showForm, setShowForm] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [rejectingId, setRejectingId] = useState<number | null>(null);
+  // Employee inline-edit. Only their own pending claims are editable;
+  // once admin approves / rejects / pays, the row freezes (UI hides
+  // the Edit button + backend rejects PATCH with already_actioned).
+  const [editingId, setEditingId] = useState<number | null>(null);
   // Per-employee expanded state for the admin rollup view. Maps
   // employee_id -> their loaded claims (lazy-fetched on first expand).
   const [expanded, setExpanded] = useState<Record<number, Claim[] | "loading" | undefined>>(
@@ -484,6 +488,31 @@ export default function ReimbursementsPage() {
     }
   }
 
+  async function doEdit(
+    id: number,
+    patch: {
+      reimbursement_type_id: number | string;
+      amount: string;
+      expense_date: string;
+      description: string;
+      details: Record<string, unknown>;
+    },
+  ) {
+    setBusyId(id);
+    try {
+      await api(`/reimbursements/${id}`, {
+        method: "PATCH",
+        body: patch,
+      });
+      setEditingId(null);
+      await refresh();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Could not save changes");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -594,11 +623,16 @@ export default function ReimbursementsPage() {
           view={view}
           busyId={busyId}
           rejectingId={rejectingId}
+          editingId={editingId}
+          types={types}
           onApprove={(id) => doAction(id, "approve")}
           onPay={(id) => doAction(id, "pay")}
           onStartReject={(id) => setRejectingId(id)}
           onCancelReject={() => setRejectingId(null)}
           onReject={doReject}
+          onStartEdit={(id) => setEditingId(id)}
+          onCancelEdit={() => setEditingId(null)}
+          onSaveEdit={doEdit}
         />
       )}
     </div>
@@ -1030,11 +1064,16 @@ function ClaimsTable({
   view,
   busyId,
   rejectingId,
+  editingId,
+  types,
   onApprove,
   onPay,
   onStartReject,
   onCancelReject,
   onReject,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
 }: {
   id?: string;
   items: Claim[];
@@ -1042,13 +1081,30 @@ function ClaimsTable({
   view: View;
   busyId: number | null;
   rejectingId: number | null;
+  editingId?: number | null;
+  types?: ReimbursementType[];
   onApprove: (id: number) => void;
   onPay: (id: number) => void;
   onStartReject: (id: number) => void;
   onCancelReject: () => void;
   onReject: (id: number, reason: string) => void;
+  onStartEdit?: (id: number) => void;
+  onCancelEdit?: () => void;
+  onSaveEdit?: (
+    id: number,
+    patch: {
+      reimbursement_type_id: number | string;
+      amount: string;
+      expense_date: string;
+      description: string;
+      details: Record<string, unknown>;
+    },
+  ) => void;
 }) {
   const showAdminCols = isAdmin && view === "all";
+  // Only the owner can edit their own pending claims. Admin path stays
+  // status-transition-only via approve/reject/pay.
+  const canEditOwn = !isAdmin;
   // Date range — defaults to this month. Switches to All so the
   // employee can see their full history when they want. Range
   // matches the rest of the app (attendance, leaves).
@@ -1105,38 +1161,179 @@ function ClaimsTable({
                 </tr>
               </thead>
               <tbody>
-                {dateFiltered.map((c) => (
-                  <tr key={c.id} className="border-b border-slate-200/50 align-top">
-                    <td className="py-2 text-sm text-slate-700 dark:text-slate-300">{formatDate(c.expense_date || c.inserted_at)}</td>
-                    {showAdminCols && (
-                      <td className="py-2">
-                        <div className="font-semibold text-base">{c.employee?.name || "—"}</div>
-                        <div className="text-sm text-slate-600 dark:text-slate-400 font-mono">{c.employee?.employee_code}</div>
-                      </td>
-                    )}
-                    <td className="py-2">{c.reimbursement_type?.name || c.category || "—"}</td>
-                    <td className="py-2 text-slate-600 dark:text-slate-400">
-                      {c.description || (c.details && Object.keys(c.details).length > 0 ? "" : "—")}
-                      {renderDetailsInline(c.details, c.reimbursement_type?.code)}
-                      {c.status === "rejected" && c.reject_reason && (
-                        <div className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                          Rejected: {c.reject_reason}
-                        </div>
-                      )}
-                      <ForwardedToFinanceStamp claim={c} />
-                    </td>
-                    <td className="py-2"><AttachmentChips atts={c.attachments} /></td>
-                    <td className="py-2 text-right font-medium">₹{inr(c.amount)}</td>
-                    <td className="py-2"><StatusPill status={c.status} /></td>
-                    {showAdminCols && (
-                      <td className="py-2 text-right whitespace-nowrap">
-                        {rejectingId === c.id ? (
-                          <InlineReject
+                {dateFiltered.map((c) => {
+                  const isEditing = editingId === c.id;
+                  const colSpan = 6 + (showAdminCols ? 2 : 0);
+
+                  if (isEditing && types && onSaveEdit && onCancelEdit) {
+                    return (
+                      <tr key={c.id} className="border-b border-slate-200/50">
+                        <td colSpan={colSpan} className="py-3">
+                          <InlineEditClaim
+                            claim={c}
+                            types={types}
                             busy={busyId === c.id}
-                            onCancel={onCancelReject}
-                            onSubmit={(reason) => onReject(c.id, reason)}
+                            onCancel={onCancelEdit}
+                            onSubmit={(patch) => onSaveEdit(c.id, patch)}
                           />
-                        ) : (
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  return (
+                    <tr key={c.id} className="border-b border-slate-200/50 align-top">
+                      <td className="py-2 text-sm text-slate-700 dark:text-slate-300">{formatDate(c.expense_date || c.inserted_at)}</td>
+                      {showAdminCols && (
+                        <td className="py-2">
+                          <div className="font-semibold text-base">{c.employee?.name || "—"}</div>
+                          <div className="text-sm text-slate-600 dark:text-slate-400 font-mono">{c.employee?.employee_code}</div>
+                        </td>
+                      )}
+                      <td className="py-2">{c.reimbursement_type?.name || c.category || "—"}</td>
+                      <td className="py-2 text-slate-600 dark:text-slate-400">
+                        {c.description || (c.details && Object.keys(c.details).length > 0 ? "" : "—")}
+                        {renderDetailsInline(c.details, c.reimbursement_type?.code)}
+                        {c.status === "rejected" && c.reject_reason && (
+                          <div className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                            Rejected: {c.reject_reason}
+                          </div>
+                        )}
+                        <ForwardedToFinanceStamp claim={c} />
+                      </td>
+                      <td className="py-2"><AttachmentChips atts={c.attachments} /></td>
+                      <td className="py-2 text-right font-medium">₹{inr(c.amount)}</td>
+                      <td className="py-2">
+                        <div className="flex flex-col items-start gap-1">
+                          <StatusPill status={c.status} />
+                          {canEditOwn && c.status === "pending" && onStartEdit && (
+                            <button
+                              type="button"
+                              onClick={() => onStartEdit(c.id)}
+                              className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                              title="Edit this claim — only allowed while pending"
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      {showAdminCols && (
+                        <td className="py-2 text-right whitespace-nowrap">
+                          {rejectingId === c.id ? (
+                            <InlineReject
+                              busy={busyId === c.id}
+                              onCancel={onCancelReject}
+                              onSubmit={(reason) => onReject(c.id, reason)}
+                            />
+                          ) : (
+                            <ActionButtons
+                              claim={c}
+                              busy={busyId === c.id}
+                              onApprove={() => onApprove(c.id)}
+                              onReject={() => onStartReject(c.id)}
+                              onPay={() => onPay(c.id)}
+                            />
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile <md: card list */}
+          <ul className="md:hidden space-y-3">
+            {dateFiltered.map((c) => {
+              const isEditing = editingId === c.id;
+              if (isEditing && types && onSaveEdit && onCancelEdit) {
+                return (
+                  <li
+                    key={c.id}
+                    className="rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-800 p-3"
+                  >
+                    <InlineEditClaim
+                      claim={c}
+                      types={types}
+                      busy={busyId === c.id}
+                      onCancel={onCancelEdit}
+                      onSubmit={(patch) => onSaveEdit(c.id, patch)}
+                    />
+                  </li>
+                );
+              }
+              return (
+                <li
+                  key={c.id}
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                          {c.reimbursement_type?.name || c.category || "—"}
+                        </span>
+                        <StatusPill status={c.status} />
+                      </div>
+                      <div className="mt-0.5 text-sm text-slate-500">
+                        {formatDate(c.expense_date || c.inserted_at)}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-semibold">₹{inr(c.amount)}</div>
+                    </div>
+                  </div>
+
+                  {showAdminCols && c.employee && (
+                    <div className="mt-2 text-[11px] text-slate-600 dark:text-slate-400">
+                      {c.employee.name}{" "}
+                      <span className="font-mono">· {c.employee.employee_code}</span>
+                    </div>
+                  )}
+
+                  {c.description && (
+                    <div className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">{c.description}</div>
+                  )}
+                  {renderDetailsInline(c.details, c.reimbursement_type?.code)}
+
+                  {c.status === "rejected" && c.reject_reason && (
+                    <div className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">
+                      Rejected: {c.reject_reason}
+                    </div>
+                  )}
+
+                  <ForwardedToFinanceStamp claim={c} />
+
+                  {c.attachments && c.attachments.length > 0 && (
+                    <div className="mt-2">
+                      <AttachmentChips atts={c.attachments} />
+                    </div>
+                  )}
+
+                  {canEditOwn && c.status === "pending" && onStartEdit && (
+                    <div className="mt-3 border-t border-slate-100 dark:border-slate-800 pt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onStartEdit(c.id)}
+                        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        Edit claim
+                      </button>
+                    </div>
+                  )}
+
+                  {showAdminCols && (
+                    <div className="mt-3 border-t border-slate-100 dark:border-slate-800 pt-2">
+                      {rejectingId === c.id ? (
+                        <InlineReject
+                          busy={busyId === c.id}
+                          onCancel={onCancelReject}
+                          onSubmit={(reason) => onReject(c.id, reason)}
+                        />
+                      ) : (
+                        <div className="flex justify-end">
                           <ActionButtons
                             claim={c}
                             busy={busyId === c.id}
@@ -1144,88 +1341,13 @@ function ClaimsTable({
                             onReject={() => onStartReject(c.id)}
                             onPay={() => onPay(c.id)}
                           />
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile <md: card list */}
-          <ul className="md:hidden space-y-3">
-            {dateFiltered.map((c) => (
-              <li
-                key={c.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-slate-800 dark:text-slate-200">
-                        {c.reimbursement_type?.name || c.category || "—"}
-                      </span>
-                      <StatusPill status={c.status} />
+                        </div>
+                      )}
                     </div>
-                    <div className="mt-0.5 text-sm text-slate-500">
-                      {formatDate(c.expense_date || c.inserted_at)}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-sm font-semibold">₹{inr(c.amount)}</div>
-                  </div>
-                </div>
-
-                {showAdminCols && c.employee && (
-                  <div className="mt-2 text-[11px] text-slate-600 dark:text-slate-400">
-                    {c.employee.name}{" "}
-                    <span className="font-mono">· {c.employee.employee_code}</span>
-                  </div>
-                )}
-
-                {c.description && (
-                  <div className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">{c.description}</div>
-                )}
-                {renderDetailsInline(c.details, c.reimbursement_type?.code)}
-
-                {c.status === "rejected" && c.reject_reason && (
-                  <div className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">
-                    Rejected: {c.reject_reason}
-                  </div>
-                )}
-
-                <ForwardedToFinanceStamp claim={c} />
-
-                {c.attachments && c.attachments.length > 0 && (
-                  <div className="mt-2">
-                    <AttachmentChips atts={c.attachments} />
-                  </div>
-                )}
-
-                {showAdminCols && (
-                  <div className="mt-3 border-t border-slate-100 dark:border-slate-800 pt-2">
-                    {rejectingId === c.id ? (
-                      <InlineReject
-                        busy={busyId === c.id}
-                        onCancel={onCancelReject}
-                        onSubmit={(reason) => onReject(c.id, reason)}
-                      />
-                    ) : (
-                      <div className="flex justify-end">
-                        <ActionButtons
-                          claim={c}
-                          busy={busyId === c.id}
-                          onApprove={() => onApprove(c.id)}
-                          onReject={() => onStartReject(c.id)}
-                          onPay={() => onPay(c.id)}
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
@@ -1446,6 +1568,189 @@ function SubFieldsSection({
         })}
       </div>
     </div>
+  );
+}
+
+// Inline edit for a pending claim — same shape as NewClaimForm but
+// prefilled, no file-upload UI (existing receipts are preserved), PATCH
+// instead of POST. Disabled the moment status leaves "pending".
+function InlineEditClaim({
+  claim,
+  types,
+  busy,
+  onCancel,
+  onSubmit,
+}: {
+  claim: Claim;
+  types: ReimbursementType[];
+  busy: boolean;
+  onCancel: () => void;
+  onSubmit: (patch: {
+    reimbursement_type_id: number | string;
+    amount: string;
+    expense_date: string;
+    description: string;
+    details: Record<string, unknown>;
+  }) => void;
+}) {
+  const initialTypeId = String(claim.reimbursement_type_id ?? "");
+  const [typeId, setTypeId] = useState(initialTypeId);
+  const [expenseDate, setExpenseDate] = useState(claim.expense_date || todayIso());
+  const [amount, setAmount] = useState(String(claim.amount ?? ""));
+  const [description, setDescription] = useState(claim.description || "");
+  const [details, setDetails] = useState<Record<string, unknown>>({ ...(claim.details || {}) });
+  const [err, setErr] = useState<string | null>(null);
+
+  const selectedType = useMemo(
+    () => types.find((t) => String(t.id) === typeId) || null,
+    [types, typeId],
+  );
+  const subFields: SubField[] = useMemo(
+    () => (selectedType ? SUB_FIELDS[selectedType.code] || [] : []),
+    [selectedType],
+  );
+
+  // Only reset details when picking a type DIFFERENT from the original —
+  // editing the same type should preserve the existing detail values.
+  function changeType(newId: string) {
+    if (newId !== typeId && newId !== initialTypeId) {
+      setDetails({});
+    }
+    setTypeId(newId);
+  }
+
+  function setDetail(key: string, val: unknown) {
+    setDetails((d) => ({ ...d, [key]: val }));
+  }
+
+  function save(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    if (!typeId) {
+      setErr("Please pick a type.");
+      return;
+    }
+    if (!amount || Number(amount) <= 0) {
+      setErr("Enter a valid amount.");
+      return;
+    }
+    for (const f of subFields) {
+      const required = "required" in f && f.required;
+      if (!required) continue;
+      const v = details[f.key];
+      if (v === undefined || v === null || v === "") {
+        setErr(`${f.label} is required.`);
+        return;
+      }
+    }
+    onSubmit({
+      reimbursement_type_id: Number(typeId),
+      amount,
+      expense_date: expenseDate,
+      description,
+      details,
+    });
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-4 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs font-medium text-indigo-700 dark:text-indigo-300">
+          Editing claim #{claim.id}
+        </div>
+        <div className="text-[10px] text-slate-500">
+          Locked once admin acts on it.
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <label className="block">
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            Type <span className="text-rose-600 dark:text-rose-400">*</span>
+          </span>
+          <select
+            value={typeId}
+            onChange={(e) => changeType(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          >
+            <option value="">Please pick a type</option>
+            {types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block">
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            Expense date <span className="text-rose-600 dark:text-rose-400">*</span>
+          </span>
+          <input
+            type="date"
+            value={expenseDate}
+            onChange={(e) => setExpenseDate(e.target.value)}
+            max={todayIso()}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-xs text-slate-600 dark:text-slate-400">
+            Amount (₹) <span className="text-rose-600 dark:text-rose-400">*</span>
+          </span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="0.01"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          />
+        </label>
+
+        {selectedType?.code !== "other" && (
+          <label className="block md:col-span-2">
+            <span className="text-xs text-slate-600 dark:text-slate-400">Description</span>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={2}
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+        )}
+      </div>
+
+      {subFields.length > 0 && (
+        <SubFieldsSection fields={subFields} values={details} onChange={setDetail} />
+      )}
+
+      {err && (
+        <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+          {err}
+        </div>
+      )}
+
+      <div className="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onCancel}
+          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-indigo-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+        >
+          {busy ? "Saving…" : "Save changes"}
+        </button>
+      </div>
+    </form>
   );
 }
 

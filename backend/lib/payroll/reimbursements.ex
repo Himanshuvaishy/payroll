@@ -307,6 +307,46 @@ defmodule Payroll.Reimbursements do
     |> Repo.insert()
   end
 
+  @doc """
+  Owner-edit: the employee who FILED the claim can amend it while the
+  status is still "pending". Once an admin approves / rejects / pays,
+  the claim is frozen — editing returns {:error, :already_actioned}.
+
+  Allowed attrs: amount, description, expense_date, reimbursement_type_id,
+  details. Status / approver fields are never editable here.
+  """
+  def update_pending_claim(%Scope{} = scope, claim_id, employee_id, attrs) do
+    case get_claim(scope, claim_id) do
+      nil ->
+        {:error, :not_found}
+
+      %Claim{employee_id: owner_id} when owner_id != employee_id ->
+        {:error, :forbidden}
+
+      %Claim{status: status} when status != "pending" ->
+        {:error, {:already_actioned, status}}
+
+      %Claim{} = claim ->
+        safe_attrs =
+          attrs
+          |> stringify()
+          |> Map.take([
+            "amount",
+            "description",
+            "expense_date",
+            "reimbursement_type_id",
+            "details",
+            "category"
+          ])
+          # Keep category in sync if the type changed.
+          |> then(&resolve_category_from_type(scope, &1))
+
+        with {:ok, updated} <- claim |> Claim.changeset(safe_attrs) |> Repo.update() do
+          {:ok, Repo.preload(updated, [[employee: :user], :reimbursement_type, :attachments])}
+        end
+    end
+  end
+
   defp resolve_category_from_type(scope, %{"reimbursement_type_id" => type_id} = attrs)
        when not is_nil(type_id) and type_id != "" do
     case get_type(scope, type_id) do
