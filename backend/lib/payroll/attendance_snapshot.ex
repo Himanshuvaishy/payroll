@@ -304,11 +304,11 @@ defmodule Payroll.AttendanceSnapshot do
   defp build_check_in_message({emoji, label}, work_date, employees, logs_by_emp) do
     date_line = format_date_human(work_date)
 
-    {on_time, late, absent, not_in} =
-      Enum.reduce(employees, {[], [], [], []}, fn emp, {ok, lt, ab, nx} ->
+    {on_time, late, admin_marked, absent, not_in} =
+      Enum.reduce(employees, {[], [], [], [], []}, fn emp, {ok, lt, am, ab, nx} ->
         case Map.get(logs_by_emp, emp.id) do
           nil ->
-            {ok, lt, ab, [emp | nx]}
+            {ok, lt, am, ab, [emp | nx]}
 
           log ->
             cond do
@@ -317,19 +317,30 @@ defmodule Payroll.AttendanceSnapshot do
               # "On time — 9:30 AM" which misled the SMS recipient
               # into thinking the employee had checked in.
               log.review_status == "absent" ->
-                {ok, lt, [emp | ab], nx}
+                {ok, lt, am, [emp | ab], nx}
+
+              # Admin-marked present / half (synthetic row with NO
+              # check-in selfie). Nandani 2026-06-03 case: admin
+              # marked her half-day at 3:23 PM for the evening shift,
+              # but the morning snapshot rendered her as
+              # "On time — 9:30 AM" alongside real selfie-backed
+              # check-ins. Real check-ins always carry a selfie path;
+              # admin marks don't. Bucket separately.
+              admin_marked_log?(log) ->
+                {ok, lt, [{emp, log} | am], ab, nx}
 
               log.review_status == "pending" or has_late_reason?(log) ->
-                {ok, [{emp, log} | lt], ab, nx}
+                {ok, [{emp, log} | lt], am, ab, nx}
 
               true ->
-                {[{emp, log} | ok], lt, ab, nx}
+                {[{emp, log} | ok], lt, am, ab, nx}
             end
         end
       end)
 
     on_time = Enum.reverse(on_time)
     late = Enum.reverse(late)
+    admin_marked = Enum.reverse(admin_marked)
     absent = Enum.reverse(absent)
     not_in = Enum.reverse(not_in)
 
@@ -362,6 +373,17 @@ defmodule Payroll.AttendanceSnapshot do
       end
 
     sections =
+      if admin_marked != [] do
+        am_lines =
+          Enum.map(admin_marked, fn {emp, _log} -> " • #{emp_name(emp)}" end)
+
+        sections ++
+          ["📝 Marked by admin (#{length(admin_marked)}):\n" <> Enum.join(am_lines, "\n")]
+      else
+        sections
+      end
+
+    sections =
       if absent != [] do
         absent_lines = Enum.map(absent, fn emp -> " • #{emp_name(emp)}" end)
 
@@ -384,7 +406,8 @@ defmodule Payroll.AttendanceSnapshot do
 
     summary =
       "#{length(on_time)}/#{length(employees)} on time · " <>
-        "#{length(not_in)} pending · #{length(absent)} absent"
+        "#{length(not_in)} pending · #{length(admin_marked)} admin-marked · " <>
+        "#{length(absent)} absent"
     # "View: …/admin/attendance" link removed 2026-05-27 per Shashank —
     # the snapshot is just names + times now.
     sections = sections ++ [summary]
@@ -558,6 +581,16 @@ defmodule Payroll.AttendanceSnapshot do
     do: not String.starts_with?(r, "Auto-marked")
 
   defp has_late_reason?(_), do: false
+
+  # An admin-marked attendance row has NO check-in selfie path. Real
+  # personal check-ins (mobile / web) always upload a selfie; the
+  # synthetic rows that admins create via "Mark Present / Half" or
+  # "Mark Absent" carry only a timestamp + status, no selfie. This
+  # is the cleanest heuristic for "did the employee actually tap
+  # check-in" without inspecting timestamps or string-matching notes.
+  defp admin_marked_log?(%AttendanceLog{check_in_selfie_path: nil}), do: true
+  defp admin_marked_log?(%AttendanceLog{check_in_selfie_path: ""}), do: true
+  defp admin_marked_log?(_), do: false
 
   # True iff check_out_at is set AND strictly after check_in_at.
   # Anything else (nil, equal, before) is treated as "no valid

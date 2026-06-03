@@ -295,7 +295,10 @@ export default function EmployeeDetailPage({
     ["Department", emp.department?.name],
     ["Designation", emp.designation?.title],
     ["Date of joining", emp.date_of_joining ? formatIndianDate(emp.date_of_joining) : undefined],
-    ["PAN", emp.pan],
+    // PAN is now collected via the Documents upload section (employee
+    // uploads their PAN card image), so we drop it from the read-only
+    // grid here too — duplication confused admins about the source of
+    // truth (2026-06-03 feedback).
     ["Status", emp.status],
     [
       "Probation ends",
@@ -622,14 +625,10 @@ export default function EmployeeDetailPage({
                 placeholder=""
                 hint="Leave empty if not on probation. 90 days from joining is typical."
               />
-              <EditField
-                label="PAN"
-                value={form.pan}
-                onChange={(v) =>
-                  setForm({ ...form, pan: v.toUpperCase().slice(0, 10) })
-                }
-                placeholder="ABCDE1234F"
-              />
+              {/* PAN field removed 2026-06-03 — employees now upload
+                  their PAN card as a Document instead. Keeps a single
+                  source of truth and avoids the "is the typed PAN or
+                  the uploaded card correct?" disambiguation. */}
               <EditField
                 label="Department"
                 value={form.department_name}

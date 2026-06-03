@@ -78,10 +78,14 @@ const CATEGORIES = [
   ["other", "Other"],
 ] as const;
 
+// SMS dropped 2026-06-03 — Divya / Shashank send HR templates
+// exclusively over WhatsApp + Email; SMS rendering is short, doesn't
+// support attachments, and was never used in practice. Backend
+// changeset still accepts "sms" so any legacy templates keep
+// working; we just stop offering it as a new choice.
 const CHANNELS = [
   ["any", "Any channel"],
   ["whatsapp", "WhatsApp"],
-  ["sms", "SMS"],
   ["email", "Email"],
 ] as const;
 
@@ -950,8 +954,25 @@ function ChannelPreview({
                 {todayHuman} · {sampleTime}
               </div>
             </div>
+            {/* Recipients changed 2026-06-03: show the actual HR /
+                ownership distribution list so the preview accurately
+                reflects what the email going out will look like.
+                Divya = owner addressee; HR + Shashank = CC. */}
             <div className="text-xs text-slate-500 mt-0.5">
-              to <span className="text-slate-700 dark:text-slate-300">candidate@example.com</span>
+              To{" "}
+              <span className="text-slate-700 dark:text-slate-300">
+                divya@amigo.gg
+              </span>
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              Cc{" "}
+              <span className="text-slate-700 dark:text-slate-300">
+                hr@amigo.gg
+              </span>{" "}
+              and{" "}
+              <span className="text-slate-700 dark:text-slate-300">
+                shashank@amigo.gg
+              </span>
             </div>
           </div>
         </div>
