@@ -158,7 +158,10 @@ export default function TemplatesPage() {
           </button>
           {meta.categories.map((cat) => {
             const count = templates.filter((t) => t.category === cat).length;
-            if (count === 0) return null;
+            // Show every category — even empty ones — so admins can see
+            // the category exists and click in to add the first template.
+            // Empty chips render slightly dimmer to keep the row scannable.
+            const isEmpty = count === 0;
             return (
               <button
                 key={cat}
@@ -166,7 +169,9 @@ export default function TemplatesPage() {
                 className={`text-xs rounded-full border px-3 py-1.5 transition ${
                   filter === cat
                     ? "bg-indigo-500 text-white border-indigo-500"
-                    : "border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    : `border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 ${
+                        isEmpty ? "opacity-60" : ""
+                      }`
                 }`}
               >
                 {CATEGORY_LABEL[cat] || cat} ({count})
