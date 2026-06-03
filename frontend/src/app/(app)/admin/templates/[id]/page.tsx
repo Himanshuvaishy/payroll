@@ -237,10 +237,10 @@ export default function TemplateEditPage({
   }
 
   // Download the rendered preview as a PDF by opening a new window with
-  // a clean print-stylesheet view and auto-triggering the browser's
-  // print dialog. User picks "Save as PDF" — zero new deps, perfect
-  // Unicode (✅ ₹ – etc.) and emoji support via the browser's own font
-  // stack. Falls back gracefully if the popup is blocked.
+  // a polished, paper-card stylesheet (mirrors the attendance report
+  // PDF for visual parity) and auto-triggering the browser's print
+  // dialog. User picks "Save as PDF" — zero new deps, perfect Unicode
+  // (✅ ₹ – etc.) and emoji support via the browser's own font stack.
   function downloadAsPdf() {
     const safeTitle = (form.title || "Template").replace(/[^a-zA-Z0-9 _.-]/g, "");
     const escapedTitle = safeTitle
@@ -252,26 +252,59 @@ export default function TemplateEditPage({
       return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    // Convert the rendered body into line-by-line HTML so we can bold
-    // major section headings (lines that start with a check / pin /
-    // fire / warning emoji — typical "section header" markers in HR
-    // templates). Bullets (- ...) get a tiny indent so the section
-    // structure reads at a glance.
-    const bodyHtml = rendered
-      .split("\n")
-      .map((raw) => {
+    // Pretty category label for the header chip — matches the list
+    // page so the PDF "feels" continuous with the dashboard view.
+    const categoryLabel =
+      ({
+        joining: "Joining",
+        trial: "Trial",
+        exit: "Exit / Relieving",
+        outreach: "Cold Outreach",
+        candidate: "Candidate",
+        verification: "Verification Documents",
+        other: "Other",
+      } as Record<string, string>)[form.category] || form.category;
+    const channelLabel =
+      ({
+        any: "Any channel",
+        whatsapp: "WhatsApp",
+        sms: "SMS",
+        email: "Email",
+      } as Record<string, string>)[form.channel] || form.channel;
+
+    // Convert the rendered body into structured HTML — bold section
+    // headings, indented bullets, blank spacers. The first non-empty
+    // line of the body becomes a subtitle below the H1 if it's not
+    // already a section heading itself (typical HR-template pattern:
+    // line 1 is the full title, line 2 is blank, line 3+ is sections).
+    const bodyLines = rendered.split("\n");
+    let consumedSubtitle = false;
+    const bodyHtml = bodyLines
+      .map((raw, idx) => {
         const line = raw;
         const trimmed = line.trim();
         if (trimmed === "") return '<div class="spacer"></div>';
+        if (!consumedSubtitle && !isSectionHeading(trimmed) && idx < 3) {
+          consumedSubtitle = true;
+          return `<div class="subtitle">${escapeHtml(line)}</div>`;
+        }
         if (isSectionHeading(trimmed)) {
           return `<div class="section">${escapeHtml(line)}</div>`;
         }
         if (/^[-•]\s/.test(trimmed)) {
-          return `<div class="item">${escapeHtml(line)}</div>`;
+          // Replace leading "- " with a clean bullet glyph and indent.
+          const stripped = trimmed.replace(/^[-•]\s+/, "");
+          return `<div class="item"><span class="bullet">•</span><span>${escapeHtml(stripped)}</span></div>`;
         }
         return `<div class="line">${escapeHtml(line)}</div>`;
       })
       .join("\n");
+
+    const todayHuman = new Date().toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
 
     const html = `<!doctype html>
 <html lang="en">
@@ -279,56 +312,184 @@ export default function TemplateEditPage({
 <meta charset="utf-8">
 <title>${escapedTitle}</title>
 <style>
-  @page { size: A4; margin: 18mm 16mm; }
-  html, body { margin: 0; padding: 0; }
+  * { box-sizing: border-box; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-    color: #1f2937;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    color: #1e293b;
+    background: #f8fafc;
+    margin: 0;
+    padding: 32px 20px;
     font-size: 13px;
     line-height: 1.55;
-    padding: 24px 28px;
-    max-width: 760px;
+  }
+  .page {
+    max-width: 780px;
     margin: 0 auto;
+    background: white;
+    padding: 38px 44px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    border-radius: 12px;
   }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding-bottom: 18px;
+    margin-bottom: 24px;
+    border-bottom: 2px solid #e2e8f0;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark {
+    width: 44px; height: 44px;
+    background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+    color: white;
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 22px;
+    box-shadow: 0 1px 3px rgba(79,70,229,0.3);
+  }
+  .brand-text { display: flex; flex-direction: column; }
+  .brand-name { font-weight: 700; font-size: 15px; color: #0f172a; line-height: 1.1; }
+  .brand-tag { font-size: 10px; color: #64748b; letter-spacing: 0.4px; text-transform: uppercase; margin-top: 2px; }
+
+  .meta-right { text-align: right; }
+  .meta-chip {
+    display: inline-block;
+    background: #eef2ff;
+    color: #4338ca;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+    border: 1px solid #c7d2fe;
+  }
+  .meta-date {
+    color: #475569;
+    font-size: 11px;
+    margin-top: 6px;
+  }
+
   h1 {
-    font-size: 18px;
-    margin: 0 0 18px 0;
-    color: #111827;
-    border-bottom: 1px solid #e5e7eb;
-    padding-bottom: 8px;
+    margin: 0 0 6px 0;
+    font-size: 22px;
+    color: #0f172a;
+    font-weight: 700;
+    letter-spacing: -0.2px;
   }
+  .subtitle {
+    color: #475569;
+    font-size: 13px;
+    margin-bottom: 18px;
+  }
+
   .section {
     font-weight: 700;
-    font-size: 14px;
-    color: #111827;
-    margin-top: 14px;
-    margin-bottom: 2px;
+    font-size: 15px;
+    color: #0f172a;
+    margin-top: 22px;
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid #f1f5f9;
   }
   .item {
-    margin-left: 14px;
+    margin-left: 6px;
+    padding: 2px 0 2px 18px;
+    position: relative;
+    color: #334155;
   }
-  .line { }
-  .spacer { height: 8px; }
-  .meta {
+  .item .bullet {
+    position: absolute;
+    left: 4px;
+    color: #6366f1;
+    font-weight: 700;
+  }
+  .line { color: #334155; }
+  .spacer { height: 6px; }
+
+  footer {
+    margin-top: 32px;
+    padding-top: 14px;
+    border-top: 1px solid #e2e8f0;
+    text-align: center;
+    color: #64748b;
     font-size: 10px;
-    color: #6b7280;
-    margin-top: 24px;
-    border-top: 1px solid #e5e7eb;
-    padding-top: 8px;
+    letter-spacing: 0.3px;
   }
+  footer strong { color: #334155; }
+
+  .actions {
+    position: sticky;
+    top: 0;
+    background: #f8fafc;
+    padding: 10px 0;
+    margin: -32px -20px 20px -20px;
+    text-align: center;
+    z-index: 10;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .actions button {
+    padding: 8px 16px;
+    background: #4f46e5;
+    color: white;
+    border: 0;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+    margin: 0 4px;
+  }
+  .actions button:hover { background: #4338ca; }
+  .actions button.secondary { background: #475569; }
+  .actions button.secondary:hover { background: #334155; }
+
   @media print {
-    body { padding: 0; }
-    .no-print { display: none; }
+    body { background: white; padding: 0; }
+    .page {
+      box-shadow: none;
+      border-radius: 0;
+      max-width: none;
+      padding: 20px 24px;
+    }
+    .no-print { display: none !important; }
+    @page { margin: 0.35in; size: A4 portrait; }
   }
 </style>
 </head>
 <body>
-  <h1>${escapedTitle}</h1>
-  ${bodyHtml}
-  <div class="meta">Generated from Amigo PayRoll · ${new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</div>
+  <div class="actions no-print">
+    <button onclick="window.print()">📄 Save as PDF</button>
+    <button class="secondary" onclick="window.close()">Close</button>
+  </div>
+
+  <div class="page">
+    <header>
+      <div class="brand">
+        <div class="brand-mark">₹</div>
+        <div class="brand-text">
+          <div class="brand-name">Amigo PayRoll</div>
+          <div class="brand-tag">HR Document</div>
+        </div>
+      </div>
+      <div class="meta-right">
+        <span class="meta-chip">${escapeHtml(categoryLabel)}</span>
+        <div class="meta-date">${escapeHtml(channelLabel)} · ${todayHuman}</div>
+      </div>
+    </header>
+
+    <h1>${escapedTitle}</h1>
+    ${bodyHtml}
+
+    <footer>
+      Generated from <strong>Amigo PayRoll</strong> · ${todayHuman}
+    </footer>
+  </div>
+
   <script>
     window.addEventListener('load', function() {
-      setTimeout(function() { window.print(); }, 200);
+      setTimeout(function() { window.print(); }, 250);
     });
   </script>
 </body>
