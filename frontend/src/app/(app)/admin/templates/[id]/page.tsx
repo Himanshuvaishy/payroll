@@ -323,11 +323,12 @@ export default function TemplateEditPage({
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
   color: #1e293b;
   background: white;
-  padding: 32px 36px;
+  padding: 32px 44px 36px 44px;
   font-size: 13px;
   line-height: 1.55;
   width: 780px;
   box-sizing: border-box;
+  overflow: hidden;
 ">
   <div style="
     display: flex;
@@ -351,7 +352,7 @@ export default function TemplateEditPage({
         <div style="font-size: 10px; color: #64748b; letter-spacing: 0.4px; text-transform: uppercase; margin-top: 2px;">HR Document</div>
       </div>
     </div>
-    <div style="text-align: right;">
+    <div style="text-align: right; white-space: nowrap; flex-shrink: 0;">
       <span style="
         display: inline-block;
         background: #eef2ff;
@@ -363,8 +364,9 @@ export default function TemplateEditPage({
         letter-spacing: 0.3px;
         text-transform: uppercase;
         border: 1px solid #c7d2fe;
+        white-space: nowrap;
       ">${escapeHtml(categoryLabel)}</span>
-      <div style="color: #475569; font-size: 11px; margin-top: 6px;">${todayHuman}</div>
+      <div style="color: #475569; font-size: 11px; margin-top: 6px; white-space: nowrap;">${todayHuman}</div>
     </div>
   </div>
 
@@ -407,41 +409,81 @@ export default function TemplateEditPage({
 
     // Stage off-screen so the page doesn't visibly flicker. The fixed
     // 780px width makes html2canvas measure the same shape that the
-    // PDF will get, regardless of the user's viewport width.
+    // PDF will get, regardless of the user's viewport width. The
+    // explicit overflow:hidden + box-sizing on the inner card stops
+    // any right-edge clipping html2canvas would otherwise produce
+    // when the captured div extends past 780px.
     const container = document.createElement("div");
     container.style.position = "absolute";
     container.style.left = "-99999px";
     container.style.top = "0";
     container.style.width = "780px";
     container.style.background = "#ffffff";
+    container.style.overflow = "hidden";
     container.innerHTML = styledBody;
     document.body.appendChild(container);
 
     try {
-      // html2pdf.js has no TS types — dynamic import + minimal local
-      // shape. Lazy-loaded so the ~600KB library only ships when an
-      // admin actually clicks Download PDF (not on every page load).
-      type Html2Pdf = {
-        set: (opts: Record<string, unknown>) => Html2Pdf;
-        from: (el: HTMLElement) => Html2Pdf;
-        save: () => Promise<void>;
+      // Render the styled card to a canvas, then build a PDF whose page
+      // size matches the canvas aspect ratio EXACTLY. That eliminates
+      // the empty whitespace below short documents (a fixed A4 page
+      // showed half a page of blank paper for the kitchen verification
+      // checklist — admins disliked it for WhatsApp shares). The page
+      // is still ~A4-width-aligned (210mm) so when an admin DOES print
+      // on paper, it fills the page width naturally with extra paper
+      // (rather than nothing fitting) below the content.
+      //
+      // Lazy-imported so html2canvas + jsPDF (~700KB combined) only
+      // ship when an admin actually clicks Download PDF.
+      const [html2canvasMod, jsPDFMod] = await Promise.all([
+        import("html2canvas"),
+        import("jspdf"),
+      ]);
+      const html2canvas = (
+        html2canvasMod as unknown as { default: (el: HTMLElement, opts?: Record<string, unknown>) => Promise<HTMLCanvasElement> }
+      ).default;
+      type JsPdfCtor = new (opts: Record<string, unknown>) => {
+        addImage: (
+          data: string,
+          fmt: string,
+          x: number,
+          y: number,
+          w: number,
+          h: number,
+        ) => void;
+        save: (name: string) => void;
       };
-      const html2pdfModule = (await import("html2pdf.js")) as unknown as {
-        default: () => Html2Pdf;
-      };
-      const html2pdf = html2pdfModule.default;
+      const jsPDF = (jsPDFMod as unknown as { jsPDF: JsPdfCtor }).jsPDF;
 
-      await html2pdf()
-        .set({
-          margin: [8, 8, 8, 8],
-          filename,
-          image: { type: "jpeg", quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
-          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-          pagebreak: { mode: ["avoid-all", "css", "legacy"] },
-        })
-        .from(container.querySelector(".amigo-pdf-page") as HTMLElement)
-        .save();
+      const target = container.querySelector(".amigo-pdf-page") as HTMLElement;
+      const canvas = await html2canvas(target, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: "#ffffff",
+        logging: false,
+      });
+
+      // A4 width in mm. Page height grows with content height so the
+      // PDF page = content. No trailing blank space.
+      const pdfWidthMm = 210;
+      const pdfHeightMm = (canvas.height * pdfWidthMm) / canvas.width;
+      const orientation = pdfHeightMm > pdfWidthMm ? "portrait" : "landscape";
+
+      const pdf = new jsPDF({
+        unit: "mm",
+        format: [pdfWidthMm, pdfHeightMm],
+        orientation,
+        compress: true,
+      });
+      pdf.addImage(
+        canvas.toDataURL("image/jpeg", 0.98),
+        "JPEG",
+        0,
+        0,
+        pdfWidthMm,
+        pdfHeightMm,
+      );
+      pdf.save(filename);
 
       setSavedMsg(`Downloaded ${filename}`);
       setTimeout(() => setSavedMsg(null), 2500);
