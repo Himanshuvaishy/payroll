@@ -12,7 +12,7 @@ defmodule Payroll.HR.Template do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @categories ~w(joining trial exit outreach candidate other)
+  @categories ~w(joining trial exit outreach candidate verification other)
   @channels ~w(whatsapp sms email any)
 
   schema "hr_templates" do

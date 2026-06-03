@@ -41,6 +41,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   exit: "Exit / Relieving",
   outreach: "Cold Outreach",
   candidate: "Candidate",
+  verification: "Verification Documents",
   other: "Other",
 };
 
@@ -50,6 +51,7 @@ const CATEGORY_TONE: Record<string, string> = {
   exit: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
   outreach: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30",
   candidate: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30",
+  verification: "bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30",
   other: "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
 };
 

@@ -74,6 +74,7 @@ const CATEGORIES = [
   ["exit", "Exit / Relieving"],
   ["outreach", "Cold Outreach"],
   ["candidate", "Candidate"],
+  ["verification", "Verification Documents"],
   ["other", "Other"],
 ] as const;
 
