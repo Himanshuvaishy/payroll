@@ -44,7 +44,9 @@ defmodule Payroll.Documents do
   """
   def save_upload(%Scope{} = scope, employee_id, kind, %Plug.Upload{} = upload) do
     cond do
-      kind not in ~w(pan aadhaar bank offer salary id_proof other) ->
+      kind not in ~w(pan aadhaar bank offer salary id_proof
+                     resume tenth twelfth degree tech_cert internship ojt experience
+                     other) ->
         {:error, "invalid kind"}
 
       to_string(upload.content_type) not in @allowed_mimes ->

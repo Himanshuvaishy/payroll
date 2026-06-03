@@ -73,6 +73,14 @@ const DOC_KIND_LABEL: Record<string, string> = {
   offer: "Offer letter",
   salary: "Salary slip",
   id_proof: "ID proof",
+  resume: "Resume",
+  tenth: "10th cert",
+  twelfth: "12th cert",
+  degree: "Degree / Diploma",
+  tech_cert: "Tech cert",
+  internship: "Internship cert",
+  ojt: "OJT cert",
+  experience: "Experience letter",
   other: "Other",
 };
 

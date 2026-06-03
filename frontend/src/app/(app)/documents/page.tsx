@@ -29,15 +29,34 @@ type DocKind =
   | "offer"
   | "salary"
   | "id_proof"
+  | "resume"
+  | "tenth"
+  | "twelfth"
+  | "degree"
+  | "tech_cert"
+  | "internship"
+  | "ojt"
+  | "experience"
   | "other";
 
+// Listed in upload order — Identity → Address/Bank → Education → Work → Other.
+// Matches the verification-documents HR template layout so employees see the
+// types in the same sequence the template asked for them.
 const KIND_LABELS: Record<DocKind, string> = {
   pan: "PAN card",
   aadhaar: "Aadhaar",
-  bank: "Bank passbook / Cancelled cheque",
-  offer: "Offer letter",
-  salary: "Previous salary slip",
   id_proof: "Other ID proof (Voter / DL / Passport)",
+  bank: "Bank passbook / Cancelled cheque",
+  resume: "Resume / CV",
+  tenth: "10th Certificate",
+  twelfth: "12th Certificate",
+  degree: "Degree / Diploma Certificate",
+  tech_cert: "Technical Certification",
+  internship: "Internship Certificate",
+  ojt: "OJT (On-the-Job Training) Certificate",
+  offer: "Offer / Joining letter",
+  salary: "Previous salary slip",
+  experience: "Experience letter",
   other: "Other",
 };
 
