@@ -85,6 +85,18 @@ const CHANNELS = [
   ["email", "Email"],
 ] as const;
 
+// True for lines whose first visible glyph is a "section marker"
+// emoji (✅ 🔥 📌 ⚠️ ❌ ✔️ ✨ 📋 ⭐ 🚀 🟢 🔴 🟡 🔵). These are the
+// natural section headings in HR templates ("✅ 1. Personal
+// Identification") — both the live preview and the PDF render them
+// bold so the document structure reads at a glance.
+function isSectionHeading(line: string): boolean {
+  // Strip leading whitespace once, then look at the first chars.
+  const s = line.replace(/^\s+/, "");
+  if (!s) return false;
+  return /^(?:✅|✔️|🔥|📌|⚠️|❌|✨|📋|⭐|🚀|🟢|🔴|🟡|🔵)/u.test(s);
+}
+
 function renderMerge(body: string, merge: Record<string, unknown>): string {
   return body.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (match, path) => {
     const parts = (path as string).split(".");
@@ -235,10 +247,31 @@ export default function TemplateEditPage({
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
-    const escapedBody = rendered
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+
+    function escapeHtml(s: string) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // Convert the rendered body into line-by-line HTML so we can bold
+    // major section headings (lines that start with a check / pin /
+    // fire / warning emoji — typical "section header" markers in HR
+    // templates). Bullets (- ...) get a tiny indent so the section
+    // structure reads at a glance.
+    const bodyHtml = rendered
+      .split("\n")
+      .map((raw) => {
+        const line = raw;
+        const trimmed = line.trim();
+        if (trimmed === "") return '<div class="spacer"></div>';
+        if (isSectionHeading(trimmed)) {
+          return `<div class="section">${escapeHtml(line)}</div>`;
+        }
+        if (/^[-•]\s/.test(trimmed)) {
+          return `<div class="item">${escapeHtml(line)}</div>`;
+        }
+        return `<div class="line">${escapeHtml(line)}</div>`;
+      })
+      .join("\n");
 
     const html = `<!doctype html>
 <html lang="en">
@@ -264,13 +297,18 @@ export default function TemplateEditPage({
     border-bottom: 1px solid #e5e7eb;
     padding-bottom: 8px;
   }
-  pre {
-    font-family: inherit;
-    white-space: pre-wrap;
-    word-wrap: break-word;
-    margin: 0;
-    color: #1f2937;
+  .section {
+    font-weight: 700;
+    font-size: 14px;
+    color: #111827;
+    margin-top: 14px;
+    margin-bottom: 2px;
   }
+  .item {
+    margin-left: 14px;
+  }
+  .line { }
+  .spacer { height: 8px; }
   .meta {
     font-size: 10px;
     color: #6b7280;
@@ -286,7 +324,7 @@ export default function TemplateEditPage({
 </head>
 <body>
   <h1>${escapedTitle}</h1>
-  <pre>${escapedBody}</pre>
+  ${bodyHtml}
   <div class="meta">Generated from Amigo PayRoll · ${new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</div>
   <script>
     window.addEventListener('load', function() {
@@ -517,8 +555,10 @@ export default function TemplateEditPage({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 text-sm text-slate-800 dark:text-slate-100 whitespace-pre-line min-h-[20rem] font-sans leading-relaxed">
-            {rendered.trim() || (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 text-sm text-slate-800 dark:text-slate-100 min-h-[20rem] font-sans leading-relaxed">
+            {rendered.trim() ? (
+              <RenderedPreview text={rendered} />
+            ) : (
               <span className="text-slate-400 italic">
                 Type in the body — your preview will appear here.
               </span>
@@ -550,3 +590,37 @@ export default function TemplateEditPage({
 
 const inputCls =
   "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 disabled:opacity-60 disabled:cursor-not-allowed";
+
+// Render the template text with section-heading lines bolded. Matches
+// the same rule used inside downloadAsPdf so the preview and the PDF
+// stay visually identical.
+function RenderedPreview({ text }: { text: string }) {
+  const lines = text.split("\n");
+  return (
+    <div className="space-y-0.5">
+      {lines.map((line, i) => {
+        if (line.trim() === "") {
+          return <div key={i} className="h-3" aria-hidden />;
+        }
+        if (isSectionHeading(line)) {
+          return (
+            <div
+              key={i}
+              className="font-bold text-[15px] text-slate-900 dark:text-slate-100 mt-2"
+            >
+              {line}
+            </div>
+          );
+        }
+        if (/^[-•]\s/.test(line.trim())) {
+          return (
+            <div key={i} className="pl-3">
+              {line}
+            </div>
+          );
+        }
+        return <div key={i}>{line}</div>;
+      })}
+    </div>
+  );
+}
