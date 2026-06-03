@@ -277,13 +277,9 @@ export default function TemplateEditPage({
         verification: "Verification Documents",
         other: "Other",
       } as Record<string, string>)[form.category] || form.category;
-    const channelLabel =
-      ({
-        any: "Any channel",
-        whatsapp: "WhatsApp",
-        sms: "SMS",
-        email: "Email",
-      } as Record<string, string>)[form.channel] || form.channel;
+    // Channel (WhatsApp / SMS / Email) is intentionally NOT shown on the
+    // PDF — it's an internal routing hint for admins, not something the
+    // recipient cares about. Removed 2026-06-03 per user feedback.
 
     // Convert the rendered body into structured HTML — bold section
     // headings, indented bullets, blank spacers. The first non-empty
@@ -368,7 +364,7 @@ export default function TemplateEditPage({
         text-transform: uppercase;
         border: 1px solid #c7d2fe;
       ">${escapeHtml(categoryLabel)}</span>
-      <div style="color: #475569; font-size: 11px; margin-top: 6px;">${escapeHtml(channelLabel)} · ${todayHuman}</div>
+      <div style="color: #475569; font-size: 11px; margin-top: 6px;">${todayHuman}</div>
     </div>
   </div>
 
