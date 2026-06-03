@@ -817,7 +817,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     // show up on time but forget to tap check-in until 15-30 min in.
     // Admins can use this signal to differentiate "actually late" from
     // "punctual but forgot the app".
-    final chips = const [
+    const chips = [
       'Came on time, forgot to mark attendance',
       'Traffic / vehicle issue',
       'Public transport delay',
@@ -825,54 +825,89 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       'Health / unwell',
       'Other',
     ];
-    String? selected;
+    // Pre-select the most common reason so Submit works on first tap
+    // (Om kept losing attempts on 2026-06-03 because the dialog
+    // silently did nothing when Submit was tapped without a chip
+    // selected — making him think the app was broken and retry from
+    // scratch). With a default, the worst case is one extra tap to
+    // change the reason; the common case is one-tap Submit.
+    String? selected = chips.first;
     final ctrl = TextEditingController();
     return showDialog<String>(
       context: context,
+      // Disable swipe-down / tap-outside dismissal so an accidental
+      // tap doesn't cancel a check-in that's already past the late
+      // window. The only ways out are Submit (records reason) or
+      // the explicit Cancel button.
+      barrierDismissible: false,
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, set) {
+          final otherEmpty =
+              selected == 'Other' && ctrl.text.trim().isEmpty;
+          final canSubmit = selected != null && !otherEmpty;
           return AlertDialog(
             backgroundColor: context.pBg,
             title: const Text('Late check-in', style: TextStyle(color: kAmber)),
-            content: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(
-                  "You're past your shift window. Add a reason — admin will review.",
-                  style: TextStyle(color: context.pSubText, fontSize: 12)),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: chips.map((c) {
-                  final active = c == selected;
-                  return ChoiceChip(
-                    label: Text(c, style: const TextStyle(fontSize: 11)),
-                    selected: active,
-                    onSelected: (_) => set(() => selected = c),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ctrl,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  hintText: selected == 'Other' ? 'Tell us more *' : 'Add a note',
+            content: SizedBox(
+              width: 360,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(
+                    "You're past your shift window. Add a reason — admin will review.",
+                    style: TextStyle(color: context.pSubText, fontSize: 12)),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: chips.map((c) {
+                    final active = c == selected;
+                    return ChoiceChip(
+                      label: Text(c, style: const TextStyle(fontSize: 11)),
+                      selected: active,
+                      onSelected: (_) => set(() => selected = c),
+                    );
+                  }).toList(),
                 ),
-              ),
-            ]),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ctrl,
+                  maxLines: 2,
+                  onChanged: (_) => set(() {}),
+                  decoration: InputDecoration(
+                    hintText: selected == 'Other'
+                        ? 'Tell us more (required)'
+                        : 'Add a note (optional)',
+                    errorText:
+                        otherEmpty ? 'Required when "Other" is picked' : null,
+                  ),
+                ),
+                if (!canSubmit) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    selected == null
+                        ? 'Tap a reason chip to continue'
+                        : 'Please add details for "Other"',
+                    style: const TextStyle(
+                        color: kAmber, fontSize: 11, fontStyle: FontStyle.italic),
+                  ),
+                ],
+              ]),
+            ),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(ctx, null),
-                  child: const Text('Cancel')),
+                  child: Text(
+                    'Cancel',
+                    style: TextStyle(color: context.pSubText),
+                  )),
               ElevatedButton(
-                onPressed: () {
-                  if (selected == null) return;
-                  if (selected == 'Other' && ctrl.text.trim().isEmpty) return;
-                  final reason = (selected == 'Other' || selected == null)
-                      ? ctrl.text.trim()
-                      : '$selected${ctrl.text.trim().isEmpty ? "" : " — ${ctrl.text.trim()}"}';
-                  Navigator.pop(ctx, reason);
-                },
+                onPressed: canSubmit
+                    ? () {
+                        final reason = selected == 'Other'
+                            ? ctrl.text.trim()
+                            : '$selected${ctrl.text.trim().isEmpty ? "" : " — ${ctrl.text.trim()}"}';
+                        Navigator.pop(ctx, reason);
+                      }
+                    : null,
                 child: const Text('Submit'),
               ),
             ],

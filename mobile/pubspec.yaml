@@ -93,7 +93,16 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # matching the web — Resume, 10th/12th, Degree, OJT, Internship,
 # Experience Letter(s) etc; auto-advance to the next missing type
 # after each upload; ✓ prefix on completed kinds in the dropdown.)
-version: 1.3.7+16
+#
+# Bumped 2026-06-03 → 1.3.8+17 (late-check-in dialog hardening, per
+# Om's "multiple attempts to check in" complaint):
+#   - first chip pre-selected so Submit works on first tap
+#   - Submit button disabled (not silent) when no chip / Other empty
+#   - inline hint "Tap a reason chip to continue" when blocked
+#   - barrierDismissible: false so an accidental tap-outside doesn't
+#     swallow the late check-in attempt
+#   - Cancel button kept but de-emphasised
+version: 1.3.8+17
 
 environment:
   sdk: ^3.6.2
