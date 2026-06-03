@@ -145,8 +145,17 @@ defmodule PayrollWeb.DashboardController do
   defp count_active_employees(scope) do
     company_id = Scope.company_id(scope)
 
+    # Excludes kiosk-mode users (added 2026-06-03) — the shared
+    # restaurant phones auto-create Employee rows during OTP signup
+    # but represent devices, not people. Without this filter the
+    # dashboard's "Active employees" count was off by however many
+    # kiosk phones the company had registered (3 at The Salad House).
     from(e in Payroll.HR.Employee,
-      where: e.company_id == ^company_id and e.status == "active",
+      left_join: u in Payroll.Accounts.User,
+      on: u.id == e.user_id,
+      where:
+        e.company_id == ^company_id and e.status == "active" and
+          (is_nil(u.kiosk_mode) or u.kiosk_mode == false),
       select: count(e.id)
     )
     |> Repo.one()

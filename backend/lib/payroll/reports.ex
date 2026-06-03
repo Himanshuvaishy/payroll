@@ -197,6 +197,12 @@ defmodule Payroll.Reports do
   # -- internals ------------------------------------------------------
 
   defp list_employees(company_id, team_filter, include_resigned) do
+    # Excludes kiosk-mode users (added 2026-06-03). The shared
+    # restaurant phones auto-create Employee rows during OTP signup,
+    # but they're DEVICES, not employees — they don't have shifts,
+    # don't check in, and shouldn't show up in the late-coming report
+    # roster (which previously inflated the "11/19" denominator by
+    # counting the 3 kiosk phones as employees).
     base =
       from e in Employee,
         join: u in User,
@@ -205,7 +211,9 @@ defmodule Payroll.Reports do
         on: d.id == e.department_id,
         left_join: des in Designation,
         on: des.id == e.designation_id,
-        where: e.company_id == ^company_id,
+        where:
+          e.company_id == ^company_id and
+            (is_nil(u.kiosk_mode) or u.kiosk_mode == false),
         select: %{
           id: e.id,
           name: u.name,
