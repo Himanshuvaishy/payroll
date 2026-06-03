@@ -98,9 +98,16 @@ defmodule Payroll.AttendanceCron do
         # Owners (role="owner") are excluded — they're admin observers,
         # not staff, and shouldn't be auto-marked absent. See the
         # parallel filter in Attendance.daily_roll_call/2.
+        #
+        # Kiosk-mode users are also excluded (added 2026-06-03) — the
+        # shared restaurant phones never check themselves in, so
+        # without this filter the cron would auto-mark every kiosk
+        # phone absent every day, polluting the attendance DB.
         employees =
           Repo.all(
             from e in Employee,
+              join: u in Payroll.Accounts.User,
+                on: u.id == e.user_id,
               join: m in Payroll.Accounts.Membership,
                 on: m.user_id == e.user_id and m.company_id == ^company.id,
               left_join: al in AttendanceLog,
@@ -113,6 +120,7 @@ defmodule Payroll.AttendanceCron do
                 e.company_id == ^company.id and e.status == "active" and
                   not is_nil(e.date_of_joining) and e.date_of_joining <= ^date and
                   m.role != "owner" and m.active == true and
+                  (is_nil(u.kiosk_mode) or u.kiosk_mode == false) and
                   is_nil(al.id) and is_nil(lr.id),
               distinct: e.id,
               select: e

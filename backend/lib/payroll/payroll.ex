@@ -182,11 +182,19 @@ defmodule Payroll.Payroll do
   defp do_generate_payslips(%Scope{} = scope, %PayRun{} = run) do
     # Only employees who'd actually joined by the period end. Historical pay
     # runs shouldn't include people who weren't even hired yet.
+    #
+    # Kiosk-mode users excluded (added 2026-06-03) — the shared restaurant
+    # phones aren't employees, they're devices. Without this filter pay
+    # runs were generating zero-amount payslips for each kiosk phone,
+    # which polluted the payslip table and confused the dashboard.
     employees =
       from(e in Employee,
+        left_join: u in Payroll.Accounts.User,
+        on: u.id == e.user_id,
         where:
           e.company_id == ^Scope.company_id(scope) and e.status == "active" and
-            (is_nil(e.date_of_joining) or e.date_of_joining <= ^run.period_end)
+            (is_nil(e.date_of_joining) or e.date_of_joining <= ^run.period_end) and
+            (is_nil(u.kiosk_mode) or u.kiosk_mode == false)
       )
       |> Repo.all()
 
