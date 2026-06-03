@@ -214,6 +214,98 @@ export default function TemplateEditPage({
     ...rendered.matchAll(/\{\{[^}]+\}\}/g),
   ].map((m) => m[0]);
 
+  async function copyToClipboard() {
+    try {
+      await navigator.clipboard.writeText(rendered);
+      setSavedMsg("Copied to clipboard.");
+      setTimeout(() => setSavedMsg(null), 2000);
+    } catch {
+      setErr("Could not copy. Select the preview text and Ctrl+C instead.");
+    }
+  }
+
+  // Download the rendered preview as a PDF by opening a new window with
+  // a clean print-stylesheet view and auto-triggering the browser's
+  // print dialog. User picks "Save as PDF" — zero new deps, perfect
+  // Unicode (✅ ₹ – etc.) and emoji support via the browser's own font
+  // stack. Falls back gracefully if the popup is blocked.
+  function downloadAsPdf() {
+    const safeTitle = (form.title || "Template").replace(/[^a-zA-Z0-9 _.-]/g, "");
+    const escapedTitle = safeTitle
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    const escapedBody = rendered
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>${escapedTitle}</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    color: #1f2937;
+    font-size: 13px;
+    line-height: 1.55;
+    padding: 24px 28px;
+    max-width: 760px;
+    margin: 0 auto;
+  }
+  h1 {
+    font-size: 18px;
+    margin: 0 0 18px 0;
+    color: #111827;
+    border-bottom: 1px solid #e5e7eb;
+    padding-bottom: 8px;
+  }
+  pre {
+    font-family: inherit;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    margin: 0;
+    color: #1f2937;
+  }
+  .meta {
+    font-size: 10px;
+    color: #6b7280;
+    margin-top: 24px;
+    border-top: 1px solid #e5e7eb;
+    padding-top: 8px;
+  }
+  @media print {
+    body { padding: 0; }
+    .no-print { display: none; }
+  }
+</style>
+</head>
+<body>
+  <h1>${escapedTitle}</h1>
+  <pre>${escapedBody}</pre>
+  <div class="meta">Generated from Amigo PayRoll · ${new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</div>
+  <script>
+    window.addEventListener('load', function() {
+      setTimeout(function() { window.print(); }, 200);
+    });
+  </script>
+</body>
+</html>`;
+
+    const w = window.open("", "_blank", "width=820,height=900");
+    if (!w) {
+      setErr("Browser blocked the popup. Allow popups for payroll.amigo.gg and try again.");
+      return;
+    }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -399,13 +491,30 @@ export default function TemplateEditPage({
 
         {/* Right column — live preview */}
         <div className="space-y-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Live preview
             </div>
-            <span className="text-[10px] text-slate-500">
-              Rendered with sample data
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={copyToClipboard}
+                disabled={!rendered.trim()}
+                title="Copy preview text — paste into WhatsApp, email, etc."
+                className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40"
+              >
+                📋 Copy
+              </button>
+              <button
+                type="button"
+                onClick={downloadAsPdf}
+                disabled={!rendered.trim()}
+                title="Open a printable view — choose Save as PDF in the print dialog"
+                className="inline-flex items-center gap-1 rounded-md border border-indigo-300 dark:border-indigo-600 bg-indigo-500 hover:bg-indigo-400 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-40"
+              >
+                📄 Download PDF
+              </button>
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 text-sm text-slate-800 dark:text-slate-100 whitespace-pre-line min-h-[20rem] font-sans leading-relaxed">
