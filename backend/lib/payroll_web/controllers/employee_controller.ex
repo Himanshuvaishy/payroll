@@ -369,6 +369,30 @@ defmodule PayrollWeb.EmployeeController do
           %{date: l.work_date, reason: l.late_reason, check_in_at: l.check_in_at}
         end)
 
+      # Admin-marked absences — backs the "Absent" tile + "ALL ABSENCE
+      # RECORDS" expandable panel (added 2026-06-03 alongside the
+      # parallel Late + Leaves tiles). Excludes cron-generated
+      # "Auto-marked:" rows since those are no-show synthetic absences
+      # the admin never explicitly took action on; they're still
+      # counted in days_absent for the tile NUMBER (so the totals
+      # align with since_joining) but the detail list shows ONLY rows
+      # an admin clicked Absent on.
+      absence_records =
+        from(a in AttendanceLog,
+          where:
+            a.employee_id == ^emp.id and a.review_status == "absent" and
+              (is_nil(a.late_reason) or not like(a.late_reason, "Auto-marked%")),
+          order_by: [desc: a.work_date],
+          limit: 50,
+          select: %{
+            date: a.work_date,
+            reason: a.late_reason,
+            note: a.note,
+            inserted_at: a.inserted_at
+          }
+        )
+        |> Repo.all()
+
       # "Leaves taken" tile + "ALL LEAVE RECORDS" detail panel.
       # Excludes only cron-generated "Auto-marked" rows (no-show
       # absences). Admin-marked absences DO count as leaves taken —
@@ -493,7 +517,8 @@ defmodule PayrollWeb.EmployeeController do
             total_half_days: total_half_days,
             total_leaves_taken: total_leaves_taken,
             total_late_days: total_late_days,
-            late_reasons: late_reasons
+            late_reasons: late_reasons,
+            absences: absence_records
           },
           attendance: Enum.map(logs, &render_log/1),
           # Send only real leaves so the ALL LEAVE RECORDS panel stops

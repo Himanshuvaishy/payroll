@@ -50,6 +50,15 @@ type LifetimeStats = {
   total_leaves_taken: string;
   total_late_days: number;
   late_reasons: { date: string; reason: string }[];
+  // Admin-marked absences — backs the Absent tile + expandable panel.
+  // Cron-generated "Auto-marked:" rows are excluded from this list
+  // (still counted in total_days_absent for the headline number).
+  absences?: {
+    date: string;
+    reason: string | null;
+    note: string | null;
+    inserted_at: string;
+  }[];
 };
 
 type EmployeeDoc = {
@@ -127,7 +136,7 @@ export default function EmployeeDetailPage({
   // already authorised for owner/admin roles. Lets Divya verify what
   // each employee has uploaded without making them screenshot it.
   const [docs, setDocs] = useState<EmployeeDoc[]>([]);
-  const [expanded, setExpanded] = useState<"leaves" | "late" | null>(null);
+  const [expanded, setExpanded] = useState<"leaves" | "late" | "absent" | null>(null);
   const [editingPersonal, setEditingPersonal] = useState(false);
   const [savingPersonal, setSavingPersonal] = useState(false);
   const [personalErr, setPersonalErr] = useState<string | null>(null);
@@ -367,7 +376,7 @@ export default function EmployeeDetailPage({
               Joined {formatIndianDate(lifetime.date_of_joining)}
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {(() => {
               // Build the same explanatory subtitle the employee
               // sees on their own dashboard, so admin and employee
@@ -422,6 +431,17 @@ export default function EmployeeDetailPage({
                   : undefined
               }
               active={expanded === "late"}
+            />
+            <Tile
+              label="Absent"
+              value={lifetime.total_days_absent ?? 0}
+              tone={(lifetime.total_days_absent ?? 0) > 0 ? "rose" : "slate"}
+              onClick={
+                (lifetime.absences ?? []).length > 0
+                  ? () => setExpanded(expanded === "absent" ? null : "absent")
+                  : undefined
+              }
+              active={expanded === "absent"}
             />
           </div>
 
@@ -485,6 +505,58 @@ export default function EmployeeDetailPage({
                           </td>
                         </tr>
                       ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Expanded: Admin-marked absences details */}
+          {expanded === "absent" && (lifetime.absences ?? []).length > 0 && (
+            <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-800 p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                  All absence records ({(lifetime.absences ?? []).length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setExpanded(null)}
+                  className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                >
+                  Close ✕
+                </button>
+              </div>
+              <div className="-mx-4 overflow-x-auto px-4">
+                <table className="w-full text-xs min-w-[480px]">
+                  <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-[10px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="pb-2 pr-3">Date</th>
+                      <th className="pb-2 pr-3">Reason</th>
+                      <th className="pb-2">Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(lifetime.absences ?? []).map((a, i) => (
+                      <tr key={i} className="border-b border-slate-200/60 align-top">
+                        <td className="py-2 pr-3 font-mono text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                          {formatIndianDate(a.date)}
+                        </td>
+                        <td className="py-2 pr-3 text-slate-700 dark:text-slate-300">
+                          {a.reason || (
+                            <span className="text-slate-400 dark:text-slate-500 italic">
+                              no reason recorded
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 text-slate-500 dark:text-slate-400">
+                          {a.note ? (
+                            <span className="line-clamp-2">{a.note}</span>
+                          ) : (
+                            <span className="text-slate-400 dark:text-slate-600">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -1382,6 +1454,22 @@ function fmtDays(n: number | string | null | undefined): string {
   return String(parseFloat(num.toFixed(2)));
 }
 
+// Format a decimal-hours value as "8h 9m" (or just "9h" / "30m" when one
+// component is zero). Used everywhere we display attendance hours so a
+// shift of 8.16 hours reads as "8h 10m" instead of the harder-to-parse
+// 8.16 — admins kept asking how many minutes 0.64 meant (2026-06-03).
+function fmtDuration(decimalHours: number | string | null | undefined): string {
+  if (decimalHours == null || decimalHours === "") return "—";
+  const dec = Number(decimalHours);
+  if (!Number.isFinite(dec) || dec <= 0) return "—";
+  const totalMin = Math.round(dec * 60);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+
 function Tile({
   label,
   value,
@@ -2023,7 +2111,7 @@ function RecentAttendanceCard({
         range={range}
         onChange={onRangeChange}
         presets={["today", "yesterday", "month", "lastMonth", "fy", "all"]}
-        summary={`${totalHours.toFixed(2)} hrs · ${counts.log} present · ${counts.leave} leave · ${counts.absent} absent`}
+        summary={`${fmtDuration(totalHours)} · ${counts.log} present · ${counts.leave} leave · ${counts.absent} absent`}
         className="mb-3"
       />
 
@@ -2311,7 +2399,7 @@ function RecentAttendanceCard({
                         })
                       : "—"}
                   </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{l.hours ?? "—"}</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{fmtDuration(l.hours)}</td>
                   <td className="py-2 pr-2">
                     {l.check_in_latitude != null && l.check_in_longitude != null ? (
                       <a

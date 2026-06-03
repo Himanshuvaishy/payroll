@@ -572,6 +572,22 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
 
   const totalHours = filtered.reduce((sum, l) => sum + Number(l.hours || 0), 0);
 
+  // "8h 38m" instead of "8.64 hrs" — matches the admin page format.
+  // Same helper inlined here because /attendance isn't sharing a util
+  // module with /admin/employees yet; if a third surface needs it we
+  // can lift to @/lib/dates.ts. (2026-06-03 polish.)
+  function fmtDuration(decimalHours: number | string | null | undefined): string {
+    if (decimalHours == null || decimalHours === "") return "—";
+    const dec = Number(decimalHours);
+    if (!Number.isFinite(dec) || dec <= 0) return "—";
+    const totalMin = Math.round(dec * 60);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    if (h === 0) return `${m}m`;
+    if (m === 0) return `${h}h`;
+    return `${h}h ${m}m`;
+  }
+
   return (
     <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm">
       <h2 className="mb-3 text-sm font-semibold tracking-tight">Recent attendance</h2>
@@ -580,7 +596,7 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
         range={range}
         onChange={setRange}
         presets={["today", "yesterday", "month", "lastMonth", "fy", "all"]}
-        summary={`${totalHours.toFixed(1)} hrs · ${filtered.length} day(s)`}
+        summary={`${fmtDuration(totalHours)} · ${filtered.length} day(s)`}
         className="mb-4"
       />
 
@@ -610,7 +626,7 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
                     {formatIndianDate(l.work_date)}
                   </div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {l.hours ?? "—"} <span className="text-[10px] font-normal text-slate-500">hrs</span>
+                    {fmtDuration(l.hours)}
                   </div>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600 dark:text-slate-400">
@@ -649,7 +665,7 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
                     <td className="py-2 text-slate-500">
                       {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
                     </td>
-                    <td className="py-2 text-right">{l.hours ?? "—"}</td>
+                    <td className="py-2 text-right">{fmtDuration(l.hours)}</td>
                   </tr>
                 ))}
               </tbody>
