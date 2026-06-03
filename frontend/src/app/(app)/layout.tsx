@@ -838,16 +838,9 @@ function UserMenu() {
             </div>
           </div>
 
-          {/* Menu items */}
+          {/* Menu items — alphabetical (Sign out kept at the bottom
+              below the divider since it's destructive). */}
           <nav className="py-1 text-sm">
-            <Link
-              href="/profile"
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-3 px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-              role="menuitem"
-            >
-              <span aria-hidden>👤</span> Your profile
-            </Link>
             {isAdmin && (
               <Link
                 href="/admin/company"
@@ -859,6 +852,14 @@ function UserMenu() {
               </Link>
             )}
             <Link
+              href="/documents"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-3 px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+              role="menuitem"
+            >
+              <span aria-hidden>📄</span> Documents
+            </Link>
+            <Link
               href="/my-pay"
               onClick={() => setOpen(false)}
               className="flex items-center gap-3 px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
@@ -867,12 +868,12 @@ function UserMenu() {
               <span aria-hidden>₹</span> My pay
             </Link>
             <Link
-              href="/documents"
+              href="/profile"
               onClick={() => setOpen(false)}
               className="flex items-center gap-3 px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
               role="menuitem"
             >
-              <span aria-hidden>📄</span> Documents
+              <span aria-hidden>👤</span> Your profile
             </Link>
           </nav>
 
