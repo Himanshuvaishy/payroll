@@ -1802,9 +1802,19 @@ function isWeeklyOff(iso: string): boolean {
 // Today's date in IST as YYYY-MM-DD. We avoid Date.toISOString() (UTC)
 // because in late-evening IST it would roll the date forward and the
 // table would show an "absent" row for tomorrow.
+//
+// Previously also added `now.getTimezoneOffset() * 60 * 1000` to the
+// shift — but that cancels itself out for browsers actually in India
+// (getTimezoneOffset() returns -330 there), so the function returned
+// the UTC date instead of the IST one. Repro 2026-06-02: at 16:55 IST
+// the page filtered today's check-in OUT of the recent attendance
+// table because today was clamped to "yesterday" via this bug. Just
+// add 5h30m to UTC and read the UTC components of the shifted
+// timestamp — that's the true IST wall-clock date regardless of
+// where the browser thinks it lives.
 function todayIsoIst(): string {
   const now = new Date();
-  const istMs = now.getTime() + (5 * 60 + 30) * 60 * 1000 + now.getTimezoneOffset() * 60 * 1000;
+  const istMs = now.getTime() + (5 * 60 + 30) * 60 * 1000;
   const ist = new Date(istMs);
   const yy = ist.getUTCFullYear();
   const mm = String(ist.getUTCMonth() + 1).padStart(2, "0");
@@ -2043,8 +2053,107 @@ function RecentAttendanceCard({
                   );
                 }
 
-                // type === "log" → render the existing present-day row.
+                // type === "log" → split by review_status. Absent /
+                // half-day logs get their own clean row treatment
+                // (rose / amber) instead of the misleading "Admin-marked
+                // · 9:30 AM" in the IN column with empty Out/Hours.
+                // Real check-ins (approved / pending) fall through to
+                // the existing rich row below.
                 const l = entry.log;
+
+                if (l.review_status === "absent") {
+                  const isAuto =
+                    typeof l.late_reason === "string" &&
+                    l.late_reason.startsWith("Auto-marked");
+                  return (
+                    <tr
+                      key={l.id}
+                      className="border-b border-slate-200/50 align-top bg-rose-50/40 dark:bg-rose-950/15"
+                    >
+                      <td className="py-2 pr-2">
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-rose-100 dark:bg-rose-950/60 text-rose-500 dark:text-rose-400">
+                          ✕
+                        </span>
+                      </td>
+                      <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base text-slate-700 dark:text-slate-300">
+                        {formatIndianDate(l.work_date)}
+                      </td>
+                      <td className="py-2 pr-2" colSpan={5}>
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300"
+                          title={
+                            isAuto
+                              ? "Day-close cron at 23:59 IST recorded this absence — no one checked in and no leave was filed."
+                              : "An admin clicked Absent on /admin/attendance for this date."
+                          }
+                        >
+                          {isAuto ? "Auto-marked Absent" : "Admin marked Absent"}
+                        </span>
+                        {l.late_reason && !isAuto ? (
+                          <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">
+                            {l.late_reason.length > 60
+                              ? l.late_reason.slice(0, 60) + "…"
+                              : l.late_reason}
+                          </span>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                }
+
+                if (l.review_status === "half_day") {
+                  const hasRealCheckIn = !!l.check_in_selfie_url;
+                  return (
+                    <tr
+                      key={l.id}
+                      className="border-b border-slate-200/50 align-top bg-amber-50/40 dark:bg-amber-950/15"
+                    >
+                      <td className="py-2 pr-2">
+                        {hasRealCheckIn && l.check_in_selfie_url ? (
+                          <a
+                            href={l.check_in_selfie_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open full size"
+                          >
+                            <img
+                              src={l.check_in_selfie_url}
+                              alt={`Selfie ${l.work_date}`}
+                              className="h-10 w-10 rounded-md object-cover ring-1 ring-amber-300 dark:ring-amber-700"
+                            />
+                          </a>
+                        ) : (
+                          <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
+                            ½
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base text-slate-700 dark:text-slate-300">
+                        {formatIndianDate(l.work_date)}
+                      </td>
+                      <td className="py-2 pr-2" colSpan={5}>
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                          title={
+                            hasRealCheckIn
+                              ? "Came in but auto-marked half-day (3+ hours past shift start) — see the late reason."
+                              : "Admin marked this day as half-day on /admin/attendance."
+                          }
+                        >
+                          {hasRealCheckIn ? "Half-day (late)" : "Admin marked Half-day"}
+                        </span>
+                        {l.late_reason ? (
+                          <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">
+                            {l.late_reason.length > 60
+                              ? l.late_reason.slice(0, 60) + "…"
+                              : l.late_reason}
+                          </span>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                }
+
                 return (
                 <tr key={l.id} className="border-b border-slate-200/50 align-top">
                   <td className="py-2 pr-2">
