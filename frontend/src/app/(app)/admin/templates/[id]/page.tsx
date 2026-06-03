@@ -895,43 +895,89 @@ function ChannelPreview({
     // "Hi {{first_name}}," so the title makes a cleaner subject).
     const firstLine = rendered.split("\n").find((l) => l.trim() !== "") || "";
     const subject = title || firstLine.slice(0, 80);
+    const todayHuman = new Date().toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
 
     return (
-      <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 min-h-[20rem]">
-        {/* Email envelope header */}
-        <div className="bg-slate-50 dark:bg-slate-900/40 px-4 py-3 border-b border-slate-200 dark:border-slate-700">
-          <div className="text-xs text-slate-500">
-            <span className="inline-block w-12 font-semibold">From:</span>
-            <span className="text-slate-800 dark:text-slate-100">
-              HR Team &lt;hr@thesaladhouse.co&gt;
-            </span>
+      <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 min-h-[20rem] shadow-sm">
+        {/* Gmail-style top app bar */}
+        <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-900/60 px-4 py-2 border-b border-slate-200 dark:border-slate-700">
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+            <span className="text-base">📧</span>
+            <span className="font-semibold">Inbox</span>
+            <span className="text-slate-400">·</span>
+            <span>1 of 1,247</span>
           </div>
-          <div className="text-xs text-slate-500 mt-0.5">
-            <span className="inline-block w-12 font-semibold">To:</span>
-            <span className="text-slate-800 dark:text-slate-100">
-              candidate@example.com
-            </span>
-          </div>
-          <div className="text-xs text-slate-500 mt-0.5">
-            <span className="inline-block w-12 font-semibold">Date:</span>
-            <span className="text-slate-800 dark:text-slate-100">
-              {new Date().toLocaleDateString("en-IN", {
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-              })}
-              {" · "}
-              {sampleTime}
-            </span>
-          </div>
-          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-2 truncate">
-            {subject || "(no subject)"}
+          <div className="flex items-center gap-2 text-slate-400">
+            <span title="Archive" className="text-sm">🗄</span>
+            <span title="Delete" className="text-sm">🗑</span>
+            <span title="Mark unread" className="text-sm">✉</span>
           </div>
         </div>
-        {/* Email body */}
-        <div className="px-5 py-4 min-h-[14rem] text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
+
+        {/* Subject line — biggest text in the email, like Gmail */}
+        <div className="px-5 pt-4 pb-2 flex items-start justify-between gap-3">
+          <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+            {subject || "(no subject)"}
+          </h3>
+          <button
+            type="button"
+            className="text-slate-400 hover:text-amber-500 text-base shrink-0"
+            title="Star (mock)"
+            aria-label="Star"
+          >
+            ☆
+          </button>
+        </div>
+
+        {/* Sender row — avatar + name + email + timestamp */}
+        <div className="flex items-start gap-3 px-5 py-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-500 text-white font-semibold">
+            HR
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                HR Team{" "}
+                <span className="text-xs font-normal text-slate-500">
+                  &lt;hr@thesaladhouse.co&gt;
+                </span>
+              </div>
+              <div className="text-xs text-slate-500 whitespace-nowrap">
+                {todayHuman} · {sampleTime}
+              </div>
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">
+              to <span className="text-slate-700 dark:text-slate-300">candidate@example.com</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Email body — roomy left padding so it lines up with the avatar's column */}
+        <div className="px-5 py-5 text-sm text-slate-800 dark:text-slate-100 leading-relaxed min-h-[12rem]">
           {empty ? placeholder : <RenderedPreview text={rendered} />}
         </div>
+
+        {/* Reply / Forward action bar (mock — visual only) */}
+        {!empty && (
+          <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              <span>↩</span> Reply
+            </button>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+            >
+              <span>↪</span> Forward
+            </button>
+          </div>
+        )}
       </div>
     );
   }
