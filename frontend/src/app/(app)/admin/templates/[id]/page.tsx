@@ -733,10 +733,14 @@ export default function TemplateEditPage({
   }
 
   // Render the polished template HTML to a hidden DOM node and run
-  // html2pdf on it — gives a direct PDF download with the user-picked
-  // filename, no print dialog. The browser still respects its
-  // "ask where to save" setting if the user has that on, so they get
-  // a native Save As dialog with the suggested filename pre-filled.
+  // jsPDF on it — gives a direct PDF download with the user-picked
+  // filename, no print dialog. Layout is fixed A4 portrait with:
+  //   * Top of every page  : Amigo logo + AMIGO SOFTCOM LLP + uppercase
+  //                          template title
+  //   * Middle             : paginated body content
+  //   * Bottom of every page: registered address + LLP ID footer
+  // Matches the format Himanshu provided as the Commis offer letter
+  // PDF (header/footer repeating on each page).
   async function downloadAsPdf() {
     const safeBase = (form.title || "Template")
       .replace(/[^a-zA-Z0-9 _.-]/g, "_")
@@ -761,176 +765,119 @@ export default function TemplateEditPage({
       return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    // Pretty category label for the header chip — matches the list
-    // page so the PDF "feels" continuous with the dashboard view.
-    const categoryLabel =
-      ({
-        joining: "Joining",
-        trial: "Trial",
-        exit: "Exit / Relieving",
-        outreach: "Cold Outreach",
-        candidate: "Candidate",
-        verification: "Verification Documents",
-        other: "Other",
-      } as Record<string, string>)[form.category] || form.category;
-    // Channel (WhatsApp / SMS / Email) is intentionally NOT shown on the
-    // PDF — it's an internal routing hint for admins, not something the
-    // recipient cares about. Removed 2026-06-03 per user feedback.
+    // Strip the redundant footer block from the body if the admin
+    // copied it in from the source DOCX — the PDF footer now renders
+    // the same address on every page, so a body-level copy would
+    // double up on the last page. Using `[\s\S]` instead of the `s`
+    // dot-all flag because the project's tsconfig target is <es2018.
+    const cleanedBody = rendered
+      .replace(
+        /\n*Registered Address:[\s\S]*?(LLP Identification Number:[^\n]*)/g,
+        "",
+      )
+      .trimEnd();
 
     // Convert the rendered body into structured HTML — bold section
-    // headings, indented bullets, blank spacers. The first non-empty
-    // line of the body becomes a subtitle below the H1 if it's not
-    // already a section heading itself (typical HR-template pattern:
-    // line 1 is the full title, line 2 is blank, line 3+ is sections).
-    const bodyLines = rendered.split("\n");
-    let consumedSubtitle = false;
+    // headings, indented bullets, blank spacers.
+    const bodyLines = cleanedBody.split("\n");
     const bodyHtml = bodyLines
-      .map((raw, idx) => {
+      .map((raw) => {
         const line = raw;
         const trimmed = line.trim();
-        if (trimmed === "") return '<div class="spacer"></div>';
-        if (!consumedSubtitle && !isSectionHeading(trimmed) && idx < 3) {
-          consumedSubtitle = true;
-          return `<div class="subtitle">${escapeHtml(line)}</div>`;
-        }
+        if (trimmed === "") return '<div style="height:6px;"></div>';
         if (isSectionHeading(trimmed)) {
-          return `<div class="section">${escapeHtml(line)}</div>`;
+          return `<div style="font-weight:700; font-size:14px; color:#0f172a; margin-top:18px; margin-bottom:6px;">${escapeHtml(line)}</div>`;
         }
         if (/^[-•]\s/.test(trimmed)) {
-          // Replace leading "- " with a clean bullet glyph and indent.
           const stripped = trimmed.replace(/^[-•]\s+/, "");
-          return `<div class="item"><span class="bullet">•</span><span>${escapeHtml(stripped)}</span></div>`;
+          return `<div style="margin-left:6px; padding:2px 0 2px 18px; position:relative; color:#334155;"><span style="position:absolute; left:4px; color:#6366f1; font-weight:700;">•</span><span>${escapeHtml(stripped)}</span></div>`;
         }
-        return `<div class="line">${escapeHtml(line)}</div>`;
+        return `<div style="color:#334155;">${escapeHtml(line)}</div>`;
       })
       .join("\n");
 
-    const todayHuman = new Date().toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+    // Page geometry (A4 portrait, mm)
+    const PAGE_W_MM = 210;
+    const PAGE_H_MM = 297;
 
-    // Polished paper-card HTML, mirrors the attendance report visual.
-    // Renders into a hidden container; html2pdf snapshots it and saves
-    // directly. No print dialog, no popup.
-    const pageHtml = `
-<div class="amigo-pdf-page" style="
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
-  color: #1e293b;
-  background: white;
-  padding: 32px 44px 36px 44px;
-  font-size: 13px;
-  line-height: 1.55;
-  width: 780px;
+    // Render the three regions into off-screen DOM nodes at a fixed
+    // pixel width matching A4 portrait scaled to a comfortable
+    // capture width. 780 px ≈ 210 mm at our standard density.
+    const RENDER_W_PX = 780;
+
+    const headerHtml = `
+<div id="amigo-pdf-header" style="
+  width: ${RENDER_W_PX}px;
+  background: #ffffff;
+  padding: 14px 32px 12px 32px;
   box-sizing: border-box;
-  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  border-bottom: 2px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  gap: 18px;
 ">
   <div style="
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    padding-bottom: 18px;
-    margin-bottom: 24px;
-    border-bottom: 2px solid #e2e8f0;
-  ">
-    <div style="display: flex; align-items: center; gap: 12px;">
-      <div style="
-        width: 44px; height: 44px;
-        background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
-        color: white;
-        border-radius: 10px;
-        display: flex; align-items: center; justify-content: center;
-        font-weight: 700; font-size: 22px;
-      ">₹</div>
-      <div style="display: flex; flex-direction: column;">
-        <div style="font-weight: 700; font-size: 15px; color: #0f172a; line-height: 1.1;">Amigo PayRoll</div>
-        <div style="font-size: 10px; color: #64748b; letter-spacing: 0.4px; text-transform: uppercase; margin-top: 2px;">HR Document</div>
-      </div>
-    </div>
-    <div style="text-align: right; white-space: nowrap; flex-shrink: 0;">
-      <span style="
-        display: inline-block;
-        background: #eef2ff;
-        color: #4338ca;
-        font-size: 10px;
-        font-weight: 600;
-        padding: 3px 9px;
-        border-radius: 999px;
-        letter-spacing: 0.3px;
-        text-transform: uppercase;
-        border: 1px solid #c7d2fe;
-        white-space: nowrap;
-      ">${escapeHtml(categoryLabel)}</span>
-      <div style="color: #475569; font-size: 11px; margin-top: 6px; white-space: nowrap;">${todayHuman}</div>
-    </div>
+    width: 64px; height: 64px;
+    background: #0a0a0a;
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    color: #ffffff;
+    font-family: 'Lucida Handwriting', 'Brush Script MT', cursive;
+    font-style: italic;
+    font-size: 26px;
+    letter-spacing: 1px;
+  ">amigo</div>
+  <div style="flex: 1; text-align: center;">
+    <div style="font-size: 24px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px;">AMIGO SOFTCOM LLP</div>
+    <div style="font-size: 12px; font-weight: 600; color: #475569; letter-spacing: 1.5px; margin-top: 4px;">${escapedTitle.toUpperCase()}</div>
   </div>
-
-  <h1 style="margin: 0 0 6px 0; font-size: 22px; color: #0f172a; font-weight: 700; letter-spacing: -0.2px;">${escapedTitle}</h1>
-
-  ${bodyHtml}
-
-  <div style="
-    margin-top: 32px;
-    padding-top: 14px;
-    border-top: 1px solid #e2e8f0;
-    text-align: center;
-    color: #64748b;
-    font-size: 10px;
-    letter-spacing: 0.3px;
-  ">
-    Generated from <strong style="color: #334155;">Amigo PayRoll</strong> · ${todayHuman}
-  </div>
+  <div style="width: 64px; flex-shrink: 0;"></div>
 </div>`;
 
-    // Inline-style the body lines so html2canvas catches them (it
-    // computes from rendered DOM, not from class names — without the
-    // inline styles every line came out plain text).
-    const styledBody = pageHtml
-      .replace(
-        /<div class="section">/g,
-        '<div style="font-weight:700; font-size:15px; color:#0f172a; margin-top:22px; margin-bottom:6px; padding-bottom:4px; border-bottom:1px solid #f1f5f9;">',
-      )
-      .replace(
-        /<div class="item">/g,
-        '<div style="margin-left:6px; padding:2px 0 2px 18px; position:relative; color:#334155;">',
-      )
-      .replace(
-        /<span class="bullet">/g,
-        '<span style="position:absolute; left:4px; color:#6366f1; font-weight:700;">',
-      )
-      .replace(/<div class="line">/g, '<div style="color:#334155;">')
-      .replace(/<div class="spacer"><\/div>/g, '<div style="height:6px;"></div>')
-      .replace(/<div class="subtitle">/g, '<div style="color:#475569; font-size:13px; margin-bottom:18px;">');
+    const footerHtml = `
+<div id="amigo-pdf-footer" style="
+  width: ${RENDER_W_PX}px;
+  background: #ffffff;
+  padding: 10px 32px;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  border-top: 1px solid #cbd5e1;
+  text-align: center;
+  color: #475569;
+  font-size: 10px;
+  line-height: 1.5;
+">
+  <div>Registered Address: C1202 - Bestech Park View Spa, Sector 47, Gurgaon, Haryana, 122018</div>
+  <div>Phone: +91 9910074373 &nbsp;|&nbsp; Email: shashank@amigo.gg &nbsp;|&nbsp; Website: https://amigo.gg/</div>
+  <div>LLP Identification Number: AAY-3370</div>
+</div>`;
 
-    // Stage off-screen so the page doesn't visibly flicker. The fixed
-    // 780px width makes html2canvas measure the same shape that the
-    // PDF will get, regardless of the user's viewport width. The
-    // explicit overflow:hidden + box-sizing on the inner card stops
-    // any right-edge clipping html2canvas would otherwise produce
-    // when the captured div extends past 780px.
+    const bodyHtmlWrapped = `
+<div id="amigo-pdf-body" style="
+  width: ${RENDER_W_PX}px;
+  background: #ffffff;
+  padding: 22px 38px 22px 38px;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #1e293b;
+">
+  ${bodyHtml}
+</div>`;
+
     const container = document.createElement("div");
     container.style.position = "absolute";
     container.style.left = "-99999px";
     container.style.top = "0";
-    container.style.width = "780px";
+    container.style.width = `${RENDER_W_PX}px`;
     container.style.background = "#ffffff";
-    container.style.overflow = "hidden";
-    container.innerHTML = styledBody;
+    container.innerHTML = headerHtml + bodyHtmlWrapped + footerHtml;
     document.body.appendChild(container);
 
     try {
-      // Render the styled card to a canvas, then build a PDF whose page
-      // size matches the canvas aspect ratio EXACTLY. That eliminates
-      // the empty whitespace below short documents (a fixed A4 page
-      // showed half a page of blank paper for the kitchen verification
-      // checklist — admins disliked it for WhatsApp shares). The page
-      // is still ~A4-width-aligned (210mm) so when an admin DOES print
-      // on paper, it fills the page width naturally with extra paper
-      // (rather than nothing fitting) below the content.
-      //
-      // Lazy-imported so html2canvas + jsPDF (~700KB combined) only
-      // ship when an admin actually clicks Download PDF.
       const [html2canvasMod, jsPDFMod] = await Promise.all([
         import("html2canvas"),
         import("jspdf"),
@@ -947,38 +894,110 @@ export default function TemplateEditPage({
           w: number,
           h: number,
         ) => void;
+        addPage: () => void;
         save: (name: string) => void;
       };
       const jsPDF = (jsPDFMod as unknown as { jsPDF: JsPdfCtor }).jsPDF;
 
-      const target = container.querySelector(".amigo-pdf-page") as HTMLElement;
-      const canvas = await html2canvas(target, {
+      // Snapshot each region separately. The header + footer are
+      // identical across every PDF page (drawn fresh per page); the
+      // body is one tall canvas sliced into page-sized chunks.
+      const opts = {
         scale: 2,
         useCORS: true,
         backgroundColor: "#ffffff",
         logging: false,
-      });
+      };
+      const headerCanvas = await html2canvas(
+        container.querySelector("#amigo-pdf-header") as HTMLElement,
+        opts,
+      );
+      const bodyCanvas = await html2canvas(
+        container.querySelector("#amigo-pdf-body") as HTMLElement,
+        opts,
+      );
+      const footerCanvas = await html2canvas(
+        container.querySelector("#amigo-pdf-footer") as HTMLElement,
+        opts,
+      );
 
-      // A4 width in mm. Page height grows with content height so the
-      // PDF page = content. No trailing blank space.
-      const pdfWidthMm = 210;
-      const pdfHeightMm = (canvas.height * pdfWidthMm) / canvas.width;
-      const orientation = pdfHeightMm > pdfWidthMm ? "portrait" : "landscape";
+      // Convert pixel heights to mm at the PDF's width scale.
+      const headerHmm =
+        (headerCanvas.height * PAGE_W_MM) / headerCanvas.width;
+      const footerHmm =
+        (footerCanvas.height * PAGE_W_MM) / footerCanvas.width;
+      const bodyAreaMm = PAGE_H_MM - headerHmm - footerHmm;
+      const bodyTotalMm =
+        (bodyCanvas.height * PAGE_W_MM) / bodyCanvas.width;
+      const pagesNeeded = Math.max(1, Math.ceil(bodyTotalMm / bodyAreaMm));
+      // Per-page body slice height in BODY-canvas px (not screen px).
+      const pxPerMm = bodyCanvas.width / PAGE_W_MM;
+      const sliceHeightPx = Math.floor(bodyAreaMm * pxPerMm);
 
       const pdf = new jsPDF({
         unit: "mm",
-        format: [pdfWidthMm, pdfHeightMm],
-        orientation,
+        format: "a4",
+        orientation: "portrait",
         compress: true,
       });
-      pdf.addImage(
-        canvas.toDataURL("image/jpeg", 0.98),
-        "JPEG",
-        0,
-        0,
-        pdfWidthMm,
-        pdfHeightMm,
-      );
+
+      const headerJpg = headerCanvas.toDataURL("image/jpeg", 0.95);
+      const footerJpg = footerCanvas.toDataURL("image/jpeg", 0.95);
+
+      for (let i = 0; i < pagesNeeded; i++) {
+        if (i > 0) pdf.addPage();
+
+        // Header (full width, hugging the top edge)
+        pdf.addImage(headerJpg, "JPEG", 0, 0, PAGE_W_MM, headerHmm);
+
+        // Body slice — cut a vertical strip out of the bodyCanvas
+        // and put it between header and footer. The last page slice
+        // may be shorter than sliceHeightPx (remainder of content).
+        const startY = i * sliceHeightPx;
+        const remaining = bodyCanvas.height - startY;
+        const thisSliceH = Math.min(sliceHeightPx, remaining);
+        if (thisSliceH > 0) {
+          const sliceCanvas = document.createElement("canvas");
+          sliceCanvas.width = bodyCanvas.width;
+          sliceCanvas.height = thisSliceH;
+          const ctx = sliceCanvas.getContext("2d");
+          if (ctx) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+            ctx.drawImage(
+              bodyCanvas,
+              0,
+              startY,
+              bodyCanvas.width,
+              thisSliceH,
+              0,
+              0,
+              bodyCanvas.width,
+              thisSliceH,
+            );
+          }
+          const sliceHmm = (thisSliceH * PAGE_W_MM) / bodyCanvas.width;
+          pdf.addImage(
+            sliceCanvas.toDataURL("image/jpeg", 0.95),
+            "JPEG",
+            0,
+            headerHmm,
+            PAGE_W_MM,
+            sliceHmm,
+          );
+        }
+
+        // Footer (full width, hugging the bottom edge)
+        pdf.addImage(
+          footerJpg,
+          "JPEG",
+          0,
+          PAGE_H_MM - footerHmm,
+          PAGE_W_MM,
+          footerHmm,
+        );
+      }
+
       pdf.save(filename);
 
       setSavedMsg(`Downloaded ${filename}`);
