@@ -294,19 +294,19 @@ export default function TemplatesPage() {
                   {items.length} template{items.length === 1 ? "" : "s"}
                 </span>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {items.map((t) => {
+              {/* Compact vertical list — title-only rows. Click any row
+                  to open its editor; grab the ⋮⋮ handle and drag to
+                  reorder. Same drag-drop persistence as before, just
+                  a denser presentation. */}
+              <ul className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+                {items.map((t, idx) => {
                   const isDragging = dragId === t.id;
                   const isDragOver = overId === t.id && dragId !== null && dragId !== t.id;
                   return (
-                    <div
+                    <li
                       key={t.id}
                       draggable
                       onDragStart={(e) => {
-                        // Mark the source. setData also lets us recover
-                        // the id on drop in case dragId state is stale
-                        // (shouldn't happen in a single React tree, but
-                        // belt-and-braces).
                         e.dataTransfer.effectAllowed = "move";
                         e.dataTransfer.setData("text/template-id", String(t.id));
                         setDragId(t.id);
@@ -336,77 +336,74 @@ export default function TemplatesPage() {
                         setDragId(null);
                         setOverId(null);
                       }}
-                      className={`relative rounded-xl border bg-white dark:bg-slate-800 transition ${
-                        t.active
-                          ? "border-slate-200 dark:border-slate-700"
-                          : "border-slate-200 dark:border-slate-700 opacity-60"
+                      className={`group flex items-center gap-2 px-3 py-2.5 transition ${
+                        idx === 0 ? "" : "border-t border-slate-100 dark:border-slate-700/60"
                       } ${
-                        isDragging
-                          ? "opacity-40 scale-[0.98]"
-                          : ""
+                        t.active ? "" : "opacity-60"
+                      } ${
+                        isDragging ? "opacity-40 bg-slate-50 dark:bg-slate-700/40" : ""
                       } ${
                         isDragOver
-                          ? "border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-400/40 dark:ring-indigo-500/40"
-                          : ""
-                      } hover:border-indigo-400 dark:hover:border-indigo-500 group`}
-                      title="Drag to reorder"
+                          ? "bg-indigo-50 dark:bg-indigo-950/30 ring-2 ring-inset ring-indigo-400/60"
+                          : "hover:bg-slate-50 dark:hover:bg-slate-700/30"
+                      }`}
+                      title="Drag to reorder · click to open"
                     >
-                      {/* Drag handle — visual cue that the card is
-                          movable. The whole card is the drag source
-                          (HTML5 limitation), but the handle anchors
-                          the affordance. */}
-                      <div className="absolute left-1.5 top-1.5 text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing select-none text-base leading-none">
+                      {/* Drag handle — the whole row is the drag source
+                          (HTML5 limitation), but the visible handle
+                          anchors the affordance. */}
+                      <span
+                        className="text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing select-none text-base leading-none px-1"
+                        aria-hidden
+                      >
                         ⋮⋮
-                      </div>
+                      </span>
 
                       <Link
                         href={`/admin/templates/${t.id}`}
                         draggable={false}
-                        className="block p-4 pl-7"
+                        className="flex flex-1 items-center gap-2 min-w-0"
                       >
-                        <div className="flex items-start justify-between gap-2 mb-1.5">
-                          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2 group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
-                            {t.title}
-                          </h3>
-                          {!t.active && (
-                            <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 rounded-full px-2 py-0.5 whitespace-nowrap">
-                              Off
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mb-2">
-                          {t.code}
-                          {t.channel !== "any" && (
-                            <> · {t.channel.toUpperCase()}</>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3 whitespace-pre-line">
-                          {t.body.length > 220
-                            ? t.body.slice(0, 220) + "…"
-                            : t.body}
-                        </p>
-                        <div className="mt-3 flex items-center justify-between text-[10px] text-slate-400">
-                          <span>
-                            Updated{" "}
-                            {new Date(t.updated_at).toLocaleDateString()}
+                        <span className="truncate text-sm font-medium text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                          {t.title}
+                        </span>
+                        {t.channel !== "any" && (
+                          <span className="hidden sm:inline-block text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
+                            {t.channel}
                           </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              void remove(t);
-                            }}
-                            className="text-rose-500 dark:text-rose-400 hover:underline"
-                          >
-                            Delete
-                          </button>
-                        </div>
+                        )}
+                        {!t.active && (
+                          <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 rounded-full px-2 py-0.5 whitespace-nowrap shrink-0">
+                            Off
+                          </span>
+                        )}
                       </Link>
-                    </div>
+
+                      {/* Right-side meta + delete button. Code + updated
+                          date stay visible always (small/subtle), Delete
+                          only shows on hover. */}
+                      <span className="hidden md:inline text-[10px] font-mono text-slate-400 dark:text-slate-500 shrink-0">
+                        {t.code}
+                      </span>
+                      <span className="hidden lg:inline text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
+                        {new Date(t.updated_at).toLocaleDateString()}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void remove(t);
+                        }}
+                        className="opacity-0 group-hover:opacity-100 transition rounded-md px-2 py-1 text-[11px] text-rose-500 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0"
+                        title="Delete this template"
+                      >
+                        Delete
+                      </button>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             </div>
           ))}
         </div>
