@@ -28,13 +28,17 @@ defmodule PayrollWeb.AdminTemplateController do
   @uploads_root System.get_env("UPLOADS_ROOT") || "/opt/payroll/uploads"
   @public_path_prefix "/uploads"
 
+  # PDF + image only. DOC / DOCX dropped 2026-06-04 because the
+  # client-side "Download as PDF" pipeline uses jsPDF, which can
+  # render text + image content into a PDF but cannot parse a
+  # Word document. Forcing PDF/image uploads keeps every attachment
+  # both previewable inline (View button) AND PDF-exportable
+  # without server-side LibreOffice or any conversion process.
   @allowed_attachment_mimes [
     "application/pdf",
     "image/jpeg",
     "image/png",
-    "image/webp",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    "image/webp"
   ]
 
   def index(%{assigns: %{scope: scope}} = conn, _params) do

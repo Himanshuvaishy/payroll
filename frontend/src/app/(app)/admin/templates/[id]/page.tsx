@@ -362,6 +362,25 @@ export default function TemplateEditPage({
       setAttachmentErr("File is over 10 MB — please use a smaller copy.");
       return;
     }
+    // Block DOCX/DOC up front so admins get instant feedback instead
+    // of the server's 400 response. Same allow-list as the backend's
+    // @allowed_attachment_mimes (PDF + images). DOCX dropped 2026-06-04
+    // because the always-PDF download pipeline uses jsPDF, which can
+    // render text + images into a PDF but cannot parse Word.
+    const ALLOWED = new Set([
+      "application/pdf",
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ]);
+    const mime = file.type || "";
+    if (!ALLOWED.has(mime)) {
+      setAttachmentErr(
+        "Only PDF and image files (JPG / PNG / WEBP) are accepted. " +
+          "If this is a DOCX, open it in Word and Save As PDF first, then upload that.",
+      );
+      return;
+    }
     setAttachmentBusy("uploading");
     try {
       const fd = new FormData();
@@ -384,6 +403,112 @@ export default function TemplateEditPage({
       setAttachmentErr(e instanceof Error ? e.message : "Upload failed");
     } finally {
       setAttachmentBusy("idle");
+    }
+  }
+
+  /** Always-PDF download. Three cases:
+   *
+   *  1. Original is already a PDF → fetch + save with .pdf filename.
+   *  2. Original is an image → fetch, wrap in a single-page jsPDF
+   *     (one image per page, scaled to fit A4 with a 24-pt margin),
+   *     save as <filename>.pdf.
+   *  3. Original is anything else (legacy DOCX uploaded before we
+   *     tightened the whitelist) → fall back to streaming the raw
+   *     file because we have no way to convert without server-side
+   *     LibreOffice (which we explicitly opted out of).
+   *
+   *  jsPDF approach copied verbatim from the task-manager codebase's
+   *  PDF_GENERATION_HOWTO — same package, same import-on-demand
+   *  pattern. Added 2026-06-04 per Himanshu's "always PDF" ask.
+   *
+   *  Named `downloadAttachmentAsPdf` to avoid collision with the
+   *  existing `downloadAsPdf` (which exports the rendered template
+   *  body — totally separate feature).
+   */
+  async function downloadAttachmentAsPdf(att: AttachmentMeta) {
+    setAttachmentErr(null);
+    try {
+      const baseName = att.filename.replace(/\.[^.]+$/, "") || "attachment";
+      const pdfName = `${baseName}.pdf`;
+
+      if (att.mime === "application/pdf") {
+        // Already a PDF — just trigger a download with the same
+        // filename. Using an anchor + click() keeps the request
+        // cookied (browser sends our auth cookie automatically).
+        const a = document.createElement("a");
+        a.href = att.path;
+        a.download = pdfName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        return;
+      }
+
+      if (att.mime.startsWith("image/")) {
+        const { jsPDF } = await import("jspdf");
+        // Load image into a data URL so jsPDF.addImage gets it
+        // regardless of CORS quirks on the upload host.
+        const res = await fetch(att.path, { credentials: "include" });
+        if (!res.ok) throw new Error("Could not fetch image for conversion.");
+        const blob = await res.blob();
+        const dataUrl: string = await new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result));
+          fr.onerror = () => reject(new Error("Image read failed."));
+          fr.readAsDataURL(blob);
+        });
+
+        // Measure the image so we can pick portrait vs landscape and
+        // scale-to-fit with a uniform margin.
+        const dims = await new Promise<{ w: number; h: number }>(
+          (resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+            img.onerror = () => reject(new Error("Image decode failed."));
+            img.src = dataUrl;
+          },
+        );
+
+        const orientation = dims.w > dims.h ? "landscape" : "portrait";
+        const pdf = new jsPDF({ unit: "pt", format: "a4", orientation });
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+        const margin = 24;
+        const maxW = pageW - margin * 2;
+        const maxH = pageH - margin * 2;
+        const scale = Math.min(maxW / dims.w, maxH / dims.h);
+        const drawW = dims.w * scale;
+        const drawH = dims.h * scale;
+        const x = (pageW - drawW) / 2;
+        const y = (pageH - drawH) / 2;
+
+        const format =
+          att.mime === "image/png"
+            ? "PNG"
+            : att.mime === "image/webp"
+              ? "WEBP"
+              : "JPEG";
+        pdf.addImage(dataUrl, format, x, y, drawW, drawH, undefined, "FAST");
+        pdf.save(pdfName);
+        return;
+      }
+
+      // Legacy DOCX (uploaded before the tightening) — no jsPDF path
+      // exists. Stream the raw file with its original extension so
+      // the admin can at least get it locally and Save-As-PDF in Word.
+      const a = document.createElement("a");
+      a.href = att.path;
+      a.download = att.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setAttachmentMsg(
+        "This is a legacy DOCX upload — downloaded as the original. " +
+          "Re-upload as PDF/image to enable always-PDF downloads.",
+      );
+      setTimeout(() => setAttachmentMsg(null), 6000);
+    } catch (e) {
+      setAttachmentErr(e instanceof Error ? e.message : "PDF download failed");
     }
   }
 
@@ -1070,6 +1195,7 @@ export default function TemplateEditPage({
             onPick={(f) => void uploadAttachment(f)}
             onRemove={() => void removeAttachment()}
             onView={() => setViewerOpen(true)}
+            onDownloadPdf={(att) => void downloadAttachmentAsPdf(att)}
           />
 
           {attachment && viewerOpen && (
@@ -1461,6 +1587,7 @@ function AttachmentPanel({
   onPick,
   onRemove,
   onView,
+  onDownloadPdf,
 }: {
   isNew: boolean;
   attachment: AttachmentMeta | null;
@@ -1470,6 +1597,7 @@ function AttachmentPanel({
   onPick: (file: File) => void;
   onRemove: () => void;
   onView: () => void;
+  onDownloadPdf: (att: AttachmentMeta) => void;
 }) {
   const [dragOver, setDragOver] = useState(false);
 
@@ -1496,7 +1624,7 @@ function AttachmentPanel({
           Attachment
         </span>
         <span className="text-[10px] text-slate-400">
-          PDF · JPG · PNG · WEBP · DOC · DOCX · max 10 MB
+          PDF · JPG · PNG · WEBP · max 10 MB · downloads always as PDF
         </span>
       </div>
 
@@ -1522,20 +1650,20 @@ function AttachmentPanel({
                 👁 View
               </button>
             )}
-            <a
-              href={attachment.path}
-              download={attachment.filename}
+            <button
+              type="button"
+              onClick={() => onDownloadPdf(attachment)}
               className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600"
-              title="Download this file to attach manually when sending"
+              title="Download as PDF — images wrap inside a PDF page, PDFs stream as-is"
             >
-              ⬇ Download
-            </a>
+              ⬇ Download as PDF
+            </button>
             <label className="cursor-pointer rounded-md border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/30 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/50">
               ↻ Replace
               <input
                 type="file"
                 className="hidden"
-                accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,application/pdf,image/jpeg,image/png,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
                 onChange={(e) => handleFile(e.target.files?.[0])}
                 disabled={busy !== "idle"}
               />
@@ -1578,7 +1706,7 @@ function AttachmentPanel({
           <input
             type="file"
             className="hidden"
-            accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,application/pdf,image/jpeg,image/png,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
             onChange={(e) => handleFile(e.target.files?.[0])}
             disabled={busy !== "idle"}
           />
