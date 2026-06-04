@@ -44,8 +44,12 @@ defmodule PayrollWeb.AdminTemplateController do
       json(conn, %{
         data: Enum.map(Templates.list(scope), &render_template/1),
         meta: %{
-          # Built-in starters + any custom categories the admin
-          # created via "+ New category" on the template form.
+          # Built-in starters + any custom teams/categories the
+          # admin created via "+ New team" / "+ New category" on
+          # the template form. Frontend uses `teams` for the top-
+          # level filter row and `categories` for the sub-category
+          # row that drills down inside a selected team.
+          teams: Templates.list_teams(scope),
           categories: Templates.list_categories(scope),
           channels: Template.channels()
         }
@@ -288,6 +292,7 @@ defmodule PayrollWeb.AdminTemplateController do
       id: t.id,
       code: t.code,
       title: t.title,
+      team: t.team || "kitchen_team",
       category: t.category,
       body: t.body,
       channel: t.channel,

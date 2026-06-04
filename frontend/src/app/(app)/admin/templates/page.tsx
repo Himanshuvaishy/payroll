@@ -22,6 +22,11 @@ type Template = {
   id: number;
   code: string;
   title: string;
+  // Two-level hierarchy: team is the top-level bucket
+  // (kitchen_team / tech / custom), category is the sub-bucket
+  // within (joining / trial / exit / outreach / candidate /
+  // verification / other / custom). Added 2026-06-04.
+  team: string;
   category: string;
   body: string;
   channel: string;
@@ -32,6 +37,7 @@ type Template = {
 };
 
 type Meta = {
+  teams: string[];
   categories: string[];
   channels: string[];
 };
@@ -98,7 +104,13 @@ export default function TemplatesPage() {
     me?.role === "owner" || me?.role === "admin" || me?.role === "hr";
 
   const [templates, setTemplates] = useState<Template[]>([]);
-  const [meta, setMeta] = useState<Meta>({ categories: [], channels: [] });
+  const [meta, setMeta] = useState<Meta>({ teams: [], categories: [], channels: [] });
+  // Two-level filter state. `teamFilter` is the top-level bucket
+  // (kitchen_team / tech / "all"). `filter` is the sub-category
+  // within (joining / trial / etc. / "all"). When teamFilter
+  // changes we reset the sub-filter to "all" so the admin always
+  // sees the full slice of the team they just clicked into.
+  const [teamFilter, setTeamFilter] = useState<string>("all");
   const [filter, setFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [listLoading, setListLoading] = useState(true);
@@ -203,6 +215,7 @@ export default function TemplatesPage() {
   }
 
   const filtered = templates.filter((t) => {
+    if (teamFilter !== "all" && t.team !== teamFilter) return false;
     if (filter !== "all" && t.category !== filter) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -223,40 +236,49 @@ export default function TemplatesPage() {
         subtitle="Reusable messages for onboarding, trials, resignations, cold outreach, and more. Edit once — use everywhere. Placeholders like {{employee.name}} get replaced with real data when you send."
       />
 
+      {/* Two-level filter UI. Top row: team chips (Kitchen Team /
+          Tech / any custom). Bottom row: sub-category chips inside
+          the SELECTED team. Both rows skip empty-count chips so we
+          don't show "Candidate (0)" if the current team has none. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => setFilter("all")}
+            onClick={() => {
+              setTeamFilter("all");
+              setFilter("all");
+            }}
             className={`text-xs rounded-full border px-3 py-1.5 transition ${
-              filter === "all"
+              teamFilter === "all"
                 ? "bg-indigo-500 text-white border-indigo-500"
                 : "border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             }`}
           >
             All ({templates.length})
           </button>
-          {meta.categories.map((cat) => {
-            const count = templates.filter((t) => t.category === cat).length;
-            // Show every category — even empty ones — so admins can see
-            // the category exists and click in to add the first template.
-            // Empty chips render slightly dimmer to keep the row scannable.
-            const isEmpty = count === 0;
-            return (
-              <button
-                key={cat}
-                onClick={() => setFilter(cat)}
-                className={`text-xs rounded-full border px-3 py-1.5 transition ${
-                  filter === cat
-                    ? "bg-indigo-500 text-white border-indigo-500"
-                    : `border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 ${
-                        isEmpty ? "opacity-60" : ""
-                      }`
-                }`}
-              >
-                {labelFor(cat)} ({count})
-              </button>
-            );
-          })}
+          {meta.teams
+            .filter((team) => templates.some((t) => t.team === team))
+            .map((team) => {
+              const count = templates.filter((t) => t.team === team).length;
+              const active = teamFilter === team;
+              return (
+                <button
+                  key={team}
+                  onClick={() => {
+                    // Picking a new team resets the sub-cat filter so
+                    // the admin always lands on the full team view first.
+                    setTeamFilter(team);
+                    setFilter("all");
+                  }}
+                  className={`text-xs rounded-full border px-3 py-1.5 transition ${
+                    active
+                      ? "bg-indigo-500 text-white border-indigo-500"
+                      : "border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {labelFor(team)} ({count})
+                </button>
+              );
+            })}
         </div>
         <Link
           href="/admin/templates/new"
@@ -265,6 +287,48 @@ export default function TemplatesPage() {
           + New template
         </Link>
       </div>
+
+      {/* Sub-category row — only shown when a single team is selected.
+          Renders the categories actually IN USE within that team so
+          the row never says "(0)". Click a chip to narrow further. */}
+      {teamFilter !== "all" && (() => {
+        const inTeam = templates.filter((t) => t.team === teamFilter);
+        const subs = Array.from(new Set(inTeam.map((t) => t.category))).sort();
+        if (subs.length <= 1) return null; // nothing useful to filter
+        return (
+          <div className="flex flex-wrap items-center gap-2 -mt-1">
+            <span className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              ↳ {labelFor(teamFilter)}:
+            </span>
+            <button
+              onClick={() => setFilter("all")}
+              className={`text-[11px] rounded-full border px-2.5 py-1 transition ${
+                filter === "all"
+                  ? "bg-indigo-500 text-white border-indigo-500"
+                  : "border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              }`}
+            >
+              All ({inTeam.length})
+            </button>
+            {subs.map((cat) => {
+              const count = inTeam.filter((t) => t.category === cat).length;
+              return (
+                <button
+                  key={cat}
+                  onClick={() => setFilter(cat)}
+                  className={`text-[11px] rounded-full border px-2.5 py-1 transition ${
+                    filter === cat
+                      ? "bg-indigo-500 text-white border-indigo-500"
+                      : "border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {labelFor(cat)} ({count})
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       <input
         type="search"
@@ -372,19 +436,32 @@ export default function TemplatesPage() {
                   ⋮⋮
                 </span>
 
-                {/* Category pill replaces the dropped section header —
-                    same color tones as before so the visual grouping
-                    still reads at a glance even though the list is
-                    flat. Click filters the list to that category. */}
+                {/* Team pill (top-level bucket) — colored chip, click
+                    to filter the list to that team. Sub-category pill
+                    sits right after it for the within-team bucket. */}
                 <button
                   type="button"
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
+                    setTeamFilter(t.team);
+                    setFilter("all");
+                  }}
+                  className={`hidden sm:inline-flex shrink-0 text-[9px] font-bold uppercase tracking-wider rounded-full border px-2 py-0.5 ${toneFor(t.team)} hover:opacity-80`}
+                  title={`Filter to ${labelFor(t.team)} templates`}
+                >
+                  {labelFor(t.team)}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setTeamFilter(t.team);
                     setFilter(t.category);
                   }}
-                  className={`hidden sm:inline-flex shrink-0 text-[9px] font-bold uppercase tracking-wider rounded-full border px-2 py-0.5 ${toneFor(t.category)} hover:opacity-80`}
-                  title={`Filter to ${labelFor(t.category)} templates`}
+                  className={`hidden md:inline-flex shrink-0 text-[9px] font-semibold uppercase tracking-wider rounded-full border px-2 py-0.5 border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700`}
+                  title={`Filter to ${labelFor(t.category)} inside ${labelFor(t.team)}`}
                 >
                   {labelFor(t.category)}
                 </button>

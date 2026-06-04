@@ -1030,9 +1030,8 @@ export default function EmployeeDetailPage({
                     </span>
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    KYC + verification checklist. Use the toggle to mark
-                    a row not-required if it doesn&apos;t apply (e.g. fresher
-                    with no salary slip).
+                    Upload your documents here to maintain a centralized
+                    record for verification and future reference.
                   </p>
                 </div>
                 <span className="text-xs text-slate-500">

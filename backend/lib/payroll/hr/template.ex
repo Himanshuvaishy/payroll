@@ -30,6 +30,17 @@ defmodule Payroll.HR.Template do
   schema "hr_templates" do
     field :code, :string
     field :title, :string
+    # Top-level bucket: "kitchen_team" / "tech" / any custom team
+    # admin creates. Empty string is invalid — every template must
+    # belong to a team. Free-form text in the same lowercase-snake-
+    # case shape as :category (validated identically below). Added
+    # 2026-06-04 for the two-level Team → Sub-category hierarchy.
+    field :team, :string, default: "kitchen_team"
+    # Within-team sub-category: "joining" / "trial" / "exit" /
+    # "outreach" / "candidate" / "verification" / "other" / or
+    # admin-created custom value. Reused across teams (a Kitchen
+    # Team template and a Tech template can both be category
+    # "outreach").
     field :category, :string
     field :body, :string
     field :channel, :string, default: "any"
@@ -65,6 +76,7 @@ defmodule Payroll.HR.Template do
       :company_id,
       :code,
       :title,
+      :team,
       :category,
       :body,
       :channel,
@@ -75,11 +87,16 @@ defmodule Payroll.HR.Template do
       :attachment_size_bytes,
       :sort_order
     ])
-    |> validate_required([:company_id, :code, :title, :category, :body])
-    # Categories are open-ended (custom values allowed) — just enforce
-    # the lowercase-snake-case shape so the URL/filter chip stays
-    # safe. Built-in values still pass; the admin can add their own
-    # ("announcement", "warning", etc.) via the template form.
+    |> validate_required([:company_id, :code, :title, :team, :category, :body])
+    # Teams + categories are both open-ended (custom values allowed)
+    # — just enforce the lowercase-snake-case shape so the URL/
+    # filter chip stays safe. Built-in values still pass; the admin
+    # can add their own ("announcement", "warning", etc.) via the
+    # template form.
+    |> validate_format(:team, @category_format,
+      message: "lowercase letters / numbers / underscores / hyphens only"
+    )
+    |> validate_length(:team, min: 2, max: 60)
     |> validate_format(:category, @category_format,
       message: "lowercase letters / numbers / underscores / hyphens only"
     )

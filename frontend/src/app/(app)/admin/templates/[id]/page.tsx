@@ -18,6 +18,7 @@ type Template = {
   id: number;
   code: string;
   title: string;
+  team: string;
   category: string;
   body: string;
   channel: string;
@@ -197,6 +198,15 @@ export default function TemplateEditPage({
   const [form, setForm] = useState({
     code: "",
     title: "",
+    // Two-level: every template belongs to a `team` (top-level
+    // bucket like Kitchen Team / Tech) AND a `category` (sub-bucket
+    // like Joining / Trial / Exit). Both are free-form strings the
+    // admin can create via the "+ New …" affordance below each
+    // dropdown. Default `team` to "" for new templates so the
+    // sequential prompt fires — "pick a team, THEN a sub-category".
+    // For existing templates the load effect overwrites both fields
+    // with the saved row values, so this only affects /new.
+    team: "" as string,
     category: "joining" as string,
     channel: "any" as string,
     body: "",
@@ -213,13 +223,19 @@ export default function TemplateEditPage({
   const [categories, setCategories] = useState<string[]>(
     Object.keys(BUILTIN_CATEGORY_LABELS),
   );
-  // "+ New category" inline editor state. When true, the dropdown
-  // hides and we show a text input + Save button. Adding a category
-  // simply appends to local state and sets form.category — backend
-  // doesn't need a separate "create category" endpoint because the
-  // category is stored as a free-form string on the template itself.
+  // Teams dropdown — same loader pattern as categories. Seeded with
+  // the two defaults (Kitchen Team / Tech) until the fetch returns.
+  const [teams, setTeams] = useState<string[]>(["kitchen_team", "tech"]);
+  // "+ New category" / "+ New team" inline editor state. When true,
+  // the dropdown hides and we show a text input + Save button.
+  // Adding a value simply appends to local state and sets form.X —
+  // backend doesn't need a separate "create category/team" endpoint
+  // because both are stored as free-form strings on the template
+  // itself.
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategoryDraft, setNewCategoryDraft] = useState("");
+  const [addingTeam, setAddingTeam] = useState(false);
+  const [newTeamDraft, setNewTeamDraft] = useState("");
   // Attachment is its own piece of state — fully separate from the
   // `form` map because uploads commit immediately (no need to wait
   // for the user to hit Save). null = no attachment.
@@ -242,28 +258,49 @@ export default function TemplateEditPage({
     if (!canManage) router.replace("/dashboard");
   }, [loading, canManage, router]);
 
-  // Fetch the full category list (built-ins + any custom categories
-  // this tenant has created) so the dropdown matches what's already
-  // in use. The /admin/templates index returns this as meta.categories.
+  // Fetch the full team + category list (built-ins + any custom
+  // values this tenant has created) so the dropdowns match what's
+  // already in use. /admin/templates index returns these in
+  // meta.teams and meta.categories.
   useEffect(() => {
     if (!canManage) return;
     void (async () => {
       try {
-        const r = await api<{ meta?: { categories?: string[] } }>("/admin/templates");
+        const r = await api<{ meta?: { teams?: string[]; categories?: string[] } }>(
+          "/admin/templates",
+        );
         if (r.meta?.categories?.length) {
-          // Preserve insertion order from the backend (alphabetical),
-          // but ensure built-ins are present even if no template
-          // currently uses one.
           const builtins = Object.keys(BUILTIN_CATEGORY_LABELS);
           const merged = Array.from(new Set([...builtins, ...r.meta.categories]));
           merged.sort();
           setCategories(merged);
         }
+        if (r.meta?.teams?.length) {
+          const merged = Array.from(new Set(["kitchen_team", "tech", ...r.meta.teams]));
+          merged.sort();
+          setTeams(merged);
+        }
       } catch {
-        // Non-fatal — fall back to the built-ins seeded at useState init.
+        // Non-fatal — fall back to the seeded defaults.
       }
     })();
   }, [canManage]);
+
+  function commitNewTeam() {
+    const slug = slugifyCategory(newTeamDraft);
+    if (!slug) {
+      setAddingTeam(false);
+      setNewTeamDraft("");
+      return;
+    }
+    setTeams((prev) => {
+      if (prev.includes(slug)) return prev;
+      return [...prev, slug].sort();
+    });
+    setForm((f) => ({ ...f, team: slug }));
+    setAddingTeam(false);
+    setNewTeamDraft("");
+  }
 
   function commitNewCategory() {
     const slug = slugifyCategory(newCategoryDraft);
@@ -289,6 +326,7 @@ export default function TemplateEditPage({
         setForm({
           code: r.data.code,
           title: r.data.title,
+          team: r.data.team || "kitchen_team",
           category: r.data.category,
           channel: r.data.channel,
           body: r.data.body,
@@ -373,6 +411,10 @@ export default function TemplateEditPage({
 
     if (!form.title.trim() || !form.body.trim() || !form.code.trim()) {
       setErr("Code, title, and body are required.");
+      return;
+    }
+    if (!form.team || !form.team.trim()) {
+      setErr("Pick a team (Kitchen Team / Tech / +New) before saving.");
       return;
     }
 
@@ -793,10 +835,90 @@ export default function TemplateEditPage({
             </span>
           </label>
 
+          <label className="block">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+              Team *
+            </span>
+            {addingTeam ? (
+              <div className="mt-1 flex items-center gap-1">
+                <input
+                  autoFocus
+                  type="text"
+                  value={newTeamDraft}
+                  onChange={(e) => setNewTeamDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      commitNewTeam();
+                    } else if (e.key === "Escape") {
+                      setAddingTeam(false);
+                      setNewTeamDraft("");
+                    }
+                  }}
+                  placeholder="e.g. Tech, Marketing, Ops"
+                  className={inputCls + " flex-1"}
+                />
+                <button
+                  type="button"
+                  onClick={commitNewTeam}
+                  className="rounded-md bg-indigo-500 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-400"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingTeam(false);
+                    setNewTeamDraft("");
+                  }}
+                  className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : (
+              <select
+                value={form.team}
+                onChange={(e) => {
+                  if (e.target.value === "__new__") {
+                    setAddingTeam(true);
+                    return;
+                  }
+                  setForm({ ...form, team: e.target.value });
+                }}
+                className={inputCls + " mt-1"}
+                required
+              >
+                <option value="" disabled>
+                  — Pick a team —
+                </option>
+                {Array.from(new Set([...teams, form.team]))
+                  .filter(Boolean)
+                  .sort()
+                  .map((t) => (
+                    <option key={t} value={t}>
+                      {categoryLabel(t)}
+                    </option>
+                  ))}
+                <option value="__new__">＋ New team…</option>
+              </select>
+            )}
+            <span className="mt-1 block text-[10px] text-slate-500">
+              Top-level bucket (e.g. Kitchen Team, Tech). Pick <span className="font-medium">＋ New team…</span> to create one.
+            </span>
+          </label>
+
+          {/* Sub-category section appears only AFTER a team is
+              picked — sequential flow per Himanshu's request:
+              "when creating two category only then it will ask
+              subcategory while choosing any one". For an existing
+              template being edited, team is already set so this
+              renders immediately. */}
+          {form.team && form.team.trim() !== "" && (
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
               <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                Category *
+                Sub-category in <span className="text-indigo-600 dark:text-indigo-400 normal-case font-semibold">{categoryLabel(form.team)}</span> *
               </span>
               {addingCategory ? (
                 <div className="mt-1 flex items-center gap-1">
@@ -891,6 +1013,16 @@ export default function TemplateEditPage({
               </select>
             </label>
           </div>
+          )}
+
+          {/* Hint when no team is picked yet — tells the admin what
+              comes next instead of an empty space. Shown only on
+              brand-new templates because edits always have a team. */}
+          {(!form.team || form.team.trim() === "") && (
+            <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50/50 dark:bg-slate-800/30 px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
+              👆 Pick a team above to see its sub-category options.
+            </div>
+          )}
 
           <label className="block">
             <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">

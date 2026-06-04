@@ -20,15 +20,40 @@ defmodule Payroll.HR.Templates do
     company_id = Scope.company_id(scope)
 
     # Order: admin-defined sort_order first (drag-drop on
-    # /admin/templates), then category to keep section grouping
-    # stable, then title as the deterministic tiebreaker. Title-
-    # alphabetical fallback survives if two rows happened to be
-    # saved with the same sort_order (e.g. seed data).
+    # /admin/templates), then team to keep team grouping
+    # together, then category, then title. Stable across reloads.
     from(t in Template,
       where: t.company_id == ^company_id,
-      order_by: [asc: t.sort_order, asc: t.category, asc: t.title]
+      order_by: [asc: t.sort_order, asc: t.team, asc: t.category, asc: t.title]
     )
     |> Repo.all()
+  end
+
+  @doc """
+  Distinct teams in use by this tenant — top-level bucket for the
+  two-level filter row on /admin/templates. Same shape as
+  list_categories/1: built-in seeds + whatever custom teams admin
+  has created, alphabetic.
+  """
+  def list_teams(%Scope{} = scope) do
+    company_id = Scope.company_id(scope)
+
+    existing =
+      from(t in Template,
+        where: t.company_id == ^company_id and not is_nil(t.team) and t.team != "",
+        select: t.team,
+        distinct: true
+      )
+      |> Repo.all()
+
+    # Seed defaults so a brand-new tenant sees a useful picker on
+    # the very first template they create.
+    ["kitchen_team", "tech"]
+    |> Kernel.++(existing)
+    |> Enum.filter(&is_binary/1)
+    |> Enum.map(&String.downcase/1)
+    |> Enum.uniq()
+    |> Enum.sort()
   end
 
   @doc """
