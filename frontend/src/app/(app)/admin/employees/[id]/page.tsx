@@ -884,33 +884,48 @@ export default function EmployeeDetailPage({
           const submitted = requiredKinds.filter((k) => docByKind.has(k)).length;
           const remaining = requiredKinds.length - submitted;
 
-          // Build the row list: every required kind first (uploaded
-          // or missing), then exempted kinds (so admin can revert),
-          // then any extra docs that don't belong to a required kind
-          // (legacy id_proof, "other" uploads).
+          // Row order (2026-06-04 per admin feedback): all uploaded
+          // rows on top first, then "Not uploaded" placeholders, then
+          // exempted rows, then any extra non-required uploads. Within
+          // each group we preserve REQUIRED_DOC_KINDS canonical order
+          // so PAN comes before Aadhaar etc.
           type Row =
             | { type: "uploaded"; kind: string; doc: EmployeeDoc }
             | { type: "missing"; kind: string }
             | { type: "exempted"; kind: string }
             | { type: "extra"; doc: EmployeeDoc };
-          const rows: Row[] = [];
+          const uploadedRows: Row[] = [];
+          const missingRows: Row[] = [];
+          const exemptedRows: Row[] = [];
           for (const k of REQUIRED_DOC_KINDS) {
             if (excluded.includes(k)) {
-              rows.push({ type: "exempted", kind: k });
+              exemptedRows.push({ type: "exempted", kind: k });
             } else if (docByKind.has(k)) {
-              rows.push({ type: "uploaded", kind: k, doc: docByKind.get(k)! });
+              uploadedRows.push({
+                type: "uploaded",
+                kind: k,
+                doc: docByKind.get(k)!,
+              });
             } else {
-              rows.push({ type: "missing", kind: k });
+              missingRows.push({ type: "missing", kind: k });
             }
           }
           // Uploaded docs whose kind isn't in REQUIRED_DOC_KINDS
-          // (e.g. "other", legacy "id_proof"). Show at the bottom so
-          // admin can View/Delete them too.
+          // (e.g. "other", legacy "id_proof"). Show at the very
+          // bottom under the exempted group so admin can still
+          // View/Delete them.
+          const extraRows: Row[] = [];
           for (const d of docs) {
             if (!REQUIRED_DOC_KINDS.includes(d.kind)) {
-              rows.push({ type: "extra", doc: d });
+              extraRows.push({ type: "extra", doc: d });
             }
           }
+          const rows: Row[] = [
+            ...uploadedRows,
+            ...extraRows,
+            ...missingRows,
+            ...exemptedRows,
+          ];
 
           // Flat list of viewable docs (uploaded + extras) — drives the
           // modal's Prev/Next navigation.
