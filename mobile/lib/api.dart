@@ -22,6 +22,15 @@ class Api {
   Api._();
   static final Api instance = Api._();
 
+  /// Wired in `main()` after Auth.bootstrap. Fires whenever any
+  /// auth-required request returns 401 — the backend has either
+  /// expired the token or deactivated the user. The hook clears the
+  /// in-memory `Me`, stashes an optional sign-out reason for the
+  /// login screen, and forces the router back to /login.
+  /// Added 2026-06-04 alongside the ex-employee block so a status
+  /// flip in the admin UI evicts the live session within one tap.
+  static Future<void> Function(String? reason)? onUnauthorized;
+
   Future<String?> token() async {
     final p = await SharedPreferences.getInstance();
     return p.getString(_kToken);
@@ -182,6 +191,23 @@ class Api {
       msg = (body['message'] as String?) ?? (body['error'] as String?) ?? msg;
       code = body['error'] as String?;
     }
+
+    // 401 = either the token is stale OR the user was deactivated since
+    // the last request. Either way we want the live session evicted —
+    // fire the global hook (registered in main.dart). We pass a reason
+    // ONLY when the backend tagged this as account_disabled so the login
+    // screen can explain what happened; a plain stale token gets a
+    // quiet redirect instead. Fire-and-forget — the request still
+    // throws below so the caller's try/catch fires normally.
+    if (r.statusCode == 401) {
+      final reason = code == 'account_disabled' ? msg : null;
+      final cb = Api.onUnauthorized;
+      if (cb != null) {
+        // ignore: discarded_futures
+        cb(reason);
+      }
+    }
+
     throw ApiException(msg, status: r.statusCode, code: code);
   }
 }

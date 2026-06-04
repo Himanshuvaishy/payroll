@@ -65,6 +65,20 @@ export default function HomePage() {
     if (!loading && me) router.replace("/dashboard");
   }, [loading, me, router]);
 
+  // If we just got bounced here because the backend revoked our session
+  // (admin flipped status from "active" to "terminated"), show the
+  // reason instead of staying silent. The api helper stashes the
+  // message in sessionStorage right before forcing the redirect.
+  // Added 2026-06-04 alongside the ex-employee block.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const reason = sessionStorage.getItem("payroll_signout_reason");
+    if (reason) {
+      setErr(reason);
+      sessionStorage.removeItem("payroll_signout_reason");
+    }
+  }, []);
+
   // Resend cooldown countdown
   useEffect(() => {
     if (cooldown <= 0) return;

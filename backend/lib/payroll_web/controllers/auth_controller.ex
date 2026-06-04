@@ -130,14 +130,30 @@ defmodule PayrollWeb.AuthController do
       true ->
         case Accounts.authenticate_by_identifier(identifier, password) do
           {:ok, user} ->
-            memberships = Accounts.list_user_memberships(user.id)
-            token = Accounts.generate_user_token(user)
+            # Ex-employees (status != "active" on every employee row, or
+            # all memberships revoked) are denied — even if the password
+            # is valid. Same response shape as a bad password so the API
+            # surface stays simple, but a distinct `error` code lets the
+            # frontend show a helpful "your account was deactivated"
+            # message instead of "wrong password". Added 2026-06-04.
+            if Accounts.user_active?(user) do
+              memberships = Accounts.list_user_memberships(user.id)
+              token = Accounts.generate_user_token(user)
 
-            json(conn, %{
-              token: token,
-              user: render_user(user),
-              memberships: Enum.map(memberships, &render_membership/1)
-            })
+              json(conn, %{
+                token: token,
+                user: render_user(user),
+                memberships: Enum.map(memberships, &render_membership/1)
+              })
+            else
+              conn
+              |> put_status(:unauthorized)
+              |> json(%{
+                error: "account_disabled",
+                message:
+                  "Your account is no longer active. Please contact your admin if this is unexpected."
+              })
+            end
 
           {:error, _} ->
             conn
@@ -158,51 +174,76 @@ defmodule PayrollWeb.AuthController do
 
       true ->
         user = Accounts.get_user_by_phone(normalized)
-        email = user && user.email
-        name = user && user.name
 
-        case OtpStore.request(normalized) do
-          {:ok, code} ->
-            Logger.info("[OTP] phone=#{normalized} known_user=#{!!user}")
-
-            case deliver_otp(email, normalized, name, code) do
-              {:ok, channels} ->
-                json(conn, %{sent: true, channels: channels, known_user: !!user})
-
-              {:error, :no_channel} ->
-                conn
-                |> put_status(:service_unavailable)
-                |> json(%{
-                  error: "no_delivery_channel",
-                  message:
-                    "Couldn't deliver the code (SMS isn't configured). Try again later."
-                })
-
-              # Catch-all for upstream SMS-provider failures (Twilio 401,
-              # rate limit, network blip, invalid sender, etc.). Previously
-              # these crashed with a CaseClauseError → 500 "Internal Server
-              # Error" → users blocked from signing in. Now respond with a
-              # plain 503 so the client can show a meaningful message.
-              {:error, reason} ->
-                Logger.error("[OTP] SMS delivery failed: #{inspect(reason)}")
-
-                conn
-                |> put_status(:service_unavailable)
-                |> json(%{
-                  error: "sms_delivery_failed",
-                  message:
-                    "We couldn't send the code right now. Please try again in a minute or use your email + password."
-                })
-            end
-
-          {:error, :rate_limited} ->
+        cond do
+          # Deactivated employee: don't send the code. We do return the
+          # same `account_disabled` 401 we use elsewhere so the client can
+          # show "your account was deactivated". Note: this is _slightly_
+          # less paranoid than the "always say sent" approach, because it
+          # tells an attacker the phone is in our DB. We accept that
+          # trade-off — same trade-off `login` makes — because the
+          # alternative ("just say sent and never deliver") is worse UX
+          # for legitimate ex-employees who'd otherwise wait for a code
+          # that never arrives. Added 2026-06-04.
+          user && not Accounts.user_active?(user) ->
             conn
-            |> put_status(:too_many_requests)
+            |> put_status(:unauthorized)
             |> json(%{
-              error: "rate_limited",
-              message: "Please wait a moment before requesting another code."
+              error: "account_disabled",
+              message:
+                "Your account is no longer active. Please contact your admin if this is unexpected."
+            })
+
+          true ->
+            do_otp_request(conn, normalized, user)
+        end
+    end
+  end
+
+  defp do_otp_request(conn, normalized, user) do
+    email = user && user.email
+    name = user && user.name
+
+    case OtpStore.request(normalized) do
+      {:ok, code} ->
+        Logger.info("[OTP] phone=#{normalized} known_user=#{!!user}")
+
+        case deliver_otp(email, normalized, name, code) do
+          {:ok, channels} ->
+            json(conn, %{sent: true, channels: channels, known_user: !!user})
+
+          {:error, :no_channel} ->
+            conn
+            |> put_status(:service_unavailable)
+            |> json(%{
+              error: "no_delivery_channel",
+              message: "Couldn't deliver the code (SMS isn't configured). Try again later."
+            })
+
+          # Catch-all for upstream SMS-provider failures (Twilio 401,
+          # rate limit, network blip, invalid sender, etc.). Previously
+          # these crashed with a CaseClauseError → 500 "Internal Server
+          # Error" → users blocked from signing in. Now respond with a
+          # plain 503 so the client can show a meaningful message.
+          {:error, reason} ->
+            Logger.error("[OTP] SMS delivery failed: #{inspect(reason)}")
+
+            conn
+            |> put_status(:service_unavailable)
+            |> json(%{
+              error: "sms_delivery_failed",
+              message:
+                "We couldn't send the code right now. Please try again in a minute or use your email + password."
             })
         end
+
+      {:error, :rate_limited} ->
+        conn
+        |> put_status(:too_many_requests)
+        |> json(%{
+          error: "rate_limited",
+          message: "Please wait a moment before requesting another code."
+        })
     end
   end
 
@@ -217,6 +258,18 @@ defmodule PayrollWeb.AuthController do
     existing_user = Accounts.get_user_by_phone(normalized)
 
     cond do
+      existing_user && not Accounts.user_active?(existing_user) ->
+        # Defense in depth: even if the otp_request slip-up issued a
+        # code, the verify step refuses to mint a token for a
+        # deactivated account. Added 2026-06-04.
+        conn
+        |> put_status(:unauthorized)
+        |> json(%{
+          error: "account_disabled",
+          message:
+            "Your account is no longer active. Please contact your admin if this is unexpected."
+        })
+
       existing_user ->
         case OtpStore.verify(normalized, code) do
           {:ok, _} ->

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'api.dart';
 import 'auth.dart';
 import 'i18n.dart';
 import 'screens/compliance.dart';
@@ -17,6 +18,16 @@ import 'theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Global 401 hook: any auth-required request that comes back 401
+  // (stale token OR backend has marked this account inactive) forces
+  // the live session out. Wired before bootstrap because bootstrap
+  // itself can trigger a 401 on /me. Added 2026-06-04 alongside the
+  // ex-employee block.
+  Api.onUnauthorized = (reason) async {
+    await Auth.instance.forceSignOut(reason: reason);
+  };
+
   await Auth.instance.bootstrap();
   await I18n.instance.load();
   await ThemeNotifier.instance.bootstrap();

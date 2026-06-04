@@ -148,6 +148,41 @@ defmodule Payroll.Accounts do
     |> Repo.all()
   end
 
+  @doc """
+  Is this user still allowed to use the app?
+
+  Returns true when the user has at least one ACTIVE membership where
+  the corresponding employee row (if it exists) has status="active".
+  Owners typically have no employee row — we allow them through on
+  membership.active alone.
+
+  Returns false when:
+    - All memberships are revoked, OR
+    - Every membership's employee row is inactive/resigned/terminated.
+
+  Used by:
+    * AuthController.login + otp_request — refuse to issue a token
+    * Plugs.Authenticate — invalidate live sessions every request
+  Added 2026-06-04 per Himanshu: "ex-employee must not be able to log
+  in via mobile or email, and existing sessions should auto sign-out".
+  """
+  def user_active?(%User{id: user_id}), do: user_active?(user_id)
+
+  def user_active?(user_id) when is_integer(user_id) do
+    q =
+      from m in Membership,
+        left_join: e in Payroll.HR.Employee,
+          on: e.user_id == m.user_id and e.company_id == m.company_id,
+        where:
+          m.user_id == ^user_id and m.active == true and
+            (is_nil(e.id) or e.status == "active"),
+        select: count(m.id)
+
+    (Repo.one(q) || 0) > 0
+  end
+
+  def user_active?(_), do: false
+
   def get_membership(company_id, user_id) do
     Repo.get_by(Membership, company_id: company_id, user_id: user_id)
   end

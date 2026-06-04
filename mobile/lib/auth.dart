@@ -82,10 +82,36 @@ class Auth extends ChangeNotifier {
 
   Me? _me;
   bool _loading = true;
+  // One-shot message displayed on the login screen the next time it
+  // builds. Populated when the backend evicts the session (admin
+  // toggled status from "active" to "terminated"). Cleared by the
+  // login screen after rendering. Lives in-memory only — a true
+  // reboot just shows the regular login form. Added 2026-06-04.
+  String? _signoutReason;
 
   Me? get me => _me;
   bool get loading => _loading;
   bool get signedIn => _me != null;
+  String? get signoutReason => _signoutReason;
+
+  /// Pop the saved "we kicked you out because…" message. Call this
+  /// from the login screen's initState; the screen renders it as a
+  /// non-fatal banner and the same message will NOT appear again on
+  /// the next mount.
+  String? consumeSignoutReason() {
+    final r = _signoutReason;
+    _signoutReason = null;
+    return r;
+  }
+
+  /// Called by `Api.onUnauthorized` when a request comes back 401.
+  /// Forces the live session to log out and (optionally) stamps a
+  /// reason on `_signoutReason` so the login screen can explain what
+  /// just happened.
+  Future<void> forceSignOut({String? reason}) async {
+    _signoutReason = reason;
+    await signOut();
+  }
 
   Future<void> bootstrap() async {
     _loading = true;

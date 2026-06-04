@@ -100,9 +100,31 @@ export async function api<T = unknown>(
   });
 
   if (res.status === 401 && auth) {
+    // Try to parse the body so we can tell apart "stale token / not signed
+    // in" from "the admin deactivated your account while you were signed
+    // in". The latter case ships a `error: "account_disabled"` payload so
+    // the login page can surface a real explanation instead of looking
+    // like a random session timeout. Added 2026-06-04.
+    let kicked = false;
+    try {
+      const text = await res.clone().text();
+      const parsed = JSON.parse(text);
+      if (parsed && (parsed.error === "account_disabled" || parsed.kind === "account_disabled")) {
+        if (typeof window !== "undefined") {
+          sessionStorage.setItem(
+            "payroll_signout_reason",
+            typeof parsed.message === "string"
+              ? parsed.message
+              : "Your account is no longer active. Please contact your admin."
+          );
+        }
+        kicked = true;
+      }
+    } catch {}
+
     clearToken();
     if (typeof window !== "undefined") window.location.href = "/login";
-    throw new Error("unauthorized");
+    throw new Error(kicked ? "account_disabled" : "unauthorized");
   }
 
   if (!res.ok) {

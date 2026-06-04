@@ -36,6 +36,22 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _info;
 
   @override
+  void initState() {
+    super.initState();
+    // If the user was kicked here because the backend deactivated
+    // their account (admin flipped status from "active" to
+    // "terminated"), surface the reason. Otherwise the screen looks
+    // like a generic session timeout and the user has no idea why
+    // they were signed out. Added 2026-06-04.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final reason = Auth.instance.consumeSignoutReason();
+      if (reason != null && mounted) {
+        setState(() => _err = reason);
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _email.dispose();
     _phone.dispose();
