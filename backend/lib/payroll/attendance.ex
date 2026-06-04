@@ -2020,6 +2020,28 @@ defmodule Payroll.Attendance do
       )
       |> Repo.all()
 
+    # Lifetime approved leave totals — one query, batched by employee.
+    # Used to populate the "Total Leaves" column on the summary PDF
+    # (matches Himanshu's manual spreadsheet format). Clamped to TODAY
+    # at the leave-end side so future-dated leaves don't inflate the
+    # number. Added 2026-06-04.
+    today_clamp_global =
+      DateTime.utc_now()
+      |> DateTime.add(5 * 3600 + 30 * 60, :second)
+      |> DateTime.to_date()
+
+    lifetime_leaves =
+      from(r in LeaveRequest,
+        join: e in Payroll.HR.Employee,
+        on: r.employee_id == e.id,
+        where:
+          e.company_id == ^company_id and r.status == "approved" and
+            r.start_date <= ^today_clamp_global
+      )
+      |> Repo.all()
+
+    lifetime_leaves_by_emp = Enum.group_by(lifetime_leaves, & &1.employee_id)
+
     holidays =
       from(h in Payroll.Attendance.Holiday,
         where: h.company_id == ^company_id and h.date >= ^from and h.date <= ^to,
@@ -2232,10 +2254,54 @@ defmodule Payroll.Attendance do
             capped |> Decimal.round(1) |> Decimal.to_string(:normal)
         end
 
+      # Lifetime approved leaves (across all periods). Clamped at the
+      # leave-end side via today_clamp_global above so an admin
+      # downloading a May report doesn't see future-dated June leaves
+      # in the lifetime total. Sums working-day units (r.days), same
+      # semantics as approved_leaves above.
+      lifetime_approved =
+        Map.get(lifetime_leaves_by_emp, emp.id, [])
+        |> Enum.reduce(Decimal.new(0), fn r, acc ->
+          ov_end =
+            if Date.compare(r.end_date, today_clamp_global) == :gt,
+              do: today_clamp_global,
+              else: r.end_date
+
+          cond do
+            Date.compare(r.start_date, ov_end) == :gt ->
+              acc
+
+            true ->
+              total_w = working_days_between(company_id, r.start_date, r.end_date)
+              ov_w = working_days_between(company_id, r.start_date, ov_end)
+
+              cond do
+                Decimal.compare(total_w, Decimal.new(0)) == :eq -> acc
+                Decimal.compare(ov_w, Decimal.new(0)) == :eq -> acc
+                true ->
+                  full_days = r.days || Decimal.new(0)
+                  fraction = Decimal.div(ov_w, total_w)
+                  Decimal.add(acc, Decimal.mult(full_days, fraction))
+              end
+          end
+        end)
+
       %{
         employee_code: emp.employee_code,
         name: emp.user && emp.user.name,
         shift: emp.shift,
+        # DOJ + working duration anchor against the period end so the
+        # "X months Y days" matches the spreadsheet format Divya was
+        # maintaining by hand. Lifetime leaves total matches the manual
+        # tally too.
+        date_of_joining: emp.date_of_joining,
+        working_duration:
+          working_duration_string(emp.date_of_joining, to),
+        total_leaves:
+          lifetime_approved
+          |> Decimal.round(2)
+          |> Decimal.normalize()
+          |> Decimal.to_string(:normal),
         days_worked: days_worked,
         half_days: half_days,
         absences: absences,
@@ -2262,5 +2328,74 @@ defmodule Payroll.Attendance do
         working_days_in_period: working_days_in_period
       }
     end)
+  end
+
+  @doc """
+  "1 year 1 month", "9 months 29 days", "24 days", "" — calendar-
+  aware diff between joining date and the report's period-end. We
+  borrow days from the previous month when the day-of-month rolls
+  backwards (e.g. Nov 7 → May 28 borrows from April when computing
+  the day component). Returns "" when DOJ is nil or after the
+  period end (a fresh employee with no tenure yet).
+
+  Matches the spreadsheet format Divya was maintaining by hand.
+  Added 2026-06-04.
+  """
+  def working_duration_string(nil, _to), do: ""
+
+  def working_duration_string(%Date{} = doj, %Date{} = to) do
+    if Date.compare(doj, to) == :gt do
+      ""
+    else
+      {years, months, days} = date_components(doj, to)
+
+      parts =
+        []
+        |> maybe_part(years, "year")
+        |> maybe_part(months, "month")
+        |> maybe_part(days, "day")
+
+      case parts do
+        [] -> "0 days"
+        _ -> Enum.join(parts, " ")
+      end
+    end
+  end
+
+  defp maybe_part(parts, 0, _label), do: parts
+  defp maybe_part(parts, n, label),
+    do: parts ++ ["#{n} #{label}#{if n == 1, do: "", else: "s"}"]
+
+  # Calendar-aware (years, months, days) breakdown. Algorithm:
+  #   1. Naïve subtract Y/M/D field-by-field.
+  #   2. If day_diff went negative, borrow days from the previous
+  #      month's actual length (so May 28 − Nov 7 borrows April's
+  #      30 days, not a flat 30/31).
+  #   3. If month_diff then went negative, borrow 12 months from
+  #      years.
+  defp date_components(%Date{} = doj, %Date{} = finish) do
+    y_diff = finish.year - doj.year
+    m_diff = finish.month - doj.month
+    d_diff = finish.day - doj.day
+
+    {months_borrowed, days} =
+      if d_diff < 0 do
+        # Day 1 of `finish` → subtract 1 day = last day of previous month.
+        prev_end = Date.add(%{finish | day: 1}, -1)
+        {1, d_diff + prev_end.day}
+      else
+        {0, d_diff}
+      end
+
+    m_diff = m_diff - months_borrowed
+
+    {years, months} =
+      if m_diff < 0 do
+        {y_diff - 1, m_diff + 12}
+      else
+        {y_diff, m_diff}
+      end
+
+    {max(years, 0), max(months, 0), max(days, 0)}
   end
 end

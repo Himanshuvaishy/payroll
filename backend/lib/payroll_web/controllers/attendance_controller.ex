@@ -629,7 +629,12 @@ defmodule PayrollWeb.AttendanceController do
 
           "detail" ->
             rows = Attendance.attendance_export(scope, from, to)
-            render_detail_html(company_name, from, to, rows)
+            # The detail PDF also gets the summary table at the top
+            # so admins doing payroll can see the per-employee roll-
+            # up AND the day-by-day breakdown in a single document —
+            # matches the way Divya was using two sheets side-by-side.
+            summary_rows = Attendance.attendance_summary_per_employee(scope, from, to)
+            render_detail_html(company_name, from, to, rows, summary_rows)
         end
 
       conn
@@ -641,43 +646,7 @@ defmodule PayrollWeb.AttendanceController do
   defp render_summary_html(company_name, from, to, rows) do
     period = "#{format_date(Date.to_iso8601(from))} → #{format_date(Date.to_iso8601(to))}"
 
-    body_rows =
-      rows
-      |> Enum.map(fn r ->
-        att = r.attendance_pct
-        att_num =
-          case Float.parse(att || "") do
-            {n, _} -> n
-            :error -> 0.0
-          end
-
-        att_class =
-          cond do
-            att == "—" -> "muted"
-            att_num >= 95.0 -> "good"
-            att_num >= 80.0 -> "ok"
-            true -> "bad"
-          end
-
-        """
-        <tr>
-          <td class="mono">#{r.employee_code}</td>
-          <td><strong>#{escape_html(r.name || "")}</strong></td>
-          <td>#{shift_label(r.shift)}</td>
-          <td class="num">#{r.days_worked}</td>
-          <td class="num">#{r.half_days}</td>
-          <td class="num">#{r.absences}</td>
-          <td class="num">#{r.approved_leaves}</td>
-          <td class="num">#{r.pending_leaves}</td>
-          <td class="num">#{r.late_marks}</td>
-          <td class="num">#{r.total_hours}</td>
-          <td>#{r.avg_check_in_ist || "—"}</td>
-          <td class="num">#{r.working_days}</td>
-          <td class="num #{att_class}">#{att}#{if att != "—", do: "%", else: ""}</td>
-        </tr>
-        """
-      end)
-      |> Enum.join("")
+    body_rows = render_summary_rows(rows)
 
     """
     <!DOCTYPE html>
@@ -718,6 +687,8 @@ defmodule PayrollWeb.AttendanceController do
             <thead>
               <tr>
                 <th>Code</th>
+                <th>DOJ</th>
+                <th>Working Duration</th>
                 <th>Name</th>
                 <th>Team</th>
                 <th>Worked</th>
@@ -730,6 +701,8 @@ defmodule PayrollWeb.AttendanceController do
                 <th>Avg In</th>
                 <th>WD</th>
                 <th>Att %</th>
+                <th>Total Leaves</th>
+                <th>Remark</th>
               </tr>
             </thead>
             <tbody>
@@ -763,8 +736,10 @@ defmodule PayrollWeb.AttendanceController do
     """
   end
 
-  defp render_detail_html(company_name, from, to, rows) do
+  defp render_detail_html(company_name, from, to, rows, summary_rows) do
     period = "#{format_date(Date.to_iso8601(from))} → #{format_date(Date.to_iso8601(to))}"
+
+    summary_section = render_summary_block(summary_rows)
 
     body_rows =
       rows
@@ -824,27 +799,32 @@ defmodule PayrollWeb.AttendanceController do
           </div>
         </header>
 
-        <div class="table-wrap">
-          <table class="data detail">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Code</th>
-                <th>Name</th>
-                <th>Team</th>
-                <th>Status</th>
-                <th>Check-in</th>
-                <th>Check-out</th>
-                <th>Hours</th>
-                <th>Late (min)</th>
-                <th>Reason</th>
-              </tr>
-            </thead>
-            <tbody>
-              #{body_rows}
-            </tbody>
-          </table>
-        </div>
+        #{summary_section}
+
+        <section class="detail-block">
+          <h2 class="block-title">Daily Attendance Log</h2>
+          <div class="table-wrap">
+            <table class="data detail">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Code</th>
+                  <th>Name</th>
+                  <th>Team</th>
+                  <th>Status</th>
+                  <th>Check-in</th>
+                  <th>Check-out</th>
+                  <th>Hours</th>
+                  <th>Late (min)</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                #{body_rows}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
         <footer>
           <span class="muted">Generated #{Date.to_iso8601(Date.utc_today())} · Amigo Payroll</span>
@@ -938,6 +918,26 @@ defmodule PayrollWeb.AttendanceController do
       table.data tbody tr:nth-child(even) { background: #f8fafc; }
       .num { text-align: right; font-variant-numeric: tabular-nums; }
       .mono { font-family: "JetBrains Mono", monospace; font-size: 10px; }
+      .small { font-size: 10px; color: #475569; }
+      /* Empty 'Remark' column on the summary — admin writes notes
+         on the printed PDF by hand or in the Save-As PDF preview. */
+      table.data td.remark { min-width: 140px; }
+      /* Section titles used when the summary + detail tables both
+         live in the same PDF (download-attendance detail flavour). */
+      .block-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: #1e293b;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        margin: 18px 0 8px;
+        padding-bottom: 6px;
+        border-bottom: 1.5px solid #cbd5e1;
+      }
+      .summary-block, .detail-block { margin-bottom: 18px; }
+      @media print {
+        .detail-block { page-break-before: always; }
+      }
 
       .good { color: #047857; font-weight: 600; }
       .ok   { color: #b45309; font-weight: 600; }
@@ -1129,6 +1129,110 @@ defmodule PayrollWeb.AttendanceController do
   defp shift_label("tech"), do: "Tech"
   defp shift_label("ops"), do: "Ops"
   defp shift_label(s), do: s || ""
+
+  # Render the body <tr>s for the summary table. Reused on:
+  #   * The dedicated /admin/attendance/report.html?type=summary PDF
+  #   * The top of the detail PDF (so admin sees both layers in one
+  #     printable document — matches the user's spreadsheet workflow)
+  defp render_summary_rows(rows) do
+    rows
+    |> Enum.map(fn r ->
+      att = r.attendance_pct
+      att_num =
+        case Float.parse(att || "") do
+          {n, _} -> n
+          :error -> 0.0
+        end
+
+      att_class =
+        cond do
+          att == "—" -> "muted"
+          att_num >= 95.0 -> "good"
+          att_num >= 80.0 -> "ok"
+          true -> "bad"
+        end
+
+      doj_short =
+        case r.date_of_joining do
+          %Date{} = d -> format_doj_short(d)
+          _ -> ""
+        end
+
+      """
+      <tr>
+        <td class="mono">#{r.employee_code}</td>
+        <td class="mono small">#{doj_short}</td>
+        <td class="small">#{escape_html(r.working_duration || "")}</td>
+        <td><strong>#{escape_html(r.name || "")}</strong></td>
+        <td>#{shift_label(r.shift)}</td>
+        <td class="num">#{r.days_worked}</td>
+        <td class="num">#{r.half_days}</td>
+        <td class="num">#{r.absences}</td>
+        <td class="num">#{r.approved_leaves}</td>
+        <td class="num">#{r.pending_leaves}</td>
+        <td class="num">#{r.late_marks}</td>
+        <td class="num">#{r.total_hours}</td>
+        <td>#{r.avg_check_in_ist || "—"}</td>
+        <td class="num">#{r.working_days}</td>
+        <td class="num #{att_class}">#{att}#{if att != "—", do: "%", else: ""}</td>
+        <td class="num">#{r.total_leaves}</td>
+        <td class="remark"></td>
+      </tr>
+      """
+    end)
+    |> Enum.join("")
+  end
+
+  # Wraps the summary table in its own labelled block — used at the
+  # top of the detail PDF so the day-by-day rows below have context.
+  defp render_summary_block([]), do: ""
+
+  defp render_summary_block(rows) do
+    """
+    <section class="summary-block">
+      <h2 class="block-title">Summary by Employee</h2>
+      <div class="table-wrap">
+        <table class="data summary">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>DOJ</th>
+              <th>Working Duration</th>
+              <th>Name</th>
+              <th>Team</th>
+              <th>Worked</th>
+              <th>Half</th>
+              <th>Absent</th>
+              <th>Leaves</th>
+              <th>Pending</th>
+              <th>Late</th>
+              <th>Hours</th>
+              <th>Avg In</th>
+              <th>WD</th>
+              <th>Att %</th>
+              <th>Total Leaves</th>
+              <th>Remark</th>
+            </tr>
+          </thead>
+          <tbody>#{render_summary_rows(rows)}</tbody>
+        </table>
+      </div>
+    </section>
+    """
+  end
+
+  # DD/MM/YY — matches the manual spreadsheet shorthand Divya uses
+
+  # DD/MM/YY — matches the manual spreadsheet shorthand Divya uses
+  # (e.g. "12/03/26"). Compact enough to fit the new column without
+  # forcing the table wider. Two-digit year is acceptable here
+  # because the report header already shows the full report period.
+  defp format_doj_short(%Date{} = d) do
+    yy = d.year |> rem(100) |> Integer.to_string() |> String.pad_leading(2, "0")
+    mm = d.month |> Integer.to_string() |> String.pad_leading(2, "0")
+    dd = d.day |> Integer.to_string() |> String.pad_leading(2, "0")
+    "#{dd}/#{mm}/#{yy}"
+  end
 
   defp status_label("approved"), do: "Present"
   defp status_label("half_day"), do: "Half Day"
