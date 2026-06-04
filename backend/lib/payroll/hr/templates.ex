@@ -19,12 +19,64 @@ defmodule Payroll.HR.Templates do
   def list(%Scope{} = scope) do
     company_id = Scope.company_id(scope)
 
+    # Order: admin-defined sort_order first (drag-drop on
+    # /admin/templates), then category to keep section grouping
+    # stable, then title as the deterministic tiebreaker. Title-
+    # alphabetical fallback survives if two rows happened to be
+    # saved with the same sort_order (e.g. seed data).
     from(t in Template,
       where: t.company_id == ^company_id,
-      order_by: [asc: t.category, asc: t.title]
+      order_by: [asc: t.sort_order, asc: t.category, asc: t.title]
     )
     |> Repo.all()
   end
+
+  @doc """
+  Bulk-update sort_order for a list of templates. Accepts
+  `[%{"id" => id, "sort_order" => n}, ...]` (strings or atoms ok).
+  Scope-guarded — only rows belonging to the caller's company
+  are touched, so a malicious payload that includes a template
+  from another company is silently dropped.
+
+  Returns `{:ok, count}` where count is how many rows were updated.
+  """
+  def reorder(%Scope{} = scope, items) when is_list(items) do
+    company_id = Scope.company_id(scope)
+
+    Repo.transaction(fn ->
+      Enum.reduce(items, 0, fn entry, acc ->
+        id =
+          case Map.get(entry, "id") || Map.get(entry, :id) do
+            v when is_integer(v) -> v
+            v when is_binary(v) -> String.to_integer(v)
+            _ -> nil
+          end
+
+        order =
+          case Map.get(entry, "sort_order") || Map.get(entry, :sort_order) do
+            v when is_integer(v) -> v
+            v when is_binary(v) -> String.to_integer(v)
+            _ -> nil
+          end
+
+        cond do
+          is_nil(id) or is_nil(order) ->
+            acc
+
+          true ->
+            {count, _} =
+              from(t in Template,
+                where: t.id == ^id and t.company_id == ^company_id
+              )
+              |> Repo.update_all(set: [sort_order: order, updated_at: DateTime.utc_now() |> DateTime.truncate(:second)])
+
+            acc + count
+        end
+      end)
+    end)
+  end
+
+  def reorder(_, _), do: {:error, :invalid_payload}
 
   def get!(%Scope{} = scope, id) do
     company_id = Scope.company_id(scope)

@@ -11,7 +11,7 @@
  * Backend: PayrollWeb.AdminTemplateController + Payroll.HR.Templates.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
@@ -26,6 +26,7 @@ type Template = {
   body: string;
   channel: string;
   active: boolean;
+  sort_order: number;
   inserted_at: string;
   updated_at: string;
 };
@@ -67,6 +68,15 @@ export default function TemplatesPage() {
   const [search, setSearch] = useState("");
   const [listLoading, setListLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  // Drag-drop state: which card is being dragged, which card we're
+  // hovering over, and whether a save is in flight. We persist on
+  // drop, not on every dragover, so a single drag → exactly one
+  // POST to /admin/templates/reorder.
+  const [dragId, setDragId] = useState<number | null>(null);
+  const [overId, setOverId] = useState<number | null>(null);
+  const [reorderBusy, setReorderBusy] = useState(false);
+  const [reorderHint, setReorderHint] = useState<string | null>(null);
+  const reorderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (loading) return;
@@ -90,6 +100,49 @@ export default function TemplatesPage() {
   useEffect(() => {
     if (canManage) void load();
   }, [canManage]);
+
+  // ---------- drag-drop reorder ----------
+  // We reorder the WHOLE templates array (not just the filtered slice)
+  // because sort_order is a global property. Moving "Cold Outreach -
+  // Placement Coordinator" up means it sorts higher across all views.
+  // Persist with one POST per drop; rolls back the local state if
+  // the request fails.
+  async function persistReorder(next: Template[]) {
+    if (reorderTimer.current) clearTimeout(reorderTimer.current);
+    setReorderBusy(true);
+    setReorderHint(null);
+    const prev = templates;
+    setTemplates(next);
+    try {
+      const items = next.map((t, idx) => ({ id: t.id, sort_order: idx }));
+      await api("/admin/templates/reorder", {
+        method: "POST",
+        body: { items },
+      });
+      setReorderHint("Order saved.");
+      reorderTimer.current = setTimeout(() => setReorderHint(null), 2000);
+    } catch (e) {
+      // Roll back so the order admins see matches what the DB has.
+      setTemplates(prev);
+      setErr(e instanceof Error ? e.message : "Could not save new order");
+    } finally {
+      setReorderBusy(false);
+    }
+  }
+
+  function moveTemplate(sourceId: number, targetId: number) {
+    if (sourceId === targetId) return;
+    const from = templates.findIndex((t) => t.id === sourceId);
+    const to = templates.findIndex((t) => t.id === targetId);
+    if (from === -1 || to === -1) return;
+    const next = templates.slice();
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    // Update local sort_order so the next render sorts identically
+    // even before the backend round-trip resolves.
+    next.forEach((t, idx) => (t.sort_order = idx));
+    void persistReorder(next);
+  }
 
   async function remove(t: Template) {
     if (
@@ -201,6 +254,24 @@ export default function TemplatesPage() {
         </div>
       )}
 
+      {/* Drag-drop hint + save indicator. Persists order globally —
+          the same drag works from any filter view because sort_order
+          is a single column, not per-category. */}
+      <div className="flex items-center justify-between gap-2 text-[11px]">
+        <span className="text-slate-500 dark:text-slate-400">
+          💡 Drag any card by its <span className="font-mono text-slate-600 dark:text-slate-300">⋮⋮</span> handle to reorder. Order is shared across all categories.
+        </span>
+        {reorderBusy ? (
+          <span className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 text-amber-700 dark:text-amber-300">
+            Saving order…
+          </span>
+        ) : reorderHint ? (
+          <span className="rounded-md border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
+            {reorderHint}
+          </span>
+        ) : null}
+      </div>
+
       {listLoading ? (
         <div className="text-sm text-slate-500">Loading templates…</div>
       ) : filtered.length === 0 ? (
@@ -224,56 +295,117 @@ export default function TemplatesPage() {
                 </span>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {items.map((t) => (
-                  <Link
-                    key={t.id}
-                    href={`/admin/templates/${t.id}`}
-                    className={`rounded-xl border bg-white dark:bg-slate-800 p-4 hover:border-indigo-400 dark:hover:border-indigo-500 transition group ${
-                      t.active
-                        ? "border-slate-200 dark:border-slate-700"
-                        : "border-slate-200 dark:border-slate-700 opacity-60"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2 mb-1.5">
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2 group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
-                        {t.title}
-                      </h3>
-                      {!t.active && (
-                        <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 rounded-full px-2 py-0.5 whitespace-nowrap">
-                          Off
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mb-2">
-                      {t.code}
-                      {t.channel !== "any" && (
-                        <> · {t.channel.toUpperCase()}</>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3 whitespace-pre-line">
-                      {t.body.length > 220
-                        ? t.body.slice(0, 220) + "…"
-                        : t.body}
-                    </p>
-                    <div className="mt-3 flex items-center justify-between text-[10px] text-slate-400">
-                      <span>
-                        Updated{" "}
-                        {new Date(t.updated_at).toLocaleDateString()}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          void remove(t);
-                        }}
-                        className="text-rose-500 dark:text-rose-400 hover:underline"
+                {items.map((t) => {
+                  const isDragging = dragId === t.id;
+                  const isDragOver = overId === t.id && dragId !== null && dragId !== t.id;
+                  return (
+                    <div
+                      key={t.id}
+                      draggable
+                      onDragStart={(e) => {
+                        // Mark the source. setData also lets us recover
+                        // the id on drop in case dragId state is stale
+                        // (shouldn't happen in a single React tree, but
+                        // belt-and-braces).
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/template-id", String(t.id));
+                        setDragId(t.id);
+                      }}
+                      onDragOver={(e) => {
+                        // dragover MUST preventDefault or onDrop never fires.
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (overId !== t.id) setOverId(t.id);
+                      }}
+                      onDragLeave={() => {
+                        if (overId === t.id) setOverId(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sourceId =
+                          dragId ??
+                          Number(e.dataTransfer.getData("text/template-id")) ??
+                          0;
+                        setOverId(null);
+                        setDragId(null);
+                        if (sourceId && sourceId !== t.id) {
+                          moveTemplate(sourceId, t.id);
+                        }
+                      }}
+                      onDragEnd={() => {
+                        setDragId(null);
+                        setOverId(null);
+                      }}
+                      className={`relative rounded-xl border bg-white dark:bg-slate-800 transition ${
+                        t.active
+                          ? "border-slate-200 dark:border-slate-700"
+                          : "border-slate-200 dark:border-slate-700 opacity-60"
+                      } ${
+                        isDragging
+                          ? "opacity-40 scale-[0.98]"
+                          : ""
+                      } ${
+                        isDragOver
+                          ? "border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-400/40 dark:ring-indigo-500/40"
+                          : ""
+                      } hover:border-indigo-400 dark:hover:border-indigo-500 group`}
+                      title="Drag to reorder"
+                    >
+                      {/* Drag handle — visual cue that the card is
+                          movable. The whole card is the drag source
+                          (HTML5 limitation), but the handle anchors
+                          the affordance. */}
+                      <div className="absolute left-1.5 top-1.5 text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing select-none text-base leading-none">
+                        ⋮⋮
+                      </div>
+
+                      <Link
+                        href={`/admin/templates/${t.id}`}
+                        draggable={false}
+                        className="block p-4 pl-7"
                       >
-                        Delete
-                      </button>
+                        <div className="flex items-start justify-between gap-2 mb-1.5">
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-2 group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+                            {t.title}
+                          </h3>
+                          {!t.active && (
+                            <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 rounded-full px-2 py-0.5 whitespace-nowrap">
+                              Off
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mb-2">
+                          {t.code}
+                          {t.channel !== "any" && (
+                            <> · {t.channel.toUpperCase()}</>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-3 whitespace-pre-line">
+                          {t.body.length > 220
+                            ? t.body.slice(0, 220) + "…"
+                            : t.body}
+                        </p>
+                        <div className="mt-3 flex items-center justify-between text-[10px] text-slate-400">
+                          <span>
+                            Updated{" "}
+                            {new Date(t.updated_at).toLocaleDateString()}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              void remove(t);
+                            }}
+                            className="text-rose-500 dark:text-rose-400 hover:underline"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </Link>
                     </div>
-                  </Link>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ))}

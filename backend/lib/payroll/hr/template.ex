@@ -34,6 +34,12 @@ defmodule Payroll.HR.Template do
     field :attachment_mime, :string
     field :attachment_size_bytes, :integer
 
+    # Manual sort position within the list page (per company). Lower
+    # values render first. Defaults to 1,000,000 (bottom) for fresh
+    # rows; the admin drags to whatever they want and we PATCH the
+    # whole list via /admin/templates/reorder.
+    field :sort_order, :integer, default: 1_000_000
+
     belongs_to :company, Payroll.Accounts.Company
     timestamps()
   end
@@ -54,7 +60,8 @@ defmodule Payroll.HR.Template do
       :attachment_path,
       :attachment_filename,
       :attachment_mime,
-      :attachment_size_bytes
+      :attachment_size_bytes,
+      :sort_order
     ])
     |> validate_required([:company_id, :code, :title, :category, :body])
     |> validate_inclusion(:category, @categories,

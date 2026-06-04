@@ -149,6 +149,9 @@ defmodule PayrollWeb.Router do
     # HR_Templates.pdf on the migration that creates the table.
     get "/admin/templates", AdminTemplateController, :index
     post "/admin/templates", AdminTemplateController, :create
+    # Bulk-update sort_order from drag-drop reorder on /admin/templates.
+    # Body: {"items": [{"id": 12, "sort_order": 0}, …]}.
+    post "/admin/templates/reorder", AdminTemplateController, :reorder
     get "/admin/templates/:id", AdminTemplateController, :show
     patch "/admin/templates/:id", AdminTemplateController, :update
     put "/admin/templates/:id", AdminTemplateController, :update

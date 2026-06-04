@@ -139,6 +139,33 @@ defmodule PayrollWeb.AdminTemplateController do
   end
 
   @doc """
+  POST /admin/templates/reorder — bulk-update sort_order from the
+  drag-drop UI on /admin/templates. Body:
+    {"items": [{"id": 12, "sort_order": 0}, {"id": 5, "sort_order": 1}, …]}
+
+  Owner/admin/hr only (Scope.viewer?). Scope-guarded inside
+  Templates.reorder so a row from a sibling tenant is ignored even
+  if its id sneaks into the payload.
+  """
+  def reorder(%{assigns: %{scope: scope}} = conn, %{"items" => items}) when is_list(items) do
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "viewer_only"})
+    else
+      case Templates.reorder(scope, items) do
+        {:ok, count} -> json(conn, %{ok: true, updated: count})
+        {:error, _} ->
+          conn |> put_status(:bad_request) |> json(%{error: "reorder_failed"})
+      end
+    end
+  end
+
+  def reorder(conn, _) do
+    conn
+    |> put_status(:bad_request)
+    |> json(%{error: "items_required", message: "Body must include an `items` array of {id, sort_order}."})
+  end
+
+  @doc """
   POST /admin/templates/:id/attachment — multipart upload, field
   name "file". Replaces any existing attachment on this template
   (the old file is left on disk so a re-upload is recoverable in
@@ -267,6 +294,7 @@ defmodule PayrollWeb.AdminTemplateController do
       attachment_filename: t.attachment_filename,
       attachment_mime: t.attachment_mime,
       attachment_size_bytes: t.attachment_size_bytes,
+      sort_order: t.sort_order,
       inserted_at: t.inserted_at,
       updated_at: t.updated_at
     }

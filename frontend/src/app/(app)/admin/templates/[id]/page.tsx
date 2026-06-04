@@ -55,6 +55,15 @@ function iconForMime(mime: string | null): string {
   return "📎";
 }
 
+// True when the file can be rendered inline in the browser. PDF
+// works via <iframe>, images via <img>. DOC / DOCX need either
+// download or Google's online viewer (which we won't depend on);
+// for those we just hide the View button and keep Download.
+function canPreviewInline(mime: string | null): boolean {
+  if (!mime) return false;
+  return mime === "application/pdf" || mime.startsWith("image/");
+}
+
 // Sample data used for live preview rendering — covers every field
 // the seeded templates reference. The admin edits a template, sees
 // what a real send would look like for this fake record. Once
@@ -181,6 +190,11 @@ export default function TemplateEditPage({
   // (the form's own savedMsg refers to template TEXT changes only,
   // attachment upload is a separate POST). Added 2026-06-04.
   const [attachmentMsg, setAttachmentMsg] = useState<string | null>(null);
+  // In-app PDF/image viewer toggle — opens a full-screen modal so the
+  // admin can read the attached file without downloading it. DOCs
+  // can't be previewed inline (no native browser support) so we hide
+  // the button for them and they download.
+  const [viewerOpen, setViewerOpen] = useState(false);
 
   useEffect(() => {
     if (loading) return;
@@ -784,7 +798,15 @@ export default function TemplateEditPage({
             msg={attachmentMsg}
             onPick={(f) => void uploadAttachment(f)}
             onRemove={() => void removeAttachment()}
+            onView={() => setViewerOpen(true)}
           />
+
+          {attachment && viewerOpen && (
+            <AttachmentViewerModal
+              attachment={attachment}
+              onClose={() => setViewerOpen(false)}
+            />
+          )}
 
 
           <div className="flex items-center justify-end gap-2 pt-2">
@@ -1167,6 +1189,7 @@ function AttachmentPanel({
   msg,
   onPick,
   onRemove,
+  onView,
 }: {
   isNew: boolean;
   attachment: AttachmentMeta | null;
@@ -1175,6 +1198,7 @@ function AttachmentPanel({
   msg: string | null;
   onPick: (file: File) => void;
   onRemove: () => void;
+  onView: () => void;
 }) {
   const [dragOver, setDragOver] = useState(false);
 
@@ -1216,7 +1240,17 @@ function AttachmentPanel({
               {fmtFileSize(attachment.size_bytes)} · {attachment.mime}
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {canPreviewInline(attachment.mime) && (
+              <button
+                type="button"
+                onClick={onView}
+                className="rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50"
+                title="Preview the file in a modal — no download needed"
+              >
+                👁 View
+              </button>
+            )}
             <a
               href={attachment.path}
               download={attachment.filename}
@@ -1291,6 +1325,117 @@ function AttachmentPanel({
           {msg}
         </div>
       )}
+    </div>
+  );
+}
+
+// ---- AttachmentViewerModal -----------------------------------------
+// Full-screen modal preview of the template's attached file. PDFs go
+// in an <iframe>, images in <img>. Other MIMEs (DOC/DOCX) hide the
+// View button entirely, so this component only ever renders for
+// previewable types. ESC closes; click on the backdrop closes too.
+function AttachmentViewerModal({
+  attachment,
+  onClose,
+}: {
+  attachment: AttachmentMeta;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    // Lock the page scroll behind the modal so wheel events don't
+    // bleed through into the templates list underneath.
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  const isPdf = attachment.mime === "application/pdf";
+  const isImage = attachment.mime.startsWith("image/");
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-sm"
+      onClick={(e) => {
+        // Backdrop click closes; clicks INSIDE the inner box won't
+        // reach here because of stopPropagation below.
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {/* Top bar — filename + Open in new tab + Close */}
+      <div
+        className="flex items-center justify-between gap-3 bg-slate-900 px-4 py-2.5 text-white shadow"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="min-w-0 flex items-center gap-2">
+          <span className="text-lg leading-none">{iconForMime(attachment.mime)}</span>
+          <span className="truncate text-sm font-medium" title={attachment.filename}>
+            {attachment.filename}
+          </span>
+          <span className="text-[11px] text-slate-400 shrink-0">
+            · {fmtFileSize(attachment.size_bytes)}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <a
+            href={attachment.path}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-md border border-slate-600 bg-slate-800 px-3 py-1 text-[11px] hover:bg-slate-700"
+          >
+            ↗ Open in new tab
+          </a>
+          <a
+            href={attachment.path}
+            download={attachment.filename}
+            className="rounded-md border border-slate-600 bg-slate-800 px-3 py-1 text-[11px] hover:bg-slate-700"
+          >
+            ⬇ Download
+          </a>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md bg-rose-500 px-3 py-1 text-[11px] font-medium hover:bg-rose-400"
+            aria-label="Close preview"
+          >
+            ✕ Close (ESC)
+          </button>
+        </div>
+      </div>
+
+      {/* Viewer body — fills the rest of the screen */}
+      <div className="flex-1 overflow-auto p-2 sm:p-4" onClick={(e) => e.stopPropagation()}>
+        {isPdf ? (
+          <iframe
+            src={attachment.path}
+            className="h-full w-full rounded-lg bg-white"
+            title={attachment.filename}
+          />
+        ) : isImage ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={attachment.path}
+            alt={attachment.filename}
+            className="mx-auto max-h-full max-w-full rounded-lg bg-white object-contain"
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center text-white">
+            <div className="rounded-xl border border-slate-700 bg-slate-800 p-6 text-center text-sm">
+              <div className="text-3xl mb-2">📎</div>
+              <div className="font-medium">Inline preview not supported for this file type.</div>
+              <div className="text-[11px] text-slate-400 mt-1">
+                Use the Download button above to open it locally.
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
