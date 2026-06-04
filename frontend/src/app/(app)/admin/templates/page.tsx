@@ -216,15 +216,6 @@ export default function TemplatesPage() {
     return true;
   });
 
-  // Group filtered list by category so the cards render with section
-  // headers (Joining / Trial / Exit / etc.) — much easier to scan
-  // than one flat list of 9 templates.
-  const grouped = filtered.reduce<Record<string, Template[]>>((acc, t) => {
-    acc[t.category] = acc[t.category] || [];
-    acc[t.category].push(t);
-    return acc;
-  }, {});
-
   return (
     <div className="space-y-5">
       <PageHeader
@@ -316,132 +307,133 @@ export default function TemplatesPage() {
             : `No templates match your filter.`}
         </div>
       ) : (
-        <div className="space-y-5">
-          {Object.entries(grouped).map(([category, items]) => (
-            <div key={category}>
-              <div className="mb-2 flex items-center gap-2">
+        /* One flat list — no per-category section headers. Templates
+           render in their saved sort_order, so a drag-drop between
+           any two rows works regardless of category. Each row keeps
+           a small category badge so admin still sees what bucket
+           each template is in. Filter chips at the top narrow the
+           list when the admin only wants one category. */
+        <ul className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+          {filtered.map((t, idx) => {
+            const isDragging = dragId === t.id;
+            const isDragOver = overId === t.id && dragId !== null && dragId !== t.id;
+            return (
+              <li
+                key={t.id}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/template-id", String(t.id));
+                  setDragId(t.id);
+                }}
+                onDragOver={(e) => {
+                  // dragover MUST preventDefault or onDrop never fires.
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (overId !== t.id) setOverId(t.id);
+                }}
+                onDragLeave={() => {
+                  if (overId === t.id) setOverId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const sourceId =
+                    dragId ??
+                    Number(e.dataTransfer.getData("text/template-id")) ??
+                    0;
+                  setOverId(null);
+                  setDragId(null);
+                  if (sourceId && sourceId !== t.id) {
+                    moveTemplate(sourceId, t.id);
+                  }
+                }}
+                onDragEnd={() => {
+                  setDragId(null);
+                  setOverId(null);
+                }}
+                className={`group flex items-center gap-2 px-3 py-2.5 transition ${
+                  idx === 0 ? "" : "border-t border-slate-100 dark:border-slate-700/60"
+                } ${
+                  t.active ? "" : "opacity-60"
+                } ${
+                  isDragging ? "opacity-40 bg-slate-50 dark:bg-slate-700/40" : ""
+                } ${
+                  isDragOver
+                    ? "bg-indigo-50 dark:bg-indigo-950/30 ring-2 ring-inset ring-indigo-400/60"
+                    : "hover:bg-slate-50 dark:hover:bg-slate-700/30"
+                }`}
+                title="Drag to reorder · click to open"
+              >
+                {/* Drag handle */}
                 <span
-                  className={`text-[10px] font-bold uppercase tracking-wider rounded-full border px-2 py-0.5 ${toneFor(category)}`}
+                  className="text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing select-none text-base leading-none px-1"
+                  aria-hidden
                 >
-                  {labelFor(category)}
+                  ⋮⋮
                 </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {items.length} template{items.length === 1 ? "" : "s"}
+
+                {/* Category pill replaces the dropped section header —
+                    same color tones as before so the visual grouping
+                    still reads at a glance even though the list is
+                    flat. Click filters the list to that category. */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setFilter(t.category);
+                  }}
+                  className={`hidden sm:inline-flex shrink-0 text-[9px] font-bold uppercase tracking-wider rounded-full border px-2 py-0.5 ${toneFor(t.category)} hover:opacity-80`}
+                  title={`Filter to ${labelFor(t.category)} templates`}
+                >
+                  {labelFor(t.category)}
+                </button>
+
+                <Link
+                  href={`/admin/templates/${t.id}`}
+                  draggable={false}
+                  className="flex flex-1 items-center gap-2 min-w-0"
+                >
+                  <span className="truncate text-sm font-medium text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                    {t.title}
+                  </span>
+                  {t.channel !== "any" && (
+                    <span className="hidden md:inline-block text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
+                      {t.channel}
+                    </span>
+                  )}
+                  {!t.active && (
+                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 rounded-full px-2 py-0.5 whitespace-nowrap shrink-0">
+                      Off
+                    </span>
+                  )}
+                </Link>
+
+                {/* Right-side meta + delete on hover. Code stays
+                    visible always (small/subtle), updated date on
+                    larger screens, Delete only on hover. */}
+                <span className="hidden lg:inline text-[10px] font-mono text-slate-400 dark:text-slate-500 shrink-0">
+                  {t.code}
                 </span>
-              </div>
-              {/* Compact vertical list — title-only rows. Click any row
-                  to open its editor; grab the ⋮⋮ handle and drag to
-                  reorder. Same drag-drop persistence as before, just
-                  a denser presentation. */}
-              <ul className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
-                {items.map((t, idx) => {
-                  const isDragging = dragId === t.id;
-                  const isDragOver = overId === t.id && dragId !== null && dragId !== t.id;
-                  return (
-                    <li
-                      key={t.id}
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.effectAllowed = "move";
-                        e.dataTransfer.setData("text/template-id", String(t.id));
-                        setDragId(t.id);
-                      }}
-                      onDragOver={(e) => {
-                        // dragover MUST preventDefault or onDrop never fires.
-                        e.preventDefault();
-                        e.dataTransfer.dropEffect = "move";
-                        if (overId !== t.id) setOverId(t.id);
-                      }}
-                      onDragLeave={() => {
-                        if (overId === t.id) setOverId(null);
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const sourceId =
-                          dragId ??
-                          Number(e.dataTransfer.getData("text/template-id")) ??
-                          0;
-                        setOverId(null);
-                        setDragId(null);
-                        if (sourceId && sourceId !== t.id) {
-                          moveTemplate(sourceId, t.id);
-                        }
-                      }}
-                      onDragEnd={() => {
-                        setDragId(null);
-                        setOverId(null);
-                      }}
-                      className={`group flex items-center gap-2 px-3 py-2.5 transition ${
-                        idx === 0 ? "" : "border-t border-slate-100 dark:border-slate-700/60"
-                      } ${
-                        t.active ? "" : "opacity-60"
-                      } ${
-                        isDragging ? "opacity-40 bg-slate-50 dark:bg-slate-700/40" : ""
-                      } ${
-                        isDragOver
-                          ? "bg-indigo-50 dark:bg-indigo-950/30 ring-2 ring-inset ring-indigo-400/60"
-                          : "hover:bg-slate-50 dark:hover:bg-slate-700/30"
-                      }`}
-                      title="Drag to reorder · click to open"
-                    >
-                      {/* Drag handle — the whole row is the drag source
-                          (HTML5 limitation), but the visible handle
-                          anchors the affordance. */}
-                      <span
-                        className="text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing select-none text-base leading-none px-1"
-                        aria-hidden
-                      >
-                        ⋮⋮
-                      </span>
-
-                      <Link
-                        href={`/admin/templates/${t.id}`}
-                        draggable={false}
-                        className="flex flex-1 items-center gap-2 min-w-0"
-                      >
-                        <span className="truncate text-sm font-medium text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
-                          {t.title}
-                        </span>
-                        {t.channel !== "any" && (
-                          <span className="hidden sm:inline-block text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
-                            {t.channel}
-                          </span>
-                        )}
-                        {!t.active && (
-                          <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 rounded-full px-2 py-0.5 whitespace-nowrap shrink-0">
-                            Off
-                          </span>
-                        )}
-                      </Link>
-
-                      {/* Right-side meta + delete button. Code + updated
-                          date stay visible always (small/subtle), Delete
-                          only shows on hover. */}
-                      <span className="hidden md:inline text-[10px] font-mono text-slate-400 dark:text-slate-500 shrink-0">
-                        {t.code}
-                      </span>
-                      <span className="hidden lg:inline text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
-                        {new Date(t.updated_at).toLocaleDateString()}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          void remove(t);
-                        }}
-                        className="opacity-0 group-hover:opacity-100 transition rounded-md px-2 py-1 text-[11px] text-rose-500 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0"
-                        title="Delete this template"
-                      >
-                        Delete
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </div>
+                <span className="hidden xl:inline text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
+                  {new Date(t.updated_at).toLocaleDateString()}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void remove(t);
+                  }}
+                  className="opacity-0 group-hover:opacity-100 transition rounded-md px-2 py-1 text-[11px] text-rose-500 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0"
+                  title="Delete this template"
+                >
+                  Delete
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
     </div>
