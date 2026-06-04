@@ -890,7 +890,7 @@ defmodule PayrollWeb.AttendanceController do
       table.data {
         width: 100%;
         border-collapse: collapse;
-        font-size: 11px;
+        font-size: 10px;
         /* table-layout: auto lets columns size to their longest cell,
            and white-space: nowrap below prevents the dreaded
            character-per-line wrapping when many narrow columns are
@@ -899,7 +899,7 @@ defmodule PayrollWeb.AttendanceController do
         table-layout: auto;
       }
       table.data th, table.data td {
-        padding: 6px 8px;
+        padding: 4px 5px;
         text-align: left;
         border-bottom: 1px solid #e2e8f0;
         white-space: nowrap;
@@ -910,11 +910,20 @@ defmodule PayrollWeb.AttendanceController do
         font-weight: 600;
         color: #475569;
         text-transform: uppercase;
-        font-size: 10px;
-        letter-spacing: 0.5px;
+        font-size: 9px;
+        letter-spacing: 0.3px;
         border-bottom: 2px solid #cbd5e1;
         white-space: nowrap;
       }
+      /* Summary table has 17 columns — set narrow column widths
+         explicitly so the whole row fits inside landscape-A4 without
+         any horizontal scroll. Name column gets the most breathing
+         room because it varies in length. */
+      table.summary th, table.summary td { font-size: 9.5px; padding: 4px 4px; }
+      table.summary col.col-name { min-width: 110px; }
+      table.summary col.col-team { min-width: 70px; }
+      table.summary col.col-dur  { min-width: 100px; }
+      table.summary col.col-remark { width: 80px; }
       table.data tbody tr:nth-child(even) { background: #f8fafc; }
       .num { text-align: right; font-variant-numeric: tabular-nums; }
       .mono { font-family: "JetBrains Mono", monospace; font-size: 10px; }

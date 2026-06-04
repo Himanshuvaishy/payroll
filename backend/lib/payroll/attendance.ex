@@ -1797,20 +1797,24 @@ defmodule Payroll.Attendance do
   def attendance_export(%Scope{} = scope, %Date{} = from, %Date{} = to) do
     company_id = Scope.company_id(scope)
 
-    # Exclude kiosk-mode users (shared phones left at entrances —
-    # not real employees, never check themselves in). Matches the
-    # same filter on HR.list_employees, AttendanceSnapshot, late
-    # report, dashboard counters, auto-absent cron, and pay-runs so
-    # the Download Attendance PDF doesn't list "TSH Support phone"
-    # or "TSH Operations phone" as if they were people. Both the
-    # summary and detail flavours of the report flow through these
-    # queries.
+    # Exclude:
+    #   * Kiosk-mode users (shared phones left at entrances — not
+    #     real employees, never check themselves in)
+    #   * Owner-role memberships (e.g. "Divya (Owner)" who has an
+    #     employee row for admin pay-tracking but isn't on the shift
+    #     schedule and shouldn't be on the attendance report)
+    # Matches the same combined filter on AttendanceCron and the
+    # dashboard counters. Both the summary and detail flavours flow
+    # through these queries. Added 2026-06-04.
     employees =
       from(e in Payroll.HR.Employee,
         left_join: u in assoc(e, :user),
+        left_join: m in Payroll.Accounts.Membership,
+          on: m.user_id == e.user_id and m.company_id == ^company_id,
         where:
           e.company_id == ^company_id and e.status == "active" and
-            (is_nil(u.kiosk_mode) or u.kiosk_mode == false),
+            (is_nil(u.kiosk_mode) or u.kiosk_mode == false) and
+            (is_nil(m.role) or m.role != "owner"),
         preload: [:user],
         order_by: [
           asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
@@ -1998,20 +2002,24 @@ defmodule Payroll.Attendance do
     company_id = Scope.company_id(scope)
     company = scope.company
 
-    # Exclude kiosk-mode users (shared phones left at entrances —
-    # not real employees, never check themselves in). Matches the
-    # same filter on HR.list_employees, AttendanceSnapshot, late
-    # report, dashboard counters, auto-absent cron, and pay-runs so
-    # the Download Attendance PDF doesn't list "TSH Support phone"
-    # or "TSH Operations phone" as if they were people. Both the
-    # summary and detail flavours of the report flow through these
-    # queries.
+    # Exclude:
+    #   * Kiosk-mode users (shared phones left at entrances — not
+    #     real employees, never check themselves in)
+    #   * Owner-role memberships (e.g. "Divya (Owner)" who has an
+    #     employee row for admin pay-tracking but isn't on the shift
+    #     schedule and shouldn't be on the attendance report)
+    # Matches the same combined filter on AttendanceCron and the
+    # dashboard counters. Both the summary and detail flavours flow
+    # through these queries. Added 2026-06-04.
     employees =
       from(e in Payroll.HR.Employee,
         left_join: u in assoc(e, :user),
+        left_join: m in Payroll.Accounts.Membership,
+          on: m.user_id == e.user_id and m.company_id == ^company_id,
         where:
           e.company_id == ^company_id and e.status == "active" and
-            (is_nil(u.kiosk_mode) or u.kiosk_mode == false),
+            (is_nil(u.kiosk_mode) or u.kiosk_mode == false) and
+            (is_nil(m.role) or m.role != "owner"),
         preload: [:user],
         order_by: [
           asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
