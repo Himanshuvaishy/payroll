@@ -508,83 +508,115 @@ export default function TemplateEditPage({
         /\.docx?$/i.test(att.filename);
 
       if (isDocx) {
-        const [{ jsPDF }, mammothMod] = await Promise.all([
+        // Convert DOCX → HTML (preserves headings, bold, italics,
+        // lists, tables, embedded images as base64) → snapshot via
+        // html2canvas → embed canvas as a single image inside a
+        // content-height jsPDF. Same pipeline as the existing
+        // template-body export in this file, just sourced from the
+        // mammoth HTML instead of the live preview DOM. Preserves
+        // formatting that extractRawText was throwing away. Added
+        // 2026-06-04.
+        const [{ jsPDF }, html2canvasMod, mammothMod] = await Promise.all([
           import("jspdf"),
+          import("html2canvas"),
           import("mammoth/mammoth.browser"),
         ]);
+        const html2canvas = (html2canvasMod as unknown as { default: typeof import("html2canvas")["default"] }).default;
         const mammoth =
           (mammothMod as unknown as { default?: typeof mammothMod }).default ||
           mammothMod;
+
         const res = await fetch(att.path, { credentials: "include" });
         if (!res.ok) throw new Error("Could not fetch the document for conversion.");
         const buf = await res.arrayBuffer();
-        const { value: text } = await (
+        const { value: html } = await (
           mammoth as unknown as {
-            extractRawText: (opts: { arrayBuffer: ArrayBuffer }) => Promise<{
+            convertToHtml: (opts: { arrayBuffer: ArrayBuffer }) => Promise<{
               value: string;
             }>;
           }
-        ).extractRawText({ arrayBuffer: buf });
+        ).convertToHtml({ arrayBuffer: buf });
 
-        const pdf = new jsPDF({ unit: "pt", format: "a4" });
-        const pageWidth = pdf.internal.pageSize.getWidth();
-        const pageHeight = pdf.internal.pageSize.getHeight();
-        const marginX = 56;
-        const marginY = 60;
-        const contentWidth = pageWidth - marginX * 2;
-        const lineHeight = 16;
-        let y = marginY;
+        // Off-screen container, styled like an A4 page so the
+        // html2canvas snapshot looks the same as printing in Word.
+        // Width matches A4-at-96-dpi (794 px); jsPDF will scale to
+        // 210 mm and we'll compute the matching height from the
+        // canvas aspect ratio so the PDF page exactly fits the
+        // content (no trailing blank space).
+        const stage = document.createElement("div");
+        stage.style.position = "fixed";
+        stage.style.left = "-99999px";
+        stage.style.top = "0";
+        stage.style.width = "794px";
+        stage.style.padding = "48px";
+        stage.style.background = "#ffffff";
+        stage.style.color = "#1a1a1a";
+        stage.style.fontFamily = "Helvetica, Arial, sans-serif";
+        stage.style.fontSize = "13px";
+        stage.style.lineHeight = "1.5";
+        stage.style.overflow = "hidden";
+        // Mammoth's HTML is minimal: <p>, <h1>-<h6>, <strong>, <em>,
+        // <ul>/<ol>/<li>, <table>/<tr>/<td>, <a>, <img> (base64).
+        // We add a small style block so tables + lists actually
+        // look like tables + lists in the snapshot (mammoth doesn't
+        // emit borders by default).
+        stage.innerHTML = `
+          <style>
+            h1, h2, h3, h4, h5, h6 { margin: 0 0 8px; line-height: 1.25; }
+            h1 { font-size: 22px; font-weight: 700; }
+            h2 { font-size: 18px; font-weight: 700; }
+            h3 { font-size: 15px; font-weight: 700; }
+            p { margin: 0 0 10px; }
+            ul, ol { margin: 0 0 10px 24px; padding: 0; }
+            li { margin-bottom: 4px; }
+            strong, b { font-weight: 700; }
+            em, i { font-style: italic; }
+            table { border-collapse: collapse; margin: 10px 0; width: 100%; }
+            td, th { border: 1px solid #c5c5c5; padding: 6px 8px; vertical-align: top; }
+            th { background: #f5f5f5; font-weight: 600; }
+            a { color: #1d4ed8; text-decoration: underline; }
+            img { max-width: 100%; height: auto; }
+          </style>
+          <h2 style="margin-bottom:18px;">${baseName
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")}</h2>
+          ${html || "<p style='color:#999'>(empty document)</p>"}
+        `;
+        document.body.appendChild(stage);
 
-        // Title — use the original filename (without extension) as
-        // a header so the resulting PDF still feels like the same
-        // document.
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(13);
-        pdf.setTextColor(20, 20, 20);
-        pdf.text(baseName, marginX, y);
-        y += lineHeight + 6;
+        try {
+          const canvas = await html2canvas(stage, {
+            scale: 2,
+            useCORS: true,
+            backgroundColor: "#ffffff",
+            logging: false,
+          });
 
-        pdf.setFont("helvetica", "normal");
-        pdf.setFontSize(11);
-        pdf.setTextColor(40, 40, 40);
-
-        // jsPDF's built-in Helvetica is Windows-1252 only — strip /
-        // replace anything outside ASCII so we don't render the
-        // garbled `!'` sequences PDF_GENERATION_HOWTO warns about.
-        const ascii = (s: string) =>
-          s
-            .replace(/[—–]/g, "-")
-            .replace(/·/g, "-")
-            .replace(/[''‘’]/g, "'")
-            .replace(/[""“”]/g, '"')
-            .replace(/…/g, "...")
-            .replace(/•/g, "*")
-            .replace(/[^\x20-\x7E\n]+/g, " ");
-
-        const paragraphs = ascii(text || "").split(/\r?\n/);
-        for (const para of paragraphs) {
-          if (para.trim() === "") {
-            y += lineHeight * 0.6;
-            if (y > pageHeight - marginY) {
-              pdf.addPage();
-              y = marginY;
-            }
-            continue;
-          }
-          const lines: string[] = pdf.splitTextToSize(para, contentWidth);
-          for (const line of lines) {
-            if (y > pageHeight - marginY) {
-              pdf.addPage();
-              y = marginY;
-            }
-            pdf.text(line, marginX, y);
-            y += lineHeight;
-          }
+          const pdfWidthMm = 210;
+          const pdfHeightMm = (canvas.height * pdfWidthMm) / canvas.width;
+          const orientation = pdfHeightMm >= pdfWidthMm ? "portrait" : "landscape";
+          const pdf = new jsPDF({
+            unit: "mm",
+            format: [pdfWidthMm, pdfHeightMm],
+            orientation,
+            compress: true,
+          });
+          pdf.addImage(
+            canvas.toDataURL("image/jpeg", 0.95),
+            "JPEG",
+            0,
+            0,
+            pdfWidthMm,
+            pdfHeightMm,
+          );
+          pdf.save(pdfName);
+        } finally {
+          document.body.removeChild(stage);
         }
 
-        pdf.save(pdfName);
         setAttachmentMsg(
-          "Converted from DOCX to PDF. Re-upload as PDF for pixel-perfect formatting.",
+          "Converted from DOCX to PDF with formatting preserved (headings, bold, lists, tables).",
         );
         setTimeout(() => setAttachmentMsg(null), 6000);
         return;
