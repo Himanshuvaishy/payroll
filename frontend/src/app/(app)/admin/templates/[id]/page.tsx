@@ -806,22 +806,28 @@ export default function TemplateEditPage({
     //   * line is "Sincerely,"or matches signature → signature line
     //   * line is "Hi <name>" → salutation (slightly bigger)
     //   * else                → paragraph
+    // Data attributes used by the pagination loop further down:
+    //   data-pdf-keep-with-next="1"  → this element binds to the next
+    //     one and the two must NOT split across a page boundary
+    //     (section heading + its first paragraph, "Sincerely," + name,
+    //     etc.). Without this, headings orphan at the bottom of a page.
+    //   data-pdf-keep-start="1"  → this element AND every element
+    //     after it (until end of body) is one non-breakable group.
+    //     Used on the divider before the acceptance block, "I have
+    //     read and accepted…", and "Employee:" — whichever appears
+    //     first in the body becomes the anchor.
     function buildChunk(raw: string): string {
       const trimmed = raw.trim();
       if (trimmed === "") return '<div style="height:10px;"></div>';
 
       if (/^[—\-_]{3,}(?:\s*[—\-_]+)*$/.test(trimmed)) {
-        // data-pdf-keep-start marks the start of an unbreakable group
-        // (the acceptance block: divider + "I have read…" + Sign/Name/Date).
-        // The pagination loop below moves this whole group together
-        // instead of orphaning it onto a near-empty last page.
         return '<hr data-pdf-keep-start="1" style="border:0;border-top:1px solid #cbd5e1;margin:22px 0 18px 0;">';
       }
 
       const numMatch = trimmed.match(/^(\d+\.)\s+([^:.\n]{2,80}:)\s*(.*)$/);
       if (numMatch) {
         const [, num, title, rest] = numMatch;
-        return `<div style="margin:8px 0;padding-left:18px;position:relative;color:#334155;line-height:1.7;"><span style="position:absolute;left:0;color:#0f172a;font-weight:700;">${escapeHtml(num)}</span><span style="font-weight:700;color:#0f172a;">${escapeHtml(title)}</span>${rest ? " " + escapeHtml(rest) : ""}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="margin:8px 0;padding-left:18px;position:relative;color:#334155;line-height:1.7;"><span style="position:absolute;left:0;color:#0f172a;font-weight:700;">${escapeHtml(num)}</span><span style="font-weight:700;color:#0f172a;">${escapeHtml(title)}</span>${rest ? " " + escapeHtml(rest) : ""}</div>`;
       }
 
       const alphaMatch = trimmed.match(/^([a-z]\))\s+(.+)$/);
@@ -835,47 +841,55 @@ export default function TemplateEditPage({
         return `<div style="margin:4px 0 4px 8px;padding:1px 0 1px 22px;position:relative;color:#334155;line-height:1.7;"><span style="position:absolute;left:6px;top:0px;color:#4f46e5;font-weight:700;">•</span><span>${escapeHtml(stripped)}</span></div>`;
       }
 
-      // Section heading: short title (< 60 chars), ends with ":",
-      // no inner sentence-final punctuation, starts uppercase.
+      // Section heading — bind to following content so it never
+      // orphans at the bottom of a page.
       if (
         trimmed.length <= 60 &&
         /:\s*$/.test(trimmed) &&
         !/[.!?]/.test(trimmed.slice(0, -1)) &&
         /^[A-Z]/.test(trimmed)
       ) {
-        return `<div style="font-weight:700;font-size:14.5px;color:#0f172a;letter-spacing:0.1px;margin-top:22px;margin-bottom:8px;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="font-weight:700;font-size:14.5px;color:#0f172a;letter-spacing:0.1px;margin-top:22px;margin-bottom:8px;">${escapeHtml(trimmed)}</div>`;
       }
 
-      // "Sincerely," — opens the signature block. Extra top margin
-      // visually groups it with the lines that follow.
+      // "Sincerely," — opens the signature block. Bind to next so
+      // the name doesn't get pushed onto a different page.
       if (/^Sincerely,?\s*$/i.test(trimmed)) {
-        return `<div style="margin-top:28px;margin-bottom:2px;color:#334155;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="margin-top:28px;margin-bottom:2px;color:#334155;">${escapeHtml(trimmed)}</div>`;
       }
-      // Signatory name in bold.
+      // Signatory name — also bind to following title/company.
       if (/^(Divya Jain|Shashank|Om)\s*$/.test(trimmed)) {
-        return `<div style="font-weight:700;color:#0f172a;margin:2px 0 0 0;font-size:13.5px;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="font-weight:700;color:#0f172a;margin:2px 0 0 0;font-size:13.5px;">${escapeHtml(trimmed)}</div>`;
       }
-      // Title under the name (e.g. "Director")
+      // Title under the name — bind to company line.
       if (/^(Director|Founder|Co-Founder|HR|Manager)\s*$/.test(trimmed)) {
-        return `<div style="color:#475569;font-size:12px;margin:0;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="color:#475569;font-size:12px;margin:0;">${escapeHtml(trimmed)}</div>`;
       }
-      // Company-line after the title (e.g. "AMIGO SOFTCOM LLP")
+      // Company line after the title.
       if (/^AMIGO SOFTCOM LLP\s*$/.test(trimmed)) {
         return `<div style="color:#475569;font-size:12px;margin:0 0 6px 0;">${escapeHtml(trimmed)}</div>`;
       }
 
-      // Acceptance form lines — "Sign: ___", "Name: ___", "Date: ___"
-      if (/^(Sign|Name|Date|Employee):\s*[_\s]*$/.test(trimmed)) {
-        return `<div style="color:#334155;margin:6px 0;font-size:12.5px;">${escapeHtml(trimmed)}</div>`;
+      // "Employee:" — start of the acceptance form. Anchor the rest
+      // of the body to this line so Sign/Name/Date never split.
+      if (/^Employee:\s*$/.test(trimmed)) {
+        return `<div data-pdf-keep-start="1" data-pdf-keep-with-next="1" style="font-weight:700;color:#0f172a;margin-top:14px;margin-bottom:6px;font-size:13.5px;">${escapeHtml(trimmed)}</div>`;
       }
-      // "I have read and accepted this offer." — small affirmation header
-      if (/^I have read and accepted this offer\.?$/i.test(trimmed)) {
-        return `<div style="font-weight:600;color:#0f172a;margin-top:6px;margin-bottom:8px;font-size:13px;">${escapeHtml(trimmed)}</div>`;
+      // Acceptance form rows — Sign / Name / Date — bind each to
+      // the next so they don't split mid-form.
+      if (/^(Sign|Name|Date):\s*[_\s]*$/.test(trimmed)) {
+        return `<div data-pdf-keep-with-next="1" style="color:#334155;margin:6px 0;font-size:12.5px;">${escapeHtml(trimmed)}</div>`;
       }
 
-      // Salutation — "Hi <Name>,"
+      // "I have read and accepted this offer." — also anchor here in
+      // case there's no divider in the body.
+      if (/^I have read and accepted this offer\.?$/i.test(trimmed)) {
+        return `<div data-pdf-keep-start="1" data-pdf-keep-with-next="1" style="font-weight:600;color:#0f172a;margin-top:18px;margin-bottom:8px;font-size:13px;">${escapeHtml(trimmed)}</div>`;
+      }
+
+      // Salutation — "Hi <Name>," — bind to first body paragraph.
       if (/^Hi\s+\S/.test(trimmed) && trimmed.length < 60) {
-        return `<div style="font-size:14px;color:#1e293b;margin-top:8px;margin-bottom:10px;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="font-size:14px;color:#1e293b;margin-top:8px;margin-bottom:10px;">${escapeHtml(trimmed)}</div>`;
       }
 
       // Plain paragraph
@@ -1030,7 +1044,13 @@ export default function TemplateEditPage({
         (headerCanvas.height * PAGE_W_MM) / headerCanvas.width;
       const footerHmm =
         (footerCanvas.height * PAGE_W_MM) / footerCanvas.width;
-      const bodyAreaMm = PAGE_H_MM - headerHmm - footerHmm;
+      // Visual breathing room between header↔body and body↔footer on
+      // EVERY page. Without this, body slices on pages 2+ sit flush
+      // against the header (the body element's CSS top padding only
+      // shows on page 1) and against the footer (rounding sometimes
+      // pushes the last pixel of body into the footer area).
+      const gapMm = 6;
+      const bodyAreaMm = PAGE_H_MM - headerHmm - footerHmm - 2 * gapMm;
 
       // Pagination at ELEMENT BOUNDARIES so paragraphs never get
       // cut in half. We walk the rendered body's direct children
@@ -1053,60 +1073,80 @@ export default function TemplateEditPage({
       // Conversion CSS-px → canvas-px (= scale of html2canvas)
       const cssToCanvas = bodyCanvas.height / bodyCssHeight;
 
-      // Collect element bottom positions (in CANVAS px) so we know
-      // the natural break points. Also track which children are
-      // "keep-together" anchors — when we hit one, every subsequent
-      // child must stay on the same page (typically: divider +
-      // acceptance form at the end of an offer letter).
+      // Collect element bottom positions (in CANVAS px).
       const children = Array.from(bodyEl.children) as HTMLElement[];
       const childBottoms: number[] = [];
-      let keepStartIdx = -1;
-      for (let idx = 0; idx < children.length; idx++) {
-        const child = children[idx];
+      for (const child of children) {
         const cr = child.getBoundingClientRect();
         const bottomCss = cr.bottom - bodyRect.top - bodyPaddingTop;
         childBottoms.push(Math.round(bottomCss * cssToCanvas));
-        if (keepStartIdx === -1 && child.dataset.pdfKeepStart === "1") {
-          keepStartIdx = idx;
-        }
       }
       // Always include the very end of the body canvas as the last
       // break, so the tail chunk renders.
-      const lastBottom = childBottoms.length
+      const tailBottom = childBottoms.length
         ? childBottoms[childBottoms.length - 1]
         : bodyCanvas.height;
-      if (lastBottom < bodyCanvas.height) childBottoms.push(bodyCanvas.height);
-
-      // Build "effective break points" — drop intermediate bottoms
-      // inside a keep-together group so the loop sees the whole group
-      // as a single chunk. Safety: if the group itself is taller than
-      // a page, fall back to normal pagination.
-      let breakBottoms = childBottoms;
-      if (keepStartIdx >= 0) {
-        const prevBottom =
-          keepStartIdx > 0 ? childBottoms[keepStartIdx - 1] : 0;
-        const groupBottom = childBottoms[childBottoms.length - 1];
-        const groupHeight = groupBottom - prevBottom;
-        if (groupHeight <= maxPagePx) {
-          breakBottoms = childBottoms
-            .slice(0, keepStartIdx)
-            .concat([groupBottom]);
-        }
+      if (tailBottom < bodyCanvas.height) {
+        childBottoms.push(bodyCanvas.height);
       }
 
-      // Pack break points into pages. Each page is [startPx, endPx).
+      // Build "groups" — contiguous runs of children that must stay
+      // together on one page. Two attributes drive this:
+      //   data-pdf-keep-with-next="1"  → this child binds to the next
+      //   data-pdf-keep-start="1"      → this child AND every later
+      //                                  child are one group
+      // Within a group only the LAST element's bottom is a valid
+      // page-break point. If a group ends up larger than one page we
+      // fall back to per-element bottoms inside it (otherwise nothing
+      // would ever render).
+      const groupBottoms: number[] = [];
+      let groupStartIdx = 0;
+      let inKeepStartRun = false;
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (child.dataset.pdfKeepStart === "1") inKeepStartRun = true;
+        const bindsToNext = child.dataset.pdfKeepWithNext === "1";
+        const isLastChild = i === children.length - 1;
+        const groupEndsHere = (!bindsToNext && !inKeepStartRun) || isLastChild;
+        if (!groupEndsHere) continue;
+
+        const groupTop =
+          groupStartIdx > 0 ? childBottoms[groupStartIdx - 1] : 0;
+        const groupHeight = childBottoms[i] - groupTop;
+        if (groupHeight > maxPagePx) {
+          // Group taller than a page — give every child its own break
+          // point so the loop can split it. This is a safety net for
+          // pathological inputs; normal offer letters never trigger it.
+          for (let j = groupStartIdx; j <= i; j++) {
+            groupBottoms.push(childBottoms[j]);
+          }
+        } else {
+          groupBottoms.push(childBottoms[i]);
+        }
+        groupStartIdx = i + 1;
+      }
+      // Ensure the canvas tail is represented (so we render the
+      // padding-bottom of the body element).
+      const lastGroupBottom = groupBottoms.length
+        ? groupBottoms[groupBottoms.length - 1]
+        : 0;
+      if (lastGroupBottom < bodyCanvas.height) {
+        groupBottoms.push(bodyCanvas.height);
+      }
+
+      // Pack group bottoms into pages. Each page is [startPx, endPx).
       const pageRanges: Array<[number, number]> = [];
       let pageStart = 0;
       let lastFitting = 0;
-      for (let i = 0; i < breakBottoms.length; i++) {
-        const bottom = breakBottoms[i];
+      for (let i = 0; i < groupBottoms.length; i++) {
+        const bottom = groupBottoms[i];
         if (bottom - pageStart > maxPagePx) {
           if (lastFitting > pageStart) {
             pageRanges.push([pageStart, lastFitting]);
             pageStart = lastFitting;
             lastFitting = bottom;
           } else {
-            // One chunk is taller than the page — force-split it.
+            // Single group taller than a page — force-split it.
             pageRanges.push([pageStart, pageStart + Math.floor(maxPagePx)]);
             pageStart = pageStart + Math.floor(maxPagePx);
             lastFitting = bottom;
@@ -1162,7 +1202,7 @@ export default function TemplateEditPage({
             sliceCanvas.toDataURL("image/jpeg", 0.95),
             "JPEG",
             0,
-            headerHmm,
+            headerHmm + gapMm,
             PAGE_W_MM,
             sliceHmm,
           );
