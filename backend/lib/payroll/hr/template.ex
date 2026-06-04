@@ -23,6 +23,17 @@ defmodule Payroll.HR.Template do
     field :channel, :string, default: "any"
     field :active, :boolean, default: true
 
+    # Optional file attachment (typically a PDF). One per template.
+    # `attachment_path` is the public path under /uploads/...; the
+    # rest are display metadata used by the admin UI. All nullable —
+    # absence of attachment_path means "no file uploaded".
+    # Storage rules + endpoint contract in
+    # PayrollWeb.AdminTemplateController.upload_attachment.
+    field :attachment_path, :string
+    field :attachment_filename, :string
+    field :attachment_mime, :string
+    field :attachment_size_bytes, :integer
+
     belongs_to :company, Payroll.Accounts.Company
     timestamps()
   end
@@ -32,7 +43,19 @@ defmodule Payroll.HR.Template do
 
   def changeset(template, attrs) do
     template
-    |> cast(attrs, [:company_id, :code, :title, :category, :body, :channel, :active])
+    |> cast(attrs, [
+      :company_id,
+      :code,
+      :title,
+      :category,
+      :body,
+      :channel,
+      :active,
+      :attachment_path,
+      :attachment_filename,
+      :attachment_mime,
+      :attachment_size_bytes
+    ])
     |> validate_required([:company_id, :code, :title, :category, :body])
     |> validate_inclusion(:category, @categories,
       message: "must be one of: #{Enum.join(@categories, ", ")}"

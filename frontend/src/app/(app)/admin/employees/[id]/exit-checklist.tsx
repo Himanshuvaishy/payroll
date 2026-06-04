@@ -130,6 +130,19 @@ function progress(c: ExitChecklist): { done: number; total: number } {
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
+// In-memory undo trail for the most-recent item deletion. Lives in
+// component state only — surviving a reload isn't useful here because
+// the "Restore template items" button covers that case. The pill
+// auto-dismisses after UNDO_WINDOW_MS so it doesn't pile up.
+const UNDO_WINDOW_MS = 8000;
+type PendingUndo = {
+  stepId: string;
+  item: ExitChecklistItem;
+  // Original index so the restored item lands back in its old slot
+  // (instead of being appended at the bottom of the list).
+  index: number;
+};
+
 export function ExitChecklist({
   employeeId,
   initial,
@@ -144,10 +157,15 @@ export function ExitChecklist({
 }) {
   const [state, setState] = useState<ExitChecklist>(() => hydrate(initial));
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  // Most-recent deletion. While set, the UI shows an "Item deleted —
+  // Undo" pill the admin can tap to restore. Cleared automatically
+  // after UNDO_WINDOW_MS or when another delete supersedes it.
+  const [pendingUndo, setPendingUndo] = useState<PendingUndo | null>(null);
   // Hold off the very first save — the initial state is identical to
   // what's in the DB; saving it on mount would be a wasted round-trip.
   const isFirstRender = useRef(true);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(0);
 
   const { done, total } = useMemo(() => progress(state), [state]);
@@ -221,11 +239,79 @@ export function ExitChecklist({
   }
 
   function removeItem(stepId: string, itemId: string) {
+    // Stash the removed item so the "Undo" pill can restore it in
+    // the same slot. We track index because list order matters
+    // semantically (steps 1-6 reflect process order; items inside
+    // a step often build on each other).
+    setState((prev) => {
+      const step = prev.steps.find((s) => s.id === stepId);
+      if (step) {
+        const idx = step.items.findIndex((it) => it.id === itemId);
+        const itm = step.items[idx];
+        if (itm) {
+          setPendingUndo({ stepId, item: itm, index: idx });
+          if (undoTimer.current) clearTimeout(undoTimer.current);
+          undoTimer.current = setTimeout(() => setPendingUndo(null), UNDO_WINDOW_MS);
+        }
+      }
+      return {
+        steps: prev.steps.map((s) =>
+          s.id !== stepId ? s : { ...s, items: s.items.filter((it) => it.id !== itemId) }
+        ),
+      };
+    });
+  }
+
+  function undoRemove() {
+    if (!pendingUndo) return;
+    const { stepId, item, index } = pendingUndo;
     setState((prev) => ({
-      steps: prev.steps.map((s) =>
-        s.id !== stepId ? s : { ...s, items: s.items.filter((it) => it.id !== itemId) }
-      ),
+      steps: prev.steps.map((s) => {
+        if (s.id !== stepId) return s;
+        // Already restored or step missing? Drop into a sane slot.
+        if (s.items.some((it) => it.id === item.id)) return s;
+        const next = [...s.items];
+        const safeIdx = Math.min(Math.max(index, 0), next.length);
+        next.splice(safeIdx, 0, item);
+        return { ...s, items: next };
+      }),
     }));
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setPendingUndo(null);
+  }
+
+  /** Re-add any default-template items that are missing from the
+   *  current state, preserving existing ticks + edits. Safer than
+   *  Reset — only fills gaps, doesn't overwrite. Good for "I deleted
+   *  something yesterday and want it back" cases. */
+  function restoreTemplateItems() {
+    setState((prev) => {
+      const byStep = new Map(prev.steps.map((s) => [s.id, s]));
+      const merged: ExitChecklistStep[] = DEFAULT_TEMPLATE.steps.map((tmplStep) => {
+        const cur = byStep.get(tmplStep.id);
+        if (!cur) {
+          // Whole step missing — drop the template version in.
+          return JSON.parse(JSON.stringify(tmplStep)) as ExitChecklistStep;
+        }
+        const existingIds = new Set(cur.items.map((it) => it.id));
+        const restored = [...cur.items];
+        // Re-insert each missing template item at its original index
+        // so the order matches the printed SOP.
+        tmplStep.items.forEach((tmplItem, idx) => {
+          if (!existingIds.has(tmplItem.id)) {
+            const safeIdx = Math.min(idx, restored.length);
+            restored.splice(safeIdx, 0, { ...tmplItem });
+          }
+        });
+        return { ...cur, items: restored };
+      });
+      // Preserve any extra custom steps the admin added (unlikely but
+      // possible if we expose "Add step" later) — they tail the list.
+      for (const s of prev.steps) {
+        if (!DEFAULT_TEMPLATE.steps.some((t) => t.id === s.id)) merged.push(s);
+      }
+      return { steps: merged };
+    });
   }
 
   function resetToDefault() {
@@ -247,17 +333,45 @@ export function ExitChecklist({
         <div className="flex items-center gap-2">
           <SavePill state={saveState} />
           {canEdit && (
-            <button
-              type="button"
-              onClick={resetToDefault}
-              className="rounded-md border border-amber-300 dark:border-amber-900 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/40"
-              title="Replace with the default 6-step template"
-            >
-              ↻ Reset
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={restoreTemplateItems}
+                className="rounded-md border border-emerald-300 dark:border-emerald-900 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/40"
+                title="Re-add any default items you've deleted (keeps existing ticks)"
+              >
+                ↺ Restore template items
+              </button>
+              <button
+                type="button"
+                onClick={resetToDefault}
+                className="rounded-md border border-amber-300 dark:border-amber-900 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/40"
+                title="Replace with the default 6-step template — clears existing ticks"
+              >
+                ↻ Reset all
+              </button>
+            </>
           )}
         </div>
       </div>
+
+      {/* Transient Undo pill — sits right under the header for the
+          UNDO_WINDOW_MS window after a delete. Tap to put the item
+          back in its original slot. Auto-dismisses if ignored. */}
+      {pendingUndo && (
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs">
+          <span className="truncate text-slate-700 dark:text-slate-200">
+            Item deleted: <span className="font-medium">&ldquo;{pendingUndo.item.text}&rdquo;</span>
+          </span>
+          <button
+            type="button"
+            onClick={undoRemove}
+            className="shrink-0 rounded-md bg-indigo-500 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-400"
+          >
+            Undo
+          </button>
+        </div>
+      )}
 
       {/* Progress bar */}
       <div className="mb-5">

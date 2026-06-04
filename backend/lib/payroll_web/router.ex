@@ -154,6 +154,11 @@ defmodule PayrollWeb.Router do
     put "/admin/templates/:id", AdminTemplateController, :update
     delete "/admin/templates/:id", AdminTemplateController, :delete
     post "/admin/templates/:id/preview", AdminTemplateController, :preview
+    # File attachment per template (single PDF / DOC / image, 10 MB
+    # cap). HR uploads e.g. a job-brief PDF once and downloads it to
+    # attach manually when sending the template via email/WhatsApp.
+    post "/admin/templates/:id/attachment", AdminTemplateController, :upload_attachment
+    delete "/admin/templates/:id/attachment", AdminTemplateController, :delete_attachment
 
     # Kiosk Mode (DORMANT) — earlier shared-device design that used a
     # separate kiosk_token + per-employee PIN. Replaced by the simpler

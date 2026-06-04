@@ -16,9 +16,26 @@ defmodule PayrollWeb.AdminTemplateController do
   """
 
   use PayrollWeb, :controller
+  require Logger
 
   alias Payroll.HR.{Templates, Template}
   alias Payroll.Scope
+
+  # 10 MB cap on attachments — well above any expected JD / offer
+  # letter PDF, but small enough that uploads finish in seconds on
+  # 4G. Crank up if HR starts uploading multi-page bid documents.
+  @max_attachment_bytes 10 * 1024 * 1024
+  @uploads_root System.get_env("UPLOADS_ROOT") || "/opt/payroll/uploads"
+  @public_path_prefix "/uploads"
+
+  @allowed_attachment_mimes [
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  ]
 
   def index(%{assigns: %{scope: scope}} = conn, _params) do
     if not Scope.viewer?(scope) do
@@ -121,6 +138,122 @@ defmodule PayrollWeb.AdminTemplateController do
     end
   end
 
+  @doc """
+  POST /admin/templates/:id/attachment — multipart upload, field
+  name "file". Replaces any existing attachment on this template
+  (the old file is left on disk so a re-upload is recoverable in
+  practice; cleanup is manual). Returns the updated template.
+
+  Limits:
+    * 10 MB max
+    * Allowed MIMEs: PDF, JPEG, PNG, WEBP, DOC/DOCX
+  """
+  def upload_attachment(%{assigns: %{scope: scope}} = conn, %{"id" => id, "file" => upload}) do
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "viewer_only"})
+    else
+      try do
+        t = Templates.get!(scope, id)
+
+        case save_attachment(upload, t.id) do
+          {:ok, public_path, filename, mime, size} ->
+            case Templates.update(scope, id, %{
+                   "attachment_path" => public_path,
+                   "attachment_filename" => filename,
+                   "attachment_mime" => mime,
+                   "attachment_size_bytes" => size
+                 }) do
+              {:ok, updated} -> json(conn, %{data: render_template(updated)})
+
+              {:error, cs} ->
+                conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+            end
+
+          {:error, msg} ->
+            conn |> put_status(:bad_request) |> json(%{error: msg})
+        end
+      rescue
+        Ecto.NoResultsError ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+      end
+    end
+  end
+
+  def upload_attachment(conn, _) do
+    conn
+    |> put_status(:bad_request)
+    |> json(%{error: "missing_file", message: "Attach a file in the multipart field 'file'."})
+  end
+
+  @doc """
+  DELETE /admin/templates/:id/attachment — clears the attachment
+  metadata. Leaves the underlying file on disk so a manual recovery
+  is possible (same pattern as user avatar).
+  """
+  def delete_attachment(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "viewer_only"})
+    else
+      try do
+        case Templates.update(scope, id, %{
+               "attachment_path" => nil,
+               "attachment_filename" => nil,
+               "attachment_mime" => nil,
+               "attachment_size_bytes" => nil
+             }) do
+          {:ok, updated} -> json(conn, %{data: render_template(updated)})
+
+          {:error, cs} ->
+            conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+        end
+      rescue
+        Ecto.NoResultsError ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+      end
+    end
+  end
+
+  defp save_attachment(%Plug.Upload{path: tmp, content_type: ct, filename: original}, template_id) do
+    mime = to_string(ct)
+    size = File.stat!(tmp).size
+
+    cond do
+      mime not in @allowed_attachment_mimes ->
+        {:error,
+         "Unsupported file type. Allowed: PDF, JPEG, PNG, WEBP, DOC/DOCX. Got: #{mime}"}
+
+      size > @max_attachment_bytes ->
+        {:error, "File too large. Max #{div(@max_attachment_bytes, 1024 * 1024)} MB."}
+
+      true ->
+        ext = String.downcase(Path.extname(to_string(original)))
+        ext = if ext == "", do: ext_from_mime(mime), else: ext
+
+        ts = DateTime.utc_now() |> DateTime.to_unix(:millisecond)
+        rand = :crypto.strong_rand_bytes(6) |> Base.url_encode64(padding: false)
+        rel = "template-attachments/#{template_id}/#{ts}-#{rand}#{ext}"
+        full = Path.join(@uploads_root, rel)
+        File.mkdir_p!(Path.dirname(full))
+        File.cp!(tmp, full)
+
+        public = "#{@public_path_prefix}/#{rel}"
+        # Strip any path components from the user-supplied filename so
+        # we don't accept "../../etc/passwd" as the display name.
+        clean_name = Path.basename(to_string(original))
+        {:ok, public, clean_name, mime, size}
+    end
+  end
+
+  defp save_attachment(_, _), do: {:error, "Attachment file is required."}
+
+  defp ext_from_mime("application/pdf"), do: ".pdf"
+  defp ext_from_mime("image/jpeg"), do: ".jpg"
+  defp ext_from_mime("image/png"), do: ".png"
+  defp ext_from_mime("image/webp"), do: ".webp"
+  defp ext_from_mime("application/msword"), do: ".doc"
+  defp ext_from_mime("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), do: ".docx"
+  defp ext_from_mime(_), do: ""
+
   defp render_template(%Template{} = t) do
     %{
       id: t.id,
@@ -130,6 +263,10 @@ defmodule PayrollWeb.AdminTemplateController do
       body: t.body,
       channel: t.channel,
       active: t.active,
+      attachment_path: t.attachment_path,
+      attachment_filename: t.attachment_filename,
+      attachment_mime: t.attachment_mime,
+      attachment_size_bytes: t.attachment_size_bytes,
       inserted_at: t.inserted_at,
       updated_at: t.updated_at
     }

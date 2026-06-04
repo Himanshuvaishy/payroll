@@ -22,9 +22,38 @@ type Template = {
   body: string;
   channel: string;
   active: boolean;
+  // Optional file attachment (PDF / DOC / image, 10 MB cap). Lives
+  // under /uploads/template-attachments/<id>/...; null when nothing
+  // is attached. Added 2026-06-04 so HR can stash the actual job
+  // brief / offer letter PDF on templates that say "find attached".
+  attachment_path: string | null;
+  attachment_filename: string | null;
+  attachment_mime: string | null;
+  attachment_size_bytes: number | null;
   inserted_at: string;
   updated_at: string;
 };
+
+type AttachmentMeta = {
+  path: string;
+  filename: string;
+  mime: string;
+  size_bytes: number;
+};
+
+function fmtFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function iconForMime(mime: string | null): string {
+  if (!mime) return "📎";
+  if (mime === "application/pdf") return "📄";
+  if (mime.startsWith("image/")) return "🖼️";
+  if (mime.includes("word") || mime.includes("msword")) return "📝";
+  return "📎";
+}
 
 // Sample data used for live preview rendering — covers every field
 // the seeded templates reference. The admin edits a template, sees
@@ -141,6 +170,12 @@ export default function TemplateEditPage({
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  // Attachment is its own piece of state — fully separate from the
+  // `form` map because uploads commit immediately (no need to wait
+  // for the user to hit Save). null = no attachment.
+  const [attachment, setAttachment] = useState<AttachmentMeta | null>(null);
+  const [attachmentBusy, setAttachmentBusy] = useState<"idle" | "uploading" | "removing">("idle");
+  const [attachmentErr, setAttachmentErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (loading) return;
@@ -160,6 +195,16 @@ export default function TemplateEditPage({
           body: r.data.body,
           active: r.data.active,
         });
+        if (r.data.attachment_path && r.data.attachment_filename) {
+          setAttachment({
+            path: r.data.attachment_path,
+            filename: r.data.attachment_filename,
+            mime: r.data.attachment_mime || "application/octet-stream",
+            size_bytes: r.data.attachment_size_bytes || 0,
+          });
+        } else {
+          setAttachment(null);
+        }
       } catch (e) {
         setErr(e instanceof Error ? e.message : "Could not load template");
       } finally {
@@ -167,6 +212,56 @@ export default function TemplateEditPage({
       }
     })();
   }, [id, isNew, canManage]);
+
+  async function uploadAttachment(file: File) {
+    setAttachmentErr(null);
+    if (isNew) {
+      setAttachmentErr("Save the template first, then attach a file.");
+      return;
+    }
+    // Client-side guards (server enforces too).
+    const MAX_BYTES = 10 * 1024 * 1024;
+    if (file.size > MAX_BYTES) {
+      setAttachmentErr("File is over 10 MB — please use a smaller copy.");
+      return;
+    }
+    setAttachmentBusy("uploading");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await api<{ data: Template }>(`/admin/templates/${id}/attachment`, {
+        method: "POST",
+        body: fd,
+      });
+      if (r.data.attachment_path && r.data.attachment_filename) {
+        setAttachment({
+          path: r.data.attachment_path,
+          filename: r.data.attachment_filename,
+          mime: r.data.attachment_mime || file.type || "application/octet-stream",
+          size_bytes: r.data.attachment_size_bytes || file.size,
+        });
+      }
+    } catch (e) {
+      setAttachmentErr(e instanceof Error ? e.message : "Upload failed");
+    } finally {
+      setAttachmentBusy("idle");
+    }
+  }
+
+  async function removeAttachment() {
+    if (!attachment) return;
+    if (!confirm(`Remove "${attachment.filename}" from this template?`)) return;
+    setAttachmentErr(null);
+    setAttachmentBusy("removing");
+    try {
+      await api(`/admin/templates/${id}/attachment`, { method: "DELETE" });
+      setAttachment(null);
+    } catch (e) {
+      setAttachmentErr(e instanceof Error ? e.message : "Remove failed");
+    } finally {
+      setAttachmentBusy("idle");
+    }
+  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -667,6 +762,21 @@ export default function TemplateEditPage({
             </span>
           </label>
 
+          {/* Attachment panel — single PDF (or image/doc) per template.
+              Lives between the Active toggle and the Save row so it
+              feels like part of the template body, not a separate
+              feature. Uploads commit immediately — Save below is for
+              the textual fields only. */}
+          <AttachmentPanel
+            isNew={isNew}
+            attachment={attachment}
+            busy={attachmentBusy}
+            err={attachmentErr}
+            onPick={(f) => void uploadAttachment(f)}
+            onRemove={() => void removeAttachment()}
+          />
+
+
           <div className="flex items-center justify-end gap-2 pt-2">
             <Link
               href="/admin/templates"
@@ -717,6 +827,26 @@ export default function TemplateEditPage({
             title={form.title}
             rendered={rendered}
           />
+
+          {/* Show the attachment as an inline chip in the preview pane
+              so the admin sees what the recipient will receive at a
+              glance — text body + this PDF. The chip is also a real
+              download link so HR can grab it directly from the
+              preview without scrolling up. */}
+          {attachment && (
+            <a
+              href={attachment.path}
+              download={attachment.filename}
+              className="inline-flex items-center gap-2 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/30 px-3 py-2 text-xs text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100"
+              title="Download attached file"
+            >
+              <span className="text-base leading-none">{iconForMime(attachment.mime)}</span>
+              <span className="truncate max-w-[14rem] font-medium">{attachment.filename}</span>
+              <span className="text-[10px] text-indigo-600 dark:text-indigo-400">
+                {fmtFileSize(attachment.size_bytes)} · download
+              </span>
+            </a>
+          )}
 
           {unresolvedPlaceholders.length > 0 && (
             <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
@@ -1008,6 +1138,141 @@ function ChannelPreview({
   return (
     <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 text-sm text-slate-800 dark:text-slate-100 min-h-[20rem] font-sans leading-relaxed">
       {empty ? placeholder : <RenderedPreview text={rendered} />}
+    </div>
+  );
+}
+
+// ---- Attachment upload panel ----------------------------------------
+// Renders below the template body in the edit form. Two modes:
+//   (a) No file yet — drag-drop zone + Upload button + accepted types
+//   (b) File present — chip with icon + filename + size + Download +
+//       Replace (picks a new file, same endpoint) + Remove
+// Uploads are immediate (no "Save" needed); the backend takes a
+// multipart POST and writes to /uploads/template-attachments/<id>/.
+function AttachmentPanel({
+  isNew,
+  attachment,
+  busy,
+  err,
+  onPick,
+  onRemove,
+}: {
+  isNew: boolean;
+  attachment: AttachmentMeta | null;
+  busy: "idle" | "uploading" | "removing";
+  err: string | null;
+  onPick: (file: File) => void;
+  onRemove: () => void;
+}) {
+  const [dragOver, setDragOver] = useState(false);
+
+  function handleFile(f: File | undefined | null) {
+    if (!f) return;
+    onPick(f);
+  }
+
+  // For brand-new templates we can't upload yet — the backend needs
+  // the template id to attach to. Show a gentle hint instead.
+  if (isNew) {
+    return (
+      <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-3 text-xs text-slate-500 dark:text-slate-400">
+        📎 Save this template first — then you can attach a PDF (or
+        image / DOC) up to 10 MB.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+          Attachment
+        </span>
+        <span className="text-[10px] text-slate-400">
+          PDF · JPG · PNG · WEBP · DOC · DOCX · max 10 MB
+        </span>
+      </div>
+
+      {attachment ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3">
+          <span className="text-2xl leading-none">{iconForMime(attachment.mime)}</span>
+          <div className="flex-1 min-w-0">
+            <div className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
+              {attachment.filename}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {fmtFileSize(attachment.size_bytes)} · {attachment.mime}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <a
+              href={attachment.path}
+              download={attachment.filename}
+              className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600"
+              title="Download this file to attach manually when sending"
+            >
+              ⬇ Download
+            </a>
+            <label className="cursor-pointer rounded-md border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/30 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/50">
+              ↻ Replace
+              <input
+                type="file"
+                className="hidden"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,application/pdf,image/jpeg,image/png,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                onChange={(e) => handleFile(e.target.files?.[0])}
+                disabled={busy !== "idle"}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={onRemove}
+              disabled={busy !== "idle"}
+              className="rounded-md border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/30 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50"
+            >
+              {busy === "removing" ? "Removing…" : "× Remove"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <label
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            handleFile(e.dataTransfer.files?.[0]);
+          }}
+          className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed p-5 text-center transition ${
+            dragOver
+              ? "border-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/30"
+              : "border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 hover:border-indigo-300"
+          } ${busy === "uploading" ? "opacity-60 pointer-events-none" : ""}`}
+        >
+          <span className="text-2xl">📎</span>
+          <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            {busy === "uploading" ? "Uploading…" : "Click to upload or drag a file here"}
+          </span>
+          <span className="text-[11px] text-slate-500">
+            One file per template. Replaces silently if you upload again later.
+          </span>
+          <input
+            type="file"
+            className="hidden"
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,application/pdf,image/jpeg,image/png,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={(e) => handleFile(e.target.files?.[0])}
+            disabled={busy !== "idle"}
+          />
+        </label>
+      )}
+
+      {err && (
+        <div className="rounded-md border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+          {err}
+        </div>
+      )}
     </div>
   );
 }
