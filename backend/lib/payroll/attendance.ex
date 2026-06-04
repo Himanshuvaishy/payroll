@@ -2318,13 +2318,18 @@ defmodule Payroll.Attendance do
         employee_code: emp.employee_code,
         name: emp.user && emp.user.name,
         shift: emp.shift,
-        # DOJ + working duration anchor against the period end so the
-        # "X months Y days" matches the spreadsheet format Divya was
-        # maintaining by hand. Lifetime leaves total matches the manual
-        # tally too.
+        # DOJ stays as the raw value. Working duration is "tenure
+        # AS OF TODAY (IST)" — admins read this as "how long has
+        # this person been with us" and expect the answer not to
+        # drift if they re-export a past month. Anchoring against
+        # `to` (the report period end) made fresh joiners look
+        # older than they were (Sagar joined Jun 2, weekly report
+        # ends Jun 7 → showed "5 days" when his real tenure was
+        # 2 days). Lifetime leaves are clamped to today the same
+        # way (today_clamp_global above).
         date_of_joining: emp.date_of_joining,
         working_duration:
-          working_duration_string(emp.date_of_joining, to),
+          working_duration_string(emp.date_of_joining, today_clamp_global),
         total_leaves:
           lifetime_approved
           |> Decimal.round(2)
