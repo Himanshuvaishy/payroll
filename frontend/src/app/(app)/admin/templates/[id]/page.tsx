@@ -780,11 +780,15 @@ export default function TemplateEditPage({
       .trimEnd();
     // Strip a leading "AMIGO SOFTCOM LLP\nEMPLOYMENT … LETTER\n"
     // pair if it's the very first thing in the body. (Title-case
-    // variants tolerated.)
-    cleanedBody = cleanedBody.replace(
-      /^\s*AMIGO SOFTCOM LLP\s*\n\s*[A-Z][A-Z &]*(OFFER LETTER|LETTER)\s*\n+/i,
-      "",
-    );
+    // variants tolerated.) Multiple permissive variants because admins
+    // copy-paste differently.
+    cleanedBody = cleanedBody
+      .replace(
+        /^\s*AMIGO\s+SOFTCOM\s+LLP[^\n]*\n[^\n]*(?:OFFER LETTER|LETTER|AGREEMENT)[^\n]*\n+/i,
+        "",
+      )
+      .replace(/^\s*AMIGO\s+SOFTCOM\s+LLP\s*\n+/i, "")
+      .replace(/^\s*[A-Z][A-Z &]*(?:OFFER LETTER|LETTER|AGREEMENT)\s*\n+/i, "");
 
     // Convert the rendered body into a list of styled HTML CHUNKS.
     // Each chunk is one logical element (heading, bullet, paragraph,
@@ -804,64 +808,74 @@ export default function TemplateEditPage({
     //   * else                → paragraph
     function buildChunk(raw: string): string {
       const trimmed = raw.trim();
-      if (trimmed === "") return '<div style="height:8px;"></div>';
+      if (trimmed === "") return '<div style="height:10px;"></div>';
 
       if (/^[—\-_]{3,}(?:\s*[—\-_]+)*$/.test(trimmed)) {
-        return '<hr style="border:0;border-top:1px solid #cbd5e1;margin:14px 0;">';
+        return '<hr style="border:0;border-top:1px solid #cbd5e1;margin:22px 0 18px 0;">';
       }
 
       const numMatch = trimmed.match(/^(\d+\.)\s+([^:.\n]{2,80}:)\s*(.*)$/);
       if (numMatch) {
         const [, num, title, rest] = numMatch;
-        return `<div style="margin:4px 0;line-height:1.55;color:#334155;"><span style="font-weight:700;color:#0f172a;">${escapeHtml(num + " " + title)}</span>${rest ? " " + escapeHtml(rest) : ""}</div>`;
+        return `<div style="margin:8px 0;padding-left:18px;position:relative;color:#334155;line-height:1.7;"><span style="position:absolute;left:0;color:#0f172a;font-weight:700;">${escapeHtml(num)}</span><span style="font-weight:700;color:#0f172a;">${escapeHtml(title)}</span>${rest ? " " + escapeHtml(rest) : ""}</div>`;
       }
 
       const alphaMatch = trimmed.match(/^([a-z]\))\s+(.+)$/);
       if (alphaMatch) {
         const [, letter, rest] = alphaMatch;
-        return `<div style="margin:3px 0 3px 6px;padding-left:22px;position:relative;color:#334155;line-height:1.55;"><span style="position:absolute;left:4px;color:#1e293b;font-weight:600;">${letter}</span><span>${escapeHtml(rest)}</span></div>`;
+        return `<div style="margin:6px 0 6px 6px;padding-left:24px;position:relative;color:#334155;line-height:1.7;"><span style="position:absolute;left:4px;color:#1e293b;font-weight:600;">${escapeHtml(letter)}</span><span>${escapeHtml(rest)}</span></div>`;
       }
 
       if (/^[-•]\s/.test(trimmed)) {
         const stripped = trimmed.replace(/^[-•]\s+/, "");
-        return `<div style="margin-left:6px;padding:2px 0 2px 18px;position:relative;color:#334155;line-height:1.55;"><span style="position:absolute;left:4px;color:#4f46e5;font-weight:700;">•</span><span>${escapeHtml(stripped)}</span></div>`;
+        return `<div style="margin:4px 0 4px 8px;padding:1px 0 1px 22px;position:relative;color:#334155;line-height:1.7;"><span style="position:absolute;left:6px;top:0px;color:#4f46e5;font-weight:700;">•</span><span>${escapeHtml(stripped)}</span></div>`;
       }
 
-      // Section heading: a short line (< 60 chars) that ENDS with ":"
-      // and looks like a title (no full sentence inside). The colon
-      // check rules out "We hereby agree to: terms below." style
-      // sentences that happen to contain a colon mid-paragraph.
+      // Section heading: short title (< 60 chars), ends with ":",
+      // no inner sentence-final punctuation, starts uppercase.
       if (
         trimmed.length <= 60 &&
         /:\s*$/.test(trimmed) &&
         !/[.!?]/.test(trimmed.slice(0, -1)) &&
         /^[A-Z]/.test(trimmed)
       ) {
-        return `<div style="font-weight:700;font-size:14px;color:#0f172a;margin-top:16px;margin-bottom:4px;padding-bottom:2px;border-bottom:1px solid #e2e8f0;">${escapeHtml(trimmed)}</div>`;
+        return `<div style="font-weight:700;font-size:14.5px;color:#0f172a;letter-spacing:0.1px;margin-top:22px;margin-bottom:8px;">${escapeHtml(trimmed)}</div>`;
       }
 
-      // Sincerely block — let "Sincerely," + the next few lines stand
-      // out a bit. We only catch the literal "Sincerely," here; the
-      // next 1-3 lines fall through to "paragraph" rendering but we
-      // give the signature LINE itself extra top margin so it visually
-      // sits as a block.
+      // "Sincerely," — opens the signature block. Extra top margin
+      // visually groups it with the lines that follow.
       if (/^Sincerely,?\s*$/i.test(trimmed)) {
-        return `<div style="margin-top:18px;color:#334155;">${escapeHtml(trimmed)}</div>`;
+        return `<div style="margin-top:28px;margin-bottom:2px;color:#334155;">${escapeHtml(trimmed)}</div>`;
       }
-      // Common signature name lines — bold them so admins reading the
-      // PDF can spot the signatory quickly.
+      // Signatory name in bold.
       if (/^(Divya Jain|Shashank|Om)\s*$/.test(trimmed)) {
-        return `<div style="font-weight:700;color:#0f172a;margin:2px 0;">${escapeHtml(trimmed)}</div>`;
+        return `<div style="font-weight:700;color:#0f172a;margin:2px 0 0 0;font-size:13.5px;">${escapeHtml(trimmed)}</div>`;
+      }
+      // Title under the name (e.g. "Director")
+      if (/^(Director|Founder|Co-Founder|HR|Manager)\s*$/.test(trimmed)) {
+        return `<div style="color:#475569;font-size:12px;margin:0;">${escapeHtml(trimmed)}</div>`;
+      }
+      // Company-line after the title (e.g. "AMIGO SOFTCOM LLP")
+      if (/^AMIGO SOFTCOM LLP\s*$/.test(trimmed)) {
+        return `<div style="color:#475569;font-size:12px;margin:0 0 6px 0;">${escapeHtml(trimmed)}</div>`;
+      }
+
+      // Acceptance form lines — "Sign: ___", "Name: ___", "Date: ___"
+      if (/^(Sign|Name|Date|Employee):\s*[_\s]*$/.test(trimmed)) {
+        return `<div style="color:#334155;margin:6px 0;font-size:12.5px;">${escapeHtml(trimmed)}</div>`;
+      }
+      // "I have read and accepted this offer." — small affirmation header
+      if (/^I have read and accepted this offer\.?$/i.test(trimmed)) {
+        return `<div style="font-weight:600;color:#0f172a;margin-top:6px;margin-bottom:8px;font-size:13px;">${escapeHtml(trimmed)}</div>`;
       }
 
       // Salutation — "Hi <Name>,"
       if (/^Hi\s+\S/.test(trimmed) && trimmed.length < 60) {
-        return `<div style="font-size:13.5px;color:#1e293b;margin-top:6px;margin-bottom:6px;">${escapeHtml(trimmed)}</div>`;
+        return `<div style="font-size:14px;color:#1e293b;margin-top:8px;margin-bottom:10px;">${escapeHtml(trimmed)}</div>`;
       }
 
-      // Plain paragraph. Preserves any leading indent the admin
-      // used in the body field.
-      return `<div style="color:#334155;margin:3px 0;line-height:1.6;">${escapeHtml(raw)}</div>`;
+      // Plain paragraph
+      return `<div style="color:#334155;margin:6px 0;line-height:1.75;">${escapeHtml(raw)}</div>`;
     }
 
     const bodyChunks = cleanedBody.split("\n").map(buildChunk);
@@ -880,60 +894,60 @@ export default function TemplateEditPage({
 <div id="amigo-pdf-header" style="
   width: ${RENDER_W_PX}px;
   background: #ffffff;
-  padding: 14px 32px 12px 32px;
+  padding: 18px 40px 16px 40px;
   box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  border-bottom: 2px solid #cbd5e1;
+  border-bottom: 2px solid #0f172a;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 22px;
 ">
   <div style="
-    width: 64px; height: 64px;
+    width: 68px; height: 68px;
     background: #0a0a0a;
-    border-radius: 6px;
+    border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
     flex-shrink: 0;
     color: #ffffff;
     font-family: 'Lucida Handwriting', 'Brush Script MT', cursive;
     font-style: italic;
-    font-size: 26px;
+    font-size: 28px;
     letter-spacing: 1px;
   ">amigo</div>
   <div style="flex: 1; text-align: center;">
-    <div style="font-size: 24px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px;">AMIGO SOFTCOM LLP</div>
-    <div style="font-size: 12px; font-weight: 600; color: #475569; letter-spacing: 1.5px; margin-top: 4px;">${escapedTitle.toUpperCase()}</div>
+    <div style="font-size: 25px; font-weight: 800; color: #0f172a; letter-spacing: 0.8px;">AMIGO SOFTCOM LLP</div>
+    <div style="font-size: 11.5px; font-weight: 600; color: #475569; letter-spacing: 2px; margin-top: 6px;">${escapedTitle.toUpperCase()}</div>
   </div>
-  <div style="width: 64px; flex-shrink: 0;"></div>
+  <div style="width: 68px; flex-shrink: 0;"></div>
 </div>`;
 
     const footerHtml = `
 <div id="amigo-pdf-footer" style="
   width: ${RENDER_W_PX}px;
   background: #ffffff;
-  padding: 10px 32px;
+  padding: 12px 40px 14px 40px;
   box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   border-top: 1px solid #cbd5e1;
   text-align: center;
-  color: #475569;
+  color: #64748b;
   font-size: 10px;
-  line-height: 1.5;
+  line-height: 1.6;
 ">
-  <div>Registered Address: C1202 - Bestech Park View Spa, Sector 47, Gurgaon, Haryana, 122018</div>
-  <div>Phone: +91 9910074373 &nbsp;|&nbsp; Email: shashank@amigo.gg &nbsp;|&nbsp; Website: https://amigo.gg/</div>
-  <div>LLP Identification Number: AAY-3370</div>
+  <div style="margin-bottom:2px;">Registered Address: C1202 - Bestech Park View Spa, Sector 47, Gurgaon, Haryana, 122018</div>
+  <div style="margin-bottom:2px;">Phone: +91 9910074373 &nbsp;&middot;&nbsp; Email: shashank@amigo.gg &nbsp;&middot;&nbsp; Website: https://amigo.gg/</div>
+  <div style="color:#94a3b8;font-size:9.5px;">LLP Identification Number: AAY-3370</div>
 </div>`;
 
     const bodyHtmlWrapped = `
 <div id="amigo-pdf-body" style="
   width: ${RENDER_W_PX}px;
   background: #ffffff;
-  padding: 22px 38px 22px 38px;
+  padding: 32px 64px 32px 64px;
   box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.7;
   color: #1e293b;
 ">
   ${bodyHtml}
