@@ -741,33 +741,21 @@ defmodule PayrollWeb.AttendanceController do
 
     summary_section = render_summary_block(summary_rows)
 
-    body_rows =
+    # Group day rows by employee so the detail PDF reads as a series
+    # of per-person sections (Anubhav's days, Arbaz's days, …) rather
+    # than a flat list mixing everyone together by date. Each section
+    # has its own header banner with name + code + team, followed by
+    # the day-by-day table for just that person. Per Himanshu — "all
+    # employee details come one by one" was the request.
+    employee_sections =
       rows
-      |> Enum.map(fn r ->
-        st = status_label(r.status)
-        st_class =
-          case r.status do
-            "approved" -> "good"
-            "half_day" -> "ok"
-            "absent" -> "bad"
-            "leave" -> "info"
-            _ -> "muted"
-          end
-
-        """
-        <tr>
-          <td>#{format_date(r.date)}</td>
-          <td class="mono">#{r.employee_code}</td>
-          <td>#{escape_html(r.name || "")}</td>
-          <td>#{shift_label(r.shift)}</td>
-          <td class="status-#{st_class}">#{st}</td>
-          <td>#{format_time_ist(r.check_in_at)}</td>
-          <td>#{format_time_ist(r.check_out_at)}</td>
-          <td class="num">#{format_hours(r.hours)}</td>
-          <td class="num">#{r.late_minutes || 0}</td>
-          <td>#{escape_html(r.reason || "")}</td>
-        </tr>
-        """
+      |> Enum.group_by(fn r -> {r.employee_code, r.name, r.shift} end)
+      |> Enum.sort_by(fn {{_code, name, _shift}, _days} ->
+        String.downcase(name || "")
+      end)
+      |> Enum.map(fn {{code, name, shift}, days} ->
+        sorted_days = Enum.sort_by(days, & &1.date)
+        render_employee_section(code, name, shift, sorted_days)
       end)
       |> Enum.join("")
 
@@ -802,28 +790,8 @@ defmodule PayrollWeb.AttendanceController do
         #{summary_section}
 
         <section class="detail-block">
-          <h2 class="block-title">Daily Attendance Log</h2>
-          <div class="table-wrap">
-            <table class="data detail">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Code</th>
-                  <th>Name</th>
-                  <th>Team</th>
-                  <th>Status</th>
-                  <th>Check-in</th>
-                  <th>Check-out</th>
-                  <th>Hours</th>
-                  <th>Late (min)</th>
-                  <th>Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                #{body_rows}
-              </tbody>
-            </table>
-          </div>
+          <h2 class="block-title">Daily Attendance — per employee</h2>
+          #{employee_sections}
         </section>
 
         <footer>
@@ -944,8 +912,35 @@ defmodule PayrollWeb.AttendanceController do
         border-bottom: 1.5px solid #cbd5e1;
       }
       .summary-block, .detail-block { margin-bottom: 18px; }
+      /* Per-employee section on the detail PDF — banner + table.
+         Visually distinct so the admin's eye lands on the next
+         person's record at every page-break-friendly boundary. */
+      .employee-section { margin-bottom: 14px; }
+      .employee-header {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding: 6px 8px;
+        margin-bottom: 4px;
+        background: #eef2ff;
+        border-left: 3px solid #6366f1;
+        border-radius: 4px;
+      }
+      .employee-name {
+        font-size: 13px;
+        font-weight: 700;
+        color: #1e1b4b;
+      }
+      .employee-meta {
+        font-size: 10px;
+        color: #475569;
+      }
       @media print {
         .detail-block { page-break-before: always; }
+        /* Keep each employee section together if it fits on a page;
+           avoids splitting one person's table across two pages mid-
+           name when there's room to keep it whole. */
+        .employee-section { page-break-inside: avoid; }
       }
 
       .good { color: #047857; font-weight: 600; }
@@ -1230,7 +1225,66 @@ defmodule PayrollWeb.AttendanceController do
     """
   end
 
-  # DD/MM/YY — matches the manual spreadsheet shorthand Divya uses
+  # One block per employee on the detail PDF: a banner row with name +
+  # code + team, then the day-by-day rows for that person. Multiple
+  # blocks stack vertically, alphabetically by name. Replaces the old
+  # flat "every employee for day 1, every employee for day 2, …"
+  # layout that made it hard to follow any one person's record.
+  defp render_employee_section(code, name, shift, days) do
+    body_rows =
+      days
+      |> Enum.map(fn r ->
+        st = status_label(r.status)
+        st_class =
+          case r.status do
+            "approved" -> "good"
+            "half_day" -> "ok"
+            "absent" -> "bad"
+            "leave" -> "info"
+            _ -> "muted"
+          end
+
+        """
+        <tr>
+          <td>#{format_date(r.date)}</td>
+          <td class="status-#{st_class}">#{st}</td>
+          <td>#{format_time_ist(r.check_in_at)}</td>
+          <td>#{format_time_ist(r.check_out_at)}</td>
+          <td class="num">#{format_hours(r.hours)}</td>
+          <td class="num">#{r.late_minutes || 0}</td>
+          <td>#{escape_html(r.reason || "")}</td>
+        </tr>
+        """
+      end)
+      |> Enum.join("")
+
+    """
+    <div class="employee-section">
+      <div class="employee-header">
+        <span class="employee-name">#{escape_html(name || "")}</span>
+        <span class="employee-meta">
+          <span class="mono">#{code}</span> · #{shift_label(shift)}
+        </span>
+      </div>
+      <div class="table-wrap">
+        <table class="data detail">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Status</th>
+              <th>Check-in</th>
+              <th>Check-out</th>
+              <th>Hours</th>
+              <th>Late (min)</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>#{body_rows}</tbody>
+        </table>
+      </div>
+    </div>
+    """
+  end
 
   # DD/MM/YY — matches the manual spreadsheet shorthand Divya uses
   # (e.g. "12/03/26"). Compact enough to fit the new column without
