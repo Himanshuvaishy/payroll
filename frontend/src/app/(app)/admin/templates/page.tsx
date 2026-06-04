@@ -36,6 +36,9 @@ type Meta = {
   channels: string[];
 };
 
+// Built-in starter labels. Custom categories created via "+ New
+// category" on the template form fall through to the title-case
+// helper below.
 const CATEGORY_LABEL: Record<string, string> = {
   joining: "Joining",
   trial: "Trial",
@@ -46,6 +49,17 @@ const CATEGORY_LABEL: Record<string, string> = {
   other: "Other",
 };
 
+// "performance_review" → "Performance Review". Keeps category chips
+// readable for whatever the admin types.
+function labelFor(code: string): string {
+  if (CATEGORY_LABEL[code]) return CATEGORY_LABEL[code];
+  return code
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+    .join(" ");
+}
+
 const CATEGORY_TONE: Record<string, string> = {
   joining: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
   trial: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30",
@@ -55,6 +69,27 @@ const CATEGORY_TONE: Record<string, string> = {
   verification: "bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30",
   other: "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
 };
+
+// Pool of tones we cycle through for custom (non-built-in)
+// categories so each one gets a stable, deterministic color based
+// on its name. Hash the string → pick from this palette.
+const CUSTOM_TONE_POOL = [
+  "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30",
+  "bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-500/30",
+  "bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30",
+  "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30",
+  "bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-500/30",
+  "bg-lime-500/15 text-lime-700 dark:text-lime-300 border-lime-500/30",
+];
+
+function toneFor(code: string): string {
+  if (CATEGORY_TONE[code]) return CATEGORY_TONE[code];
+  // Deterministic pick from the pool based on the code's char codes
+  // — so "announcement" always lands on the same tone across reloads.
+  let h = 0;
+  for (let i = 0; i < code.length; i++) h = (h + code.charCodeAt(i)) | 0;
+  return CUSTOM_TONE_POOL[Math.abs(h) % CUSTOM_TONE_POOL.length];
+}
 
 export default function TemplatesPage() {
   const { me, loading } = useAuth();
@@ -227,7 +262,7 @@ export default function TemplatesPage() {
                       }`
                 }`}
               >
-                {CATEGORY_LABEL[cat] || cat} ({count})
+                {labelFor(cat)} ({count})
               </button>
             );
           })}
@@ -286,9 +321,9 @@ export default function TemplatesPage() {
             <div key={category}>
               <div className="mb-2 flex items-center gap-2">
                 <span
-                  className={`text-[10px] font-bold uppercase tracking-wider rounded-full border px-2 py-0.5 ${CATEGORY_TONE[category] || CATEGORY_TONE.other}`}
+                  className={`text-[10px] font-bold uppercase tracking-wider rounded-full border px-2 py-0.5 ${toneFor(category)}`}
                 >
-                  {CATEGORY_LABEL[category] || category}
+                  {labelFor(category)}
                 </span>
                 <span className="text-xs text-slate-500 dark:text-slate-400">
                   {items.length} template{items.length === 1 ? "" : "s"}

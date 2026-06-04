@@ -44,7 +44,9 @@ defmodule PayrollWeb.AdminTemplateController do
       json(conn, %{
         data: Enum.map(Templates.list(scope), &render_template/1),
         meta: %{
-          categories: Template.categories(),
+          # Built-in starters + any custom categories the admin
+          # created via "+ New category" on the template form.
+          categories: Templates.list_categories(scope),
           channels: Template.channels()
         }
       })

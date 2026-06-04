@@ -106,15 +106,42 @@ const SAMPLE_MERGE = {
   today: new Date().toISOString().slice(0, 10),
 };
 
-const CATEGORIES = [
-  ["joining", "Joining"],
-  ["trial", "Trial"],
-  ["exit", "Exit / Relieving"],
-  ["outreach", "Cold Outreach"],
-  ["candidate", "Candidate"],
-  ["verification", "Verification Documents"],
-  ["other", "Other"],
-] as const;
+// Built-in starter labels. The dropdown is dynamic now — categories
+// can be any string the admin types via "+ New category" — but
+// these labels stay for the seven seed values so they read nicely.
+// Anything not in this map falls back to title-cased category code
+// (categoryLabel below).
+const BUILTIN_CATEGORY_LABELS: Record<string, string> = {
+  joining: "Joining",
+  trial: "Trial",
+  exit: "Exit / Relieving",
+  outreach: "Cold Outreach",
+  candidate: "Candidate",
+  verification: "Verification Documents",
+  other: "Other",
+};
+
+function categoryLabel(code: string): string {
+  if (BUILTIN_CATEGORY_LABELS[code]) return BUILTIN_CATEGORY_LABELS[code];
+  // Title-case the code: "performance_review" → "Performance Review"
+  return code
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+    .join(" ");
+}
+
+// Slugify a free-form category name the admin typed: "Performance
+// Review" → "performance_review". Strips anything outside [a-z0-9_-]
+// to match the backend's validation regex.
+function slugifyCategory(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60);
+}
 
 // SMS dropped 2026-06-03 — Divya / Shashank send HR templates
 // exclusively over WhatsApp + Email; SMS rendering is short, doesn't
@@ -179,6 +206,20 @@ export default function TemplateEditPage({
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  // Categories shown in the dropdown — loaded from /admin/templates
+  // meta on mount so any custom categories the company has created
+  // appear here. Falls back to the 7 built-in keys until the fetch
+  // resolves so the dropdown is never empty.
+  const [categories, setCategories] = useState<string[]>(
+    Object.keys(BUILTIN_CATEGORY_LABELS),
+  );
+  // "+ New category" inline editor state. When true, the dropdown
+  // hides and we show a text input + Save button. Adding a category
+  // simply appends to local state and sets form.category — backend
+  // doesn't need a separate "create category" endpoint because the
+  // category is stored as a free-form string on the template itself.
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryDraft, setNewCategoryDraft] = useState("");
   // Attachment is its own piece of state — fully separate from the
   // `form` map because uploads commit immediately (no need to wait
   // for the user to hit Save). null = no attachment.
@@ -200,6 +241,45 @@ export default function TemplateEditPage({
     if (loading) return;
     if (!canManage) router.replace("/dashboard");
   }, [loading, canManage, router]);
+
+  // Fetch the full category list (built-ins + any custom categories
+  // this tenant has created) so the dropdown matches what's already
+  // in use. The /admin/templates index returns this as meta.categories.
+  useEffect(() => {
+    if (!canManage) return;
+    void (async () => {
+      try {
+        const r = await api<{ meta?: { categories?: string[] } }>("/admin/templates");
+        if (r.meta?.categories?.length) {
+          // Preserve insertion order from the backend (alphabetical),
+          // but ensure built-ins are present even if no template
+          // currently uses one.
+          const builtins = Object.keys(BUILTIN_CATEGORY_LABELS);
+          const merged = Array.from(new Set([...builtins, ...r.meta.categories]));
+          merged.sort();
+          setCategories(merged);
+        }
+      } catch {
+        // Non-fatal — fall back to the built-ins seeded at useState init.
+      }
+    })();
+  }, [canManage]);
+
+  function commitNewCategory() {
+    const slug = slugifyCategory(newCategoryDraft);
+    if (!slug) {
+      setAddingCategory(false);
+      setNewCategoryDraft("");
+      return;
+    }
+    setCategories((prev) => {
+      if (prev.includes(slug)) return prev;
+      return [...prev, slug].sort();
+    });
+    setForm((f) => ({ ...f, category: slug }));
+    setAddingCategory(false);
+    setNewCategoryDraft("");
+  }
 
   useEffect(() => {
     if (isNew || !canManage) return;
@@ -718,19 +798,78 @@ export default function TemplateEditPage({
               <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
                 Category *
               </span>
-              <select
-                value={form.category}
-                onChange={(e) =>
-                  setForm({ ...form, category: e.target.value })
-                }
-                className={inputCls + " mt-1"}
-              >
-                {CATEGORIES.map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
+              {addingCategory ? (
+                <div className="mt-1 flex items-center gap-1">
+                  <input
+                    autoFocus
+                    type="text"
+                    value={newCategoryDraft}
+                    onChange={(e) => setNewCategoryDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        commitNewCategory();
+                      } else if (e.key === "Escape") {
+                        setAddingCategory(false);
+                        setNewCategoryDraft("");
+                      }
+                    }}
+                    placeholder="e.g. Announcement, Warning"
+                    className={inputCls + " flex-1"}
+                  />
+                  <button
+                    type="button"
+                    onClick={commitNewCategory}
+                    className="rounded-md bg-indigo-500 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-400"
+                    title="Save and select"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingCategory(false);
+                      setNewCategoryDraft("");
+                    }}
+                    className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                    title="Cancel"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ) : (
+                <select
+                  value={
+                    // If the saved category isn't in the visible list
+                    // (e.g. loading hasn't completed yet, or someone
+                    // edited the DB directly), it still needs to
+                    // render as selected so the form doesn't lose
+                    // state. Add it transiently to the option list.
+                    form.category
+                  }
+                  onChange={(e) => {
+                    if (e.target.value === "__new__") {
+                      setAddingCategory(true);
+                      return;
+                    }
+                    setForm({ ...form, category: e.target.value });
+                  }}
+                  className={inputCls + " mt-1"}
+                >
+                  {Array.from(new Set([...categories, form.category]))
+                    .filter(Boolean)
+                    .sort()
+                    .map((c) => (
+                      <option key={c} value={c}>
+                        {categoryLabel(c)}
+                      </option>
+                    ))}
+                  <option value="__new__">＋ New category…</option>
+                </select>
+              )}
+              <span className="mt-1 block text-[10px] text-slate-500">
+                Don&rsquo;t see the right fit? Pick <span className="font-medium">＋ New category…</span> to create one.
+              </span>
             </label>
 
             <label className="block">

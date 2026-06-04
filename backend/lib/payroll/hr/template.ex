@@ -12,8 +12,20 @@ defmodule Payroll.HR.Template do
   use Ecto.Schema
   import Ecto.Changeset
 
+  # Built-in starter categories. Admins can add ANY string via the
+  # template form ("+ New category"); this constant is just the
+  # default set we seed UI dropdowns with on a brand-new tenant so
+  # they don't see an empty picker. Relaxed 2026-06-04 — see
+  # Templates.list_categories/1 which merges this with whatever
+  # custom values the company has actually used.
   @categories ~w(joining trial exit outreach candidate verification other)
   @channels ~w(whatsapp sms email any)
+
+  # Validation rule for ANY category value (built-in or custom):
+  # lowercase letters / numbers / underscores / hyphens, 2–60 chars.
+  # Matches the @categories shape so the existing list keeps
+  # passing.
+  @category_format ~r/^[a-z0-9_-]+$/
 
   schema "hr_templates" do
     field :code, :string
@@ -64,9 +76,14 @@ defmodule Payroll.HR.Template do
       :sort_order
     ])
     |> validate_required([:company_id, :code, :title, :category, :body])
-    |> validate_inclusion(:category, @categories,
-      message: "must be one of: #{Enum.join(@categories, ", ")}"
+    # Categories are open-ended (custom values allowed) — just enforce
+    # the lowercase-snake-case shape so the URL/filter chip stays
+    # safe. Built-in values still pass; the admin can add their own
+    # ("announcement", "warning", etc.) via the template form.
+    |> validate_format(:category, @category_format,
+      message: "lowercase letters / numbers / underscores / hyphens only"
     )
+    |> validate_length(:category, min: 2, max: 60)
     |> validate_inclusion(:channel, @channels,
       message: "must be one of: #{Enum.join(@channels, ", ")}"
     )

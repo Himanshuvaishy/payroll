@@ -78,6 +78,37 @@ defmodule Payroll.HR.Templates do
 
   def reorder(_, _), do: {:error, :invalid_payload}
 
+  @doc """
+  Categories the admin can pick from on the template form. Returns
+  the union of:
+    * The seven built-in starters (`Payroll.HR.Template.categories/0`)
+    * Any distinct category strings already in use by this tenant
+      (so a custom "announcement" / "warning" category created last
+      week shows up in today's dropdown).
+
+  Result is sorted alphabetically — keeps the dropdown order stable
+  across page loads. Built-ins land naturally in this order too:
+    candidate · exit · joining · other · outreach · trial · verification
+  """
+  def list_categories(%Scope{} = scope) do
+    company_id = Scope.company_id(scope)
+
+    existing =
+      from(t in Template,
+        where: t.company_id == ^company_id,
+        select: t.category,
+        distinct: true
+      )
+      |> Repo.all()
+
+    Template.categories()
+    |> Kernel.++(existing)
+    |> Enum.filter(&is_binary/1)
+    |> Enum.map(&String.downcase/1)
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
   def get!(%Scope{} = scope, id) do
     company_id = Scope.company_id(scope)
 

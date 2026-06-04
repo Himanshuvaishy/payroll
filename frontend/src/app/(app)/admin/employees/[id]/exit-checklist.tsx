@@ -118,12 +118,18 @@ function hydrate(raw: unknown): ExitChecklist {
 // Stable progress counter: "X / Y completed" — ignores items the
 // admin marked Not Applicable so the headline number isn't dragged
 // down by inapplicable rows (e.g. "Collect laptop" for a kitchen
-// employee who never had one).
-function progress(c: ExitChecklist): { done: number; total: number; na: number } {
+// employee who never had one). Step-level N/A folds the entire
+// step out — its items don't count for `total` or `na`.
+function progress(c: ExitChecklist): { done: number; total: number; na: number; naSteps: number } {
   let done = 0;
   let total = 0;
   let na = 0;
+  let naSteps = 0;
   for (const s of c.steps) {
+    if (s.not_applicable) {
+      naSteps += 1;
+      continue;
+    }
     for (const it of s.items) {
       if (it.not_applicable) {
         na += 1;
@@ -133,7 +139,22 @@ function progress(c: ExitChecklist): { done: number; total: number; na: number }
       if (it.checked) done += 1;
     }
   }
-  return { done, total, na };
+  return { done, total, na, naSteps };
+}
+
+// Sort steps so applicable steps stay in declared order and N/A
+// steps sink to the bottom. We rely on the array index for stability
+// because step IDs aren't numeric (e.g. "step-1", "step-2").
+function sortSteps(steps: ExitChecklistStep[]): ExitChecklistStep[] {
+  return steps
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => {
+      const aBucket = a.s.not_applicable ? 1 : 0;
+      const bBucket = b.s.not_applicable ? 1 : 0;
+      if (aBucket !== bBucket) return aBucket - bBucket;
+      return a.i - b.i; // stable order inside each bucket
+    })
+    .map((x) => x.s);
 }
 
 // Split a step's items into the two buckets the UI renders:
@@ -199,8 +220,9 @@ export function ExitChecklist({
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(0);
 
-  const { done, total, na } = useMemo(() => progress(state), [state]);
+  const { done, total, na, naSteps } = useMemo(() => progress(state), [state]);
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+  const orderedSteps = useMemo(() => sortSteps(state.steps), [state.steps]);
 
   // Debounced autosave: every change schedules a PATCH 500ms later;
   // a rapid burst of toggles coalesces into one request.
@@ -255,6 +277,19 @@ export function ExitChecklist({
   function patchStep(stepId: string, change: Partial<ExitChecklistStep>) {
     setState((prev) => ({
       steps: prev.steps.map((s) => (s.id !== stepId ? s : { ...s, ...change })),
+    }));
+  }
+
+  /** Flip the not_applicable flag on a whole step. When marking N/A
+   *  we DON'T touch individual item state — the admin might mark a
+   *  step N/A by mistake and want to revert without losing their
+   *  ticks. Step sinks to the bottom + collapses; "↺ Mark required"
+   *  inside brings it back to its original position.  */
+  function toggleStepNotApplicable(stepId: string) {
+    setState((prev) => ({
+      steps: prev.steps.map((s) =>
+        s.id !== stepId ? s : { ...s, not_applicable: !s.not_applicable }
+      ),
     }));
   }
 
@@ -416,7 +451,7 @@ export function ExitChecklist({
           is allowed (HR sees a clean read-only view). */}
       {canEdit && (
         <div className="mb-3 rounded-lg border border-amber-200/70 dark:border-amber-900/40 bg-amber-100/40 dark:bg-amber-950/20 px-3 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
-          💡 Tip: <span className="font-medium">click any item or step title to edit</span>. Hover an item to reveal <span className="font-mono">🚫 N/A</span> (mark as not applicable, item sinks to the bottom and stops counting) or <span className="font-mono">×</span> (delete entirely). All changes autosave.
+          💡 Tip: <span className="font-medium">click any item or step title to edit</span>. Hover an item for <span className="font-mono">🚫 N/A</span> / <span className="font-mono">×</span> · hover a step header for <span className="font-mono">🚫 Skip step</span> — N/A steps sink to the bottom with a &ldquo;Not required for this employee&rdquo; tile and stop counting. All changes autosave.
         </div>
       )}
 
@@ -447,7 +482,12 @@ export function ExitChecklist({
             </span>
             {na > 0 && (
               <span className="rounded-full bg-slate-200 dark:bg-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
-                {na} N/A
+                {na} item{na === 1 ? "" : "s"} N/A
+              </span>
+            )}
+            {naSteps > 0 && (
+              <span className="rounded-full bg-slate-200 dark:bg-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                {naSteps} step{naSteps === 1 ? "" : "s"} N/A
               </span>
             )}
           </div>
@@ -462,7 +502,7 @@ export function ExitChecklist({
       </div>
 
       <div className="space-y-5">
-        {state.steps.map((step) => (
+        {orderedSteps.map((step) => (
           <StepBlock
             key={step.id}
             step={step}
@@ -472,6 +512,7 @@ export function ExitChecklist({
             onAddItem={() => addItem(step.id)}
             onRemoveItem={(itemId) => removeItem(step.id, itemId)}
             onToggleNA={(itemId) => toggleNotApplicable(step.id, itemId)}
+            onToggleStepNA={() => toggleStepNotApplicable(step.id)}
           />
         ))}
       </div>
@@ -504,6 +545,7 @@ function StepBlock({
   onAddItem,
   onRemoveItem,
   onToggleNA,
+  onToggleStepNA,
 }: {
   step: ExitChecklistStep;
   canEdit: boolean;
@@ -512,7 +554,9 @@ function StepBlock({
   onAddItem: () => void;
   onRemoveItem: (itemId: string) => void;
   onToggleNA: (itemId: string) => void;
+  onToggleStepNA: () => void;
 }) {
+  const stepNa = !!step.not_applicable;
   const { applicable, notApplicable } = partitionItems(step.items);
   // "All done" = every applicable item is checked. N/A items don't
   // block the green badge — they're effectively closed-out.
@@ -523,8 +567,36 @@ function StepBlock({
   // them with the ↺ Applicable button).
   const [naOpen, setNaOpen] = useState(false);
 
+  // Step-level N/A: render a compact "this whole step is not
+  // required for this employee" tile and stop. The admin can flip
+  // it back with the ↺ button on this same tile.
+  if (stepNa) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 p-4 flex flex-wrap items-center justify-between gap-3 opacity-90">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 line-through">
+            {step.title}
+          </div>
+          <div className="mt-0.5 text-[11px] italic text-slate-500 dark:text-slate-400">
+            🚫 Not required for this employee — entire step skipped, doesn&rsquo;t count toward progress.
+          </div>
+        </div>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={onToggleStepNA}
+            className="shrink-0 rounded-md border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30"
+            title="Bring this step back into the active checklist"
+          >
+            ↺ Mark required
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-white dark:bg-slate-900/60 p-4">
+    <div className="group/step rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-white dark:bg-slate-900/60 p-4">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <EditableText
           value={step.title}
@@ -547,6 +619,16 @@ function StepBlock({
             <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
               All done
             </span>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              onClick={onToggleStepNA}
+              className="opacity-0 transition group-hover/step:opacity-100 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[10px] leading-none text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+              title="Mark this entire step as Not Applicable for this employee — step sinks to the bottom and stops counting"
+            >
+              🚫 Skip step
+            </button>
           )}
         </div>
       </div>

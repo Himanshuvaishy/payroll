@@ -258,6 +258,14 @@ export type ExitChecklistStep = {
   id: string;
   title: string;
   items: ExitChecklistItem[];
+  // True when the admin marked this entire step "Not Applicable for
+  // this employee" (e.g. Step 2 Notice Period for a same-day exit
+  // where the notice waiver was already negotiated). N/A steps
+  // collapse, sink to the bottom of the checklist, and don't count
+  // toward progress at all (neither the step itself nor its items).
+  // Mirrors `ExitChecklistItem.not_applicable` at the step level.
+  // Added 2026-06-04.
+  not_applicable?: boolean;
 };
 export type ExitChecklist = {
   steps: ExitChecklistStep[];
