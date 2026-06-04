@@ -245,6 +245,14 @@ export type ExitChecklistItem = {
   id: string;
   text: string;
   checked: boolean;
+  // True when the admin marked this item "Not applicable for this
+  // employee" (e.g. a kitchen team member won't have a laptop to
+  // hand back at IT access removal). N/A items sort to the bottom
+  // of their step, render with line-through styling, and DON'T
+  // count toward the X / Y progress headline. Mirrors the
+  // excluded_doc_kinds pattern on the verification documents
+  // section. Added 2026-06-04.
+  not_applicable?: boolean;
 };
 export type ExitChecklistStep = {
   id: string;

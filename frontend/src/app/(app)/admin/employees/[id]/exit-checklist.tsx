@@ -115,17 +115,36 @@ function hydrate(raw: unknown): ExitChecklist {
   return JSON.parse(JSON.stringify(DEFAULT_TEMPLATE)) as ExitChecklist;
 }
 
-// Stable progress counter: "X / Y completed".
-function progress(c: ExitChecklist): { done: number; total: number } {
+// Stable progress counter: "X / Y completed" — ignores items the
+// admin marked Not Applicable so the headline number isn't dragged
+// down by inapplicable rows (e.g. "Collect laptop" for a kitchen
+// employee who never had one).
+function progress(c: ExitChecklist): { done: number; total: number; na: number } {
   let done = 0;
   let total = 0;
+  let na = 0;
   for (const s of c.steps) {
     for (const it of s.items) {
+      if (it.not_applicable) {
+        na += 1;
+        continue;
+      }
       total += 1;
       if (it.checked) done += 1;
     }
   }
-  return { done, total };
+  return { done, total, na };
+}
+
+// Sort items within a step: Pending (unchecked, applicable) →
+// Done (checked, applicable) → N/A (sorted to the bottom). Same
+// pattern as the documents checklist on the same page.
+function sortItems(items: ExitChecklistItem[]): ExitChecklistItem[] {
+  return [...items].sort((a, b) => {
+    const aBucket = a.not_applicable ? 2 : a.checked ? 1 : 0;
+    const bBucket = b.not_applicable ? 2 : b.checked ? 1 : 0;
+    return aBucket - bBucket;
+  });
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -168,7 +187,7 @@ export function ExitChecklist({
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef(0);
 
-  const { done, total } = useMemo(() => progress(state), [state]);
+  const { done, total, na } = useMemo(() => progress(state), [state]);
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
 
   // Debounced autosave: every change schedules a PATCH 500ms later;
@@ -224,6 +243,30 @@ export function ExitChecklist({
   function patchStep(stepId: string, change: Partial<ExitChecklistStep>) {
     setState((prev) => ({
       steps: prev.steps.map((s) => (s.id !== stepId ? s : { ...s, ...change })),
+    }));
+  }
+
+  /** Flip the "not applicable" flag on a single item. When marking
+   *  N/A we also clear `checked` (a checked item that's no longer
+   *  relevant shouldn't claim a tick). When un-marking, the item
+   *  comes back as "pending" with whatever text it had.  */
+  function toggleNotApplicable(stepId: string, itemId: string) {
+    setState((prev) => ({
+      steps: prev.steps.map((s) => {
+        if (s.id !== stepId) return s;
+        return {
+          ...s,
+          items: s.items.map((it) => {
+            if (it.id !== itemId) return it;
+            const next = !it.not_applicable;
+            return {
+              ...it,
+              not_applicable: next,
+              checked: next ? false : it.checked,
+            };
+          }),
+        };
+      }),
     }));
   }
 
@@ -361,7 +404,7 @@ export function ExitChecklist({
           is allowed (HR sees a clean read-only view). */}
       {canEdit && (
         <div className="mb-3 rounded-lg border border-amber-200/70 dark:border-amber-900/40 bg-amber-100/40 dark:bg-amber-950/20 px-3 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
-          💡 Tip: <span className="font-medium">click any item or step title to edit</span>. Hover an item and tap × to delete. All changes autosave.
+          💡 Tip: <span className="font-medium">click any item or step title to edit</span>. Hover an item to reveal <span className="font-mono">🚫 N/A</span> (mark as not applicable, item sinks to the bottom and stops counting) or <span className="font-mono">×</span> (delete entirely). All changes autosave.
         </div>
       )}
 
@@ -385,10 +428,17 @@ export function ExitChecklist({
 
       {/* Progress bar */}
       <div className="mb-5">
-        <div className="mb-1 flex items-center justify-between text-[11px] text-amber-800 dark:text-amber-200">
-          <span className="font-mono">
-            {done} / {total} completed
-          </span>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-800 dark:text-amber-200">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-mono">
+              {done} / {total} completed
+            </span>
+            {na > 0 && (
+              <span className="rounded-full bg-slate-200 dark:bg-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                {na} N/A
+              </span>
+            )}
+          </div>
           <span className="font-mono">{pct}%</span>
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-amber-200/60 dark:bg-amber-900/40">
@@ -409,6 +459,7 @@ export function ExitChecklist({
             onStepChange={(change) => patchStep(step.id, change)}
             onAddItem={() => addItem(step.id)}
             onRemoveItem={(itemId) => removeItem(step.id, itemId)}
+            onToggleNA={(itemId) => toggleNotApplicable(step.id, itemId)}
           />
         ))}
       </div>
@@ -440,6 +491,7 @@ function StepBlock({
   onStepChange,
   onAddItem,
   onRemoveItem,
+  onToggleNA,
 }: {
   step: ExitChecklistStep;
   canEdit: boolean;
@@ -447,13 +499,18 @@ function StepBlock({
   onStepChange: (change: Partial<ExitChecklistStep>) => void;
   onAddItem: () => void;
   onRemoveItem: (itemId: string) => void;
+  onToggleNA: (itemId: string) => void;
 }) {
-  const allDone =
-    step.items.length > 0 && step.items.every((it) => it.checked);
+  // "All done" = every applicable item is checked. N/A items don't
+  // block the green badge — they're effectively closed-out.
+  const applicable = step.items.filter((it) => !it.not_applicable);
+  const allDone = applicable.length > 0 && applicable.every((it) => it.checked);
+  const naCount = step.items.length - applicable.length;
+  const sortedItems = sortItems(step.items);
 
   return (
     <div className="rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-white dark:bg-slate-900/60 p-4">
-      <div className="mb-2.5 flex items-center justify-between gap-2">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <EditableText
           value={step.title}
           canEdit={canEdit}
@@ -462,47 +519,88 @@ function StepBlock({
             allDone ? "text-emerald-700 dark:text-emerald-400" : "text-indigo-700 dark:text-indigo-300"
           }`}
         />
-        {allDone && (
-          <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-            All done
-          </span>
-        )}
+        <div className="flex items-center gap-1.5">
+          {naCount > 0 && (
+            <span
+              className="rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400"
+              title={`${naCount} item${naCount === 1 ? "" : "s"} marked Not Applicable`}
+            >
+              {naCount} N/A
+            </span>
+          )}
+          {allDone && (
+            <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+              All done
+            </span>
+          )}
+        </div>
       </div>
 
       <ul className="space-y-1.5">
-        {step.items.map((it) => (
-          <li key={it.id} className="group flex items-start gap-2.5">
-            <input
-              type="checkbox"
-              checked={it.checked}
-              disabled={!canEdit}
-              onChange={(e) => onItemChange(it.id, { checked: e.target.checked })}
-              className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-            />
-            <EditableText
-              value={it.text}
-              canEdit={canEdit}
-              multiline
-              onChange={(v) => onItemChange(it.id, { text: v })}
-              className={`flex-1 text-sm leading-snug ${
-                it.checked
-                  ? "text-slate-400 line-through dark:text-slate-500"
-                  : "text-slate-700 dark:text-slate-200"
+        {sortedItems.map((it) => {
+          const na = !!it.not_applicable;
+          return (
+            <li
+              key={it.id}
+              className={`group flex items-start gap-2.5 rounded-md px-1 py-0.5 ${
+                na ? "bg-slate-50 dark:bg-slate-800/40" : ""
               }`}
-            />
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => onRemoveItem(it.id)}
-                className="opacity-0 transition group-hover:opacity-100 text-slate-400 hover:text-rose-500 text-sm leading-none px-1"
-                title="Remove this item"
-                aria-label="Remove item"
-              >
-                ×
-              </button>
-            )}
-          </li>
-        ))}
+            >
+              <input
+                type="checkbox"
+                checked={it.checked}
+                disabled={!canEdit || na}
+                onChange={(e) => onItemChange(it.id, { checked: e.target.checked })}
+                className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-30"
+              />
+              <div className="flex-1 min-w-0">
+                <EditableText
+                  value={it.text}
+                  canEdit={canEdit}
+                  multiline
+                  onChange={(v) => onItemChange(it.id, { text: v })}
+                  className={`text-sm leading-snug ${
+                    na
+                      ? "text-slate-400 dark:text-slate-500 line-through italic"
+                      : it.checked
+                        ? "text-slate-400 line-through dark:text-slate-500"
+                        : "text-slate-700 dark:text-slate-200"
+                  }`}
+                />
+                {na && (
+                  <div className="mt-0.5 text-[10px] italic text-slate-400 dark:text-slate-500">
+                    Marked Not Applicable for this employee — doesn&rsquo;t count toward progress
+                  </div>
+                )}
+              </div>
+              {canEdit && (
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onToggleNA(it.id)}
+                    className={`opacity-0 transition group-hover:opacity-100 rounded-md border px-1.5 py-0.5 text-[10px] leading-none ${
+                      na
+                        ? "border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30"
+                        : "border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+                    }`}
+                    title={na ? "Mark as applicable again" : "Mark this item as Not Applicable for this employee"}
+                  >
+                    {na ? "↺ Applicable" : "🚫 N/A"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveItem(it.id)}
+                    className="opacity-0 transition group-hover:opacity-100 text-slate-400 hover:text-rose-500 text-sm leading-none px-1"
+                    title="Remove this item entirely"
+                    aria-label="Remove item"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
 
       {canEdit && (
