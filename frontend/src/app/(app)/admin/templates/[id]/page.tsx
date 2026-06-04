@@ -811,7 +811,11 @@ export default function TemplateEditPage({
       if (trimmed === "") return '<div style="height:10px;"></div>';
 
       if (/^[—\-_]{3,}(?:\s*[—\-_]+)*$/.test(trimmed)) {
-        return '<hr style="border:0;border-top:1px solid #cbd5e1;margin:22px 0 18px 0;">';
+        // data-pdf-keep-start marks the start of an unbreakable group
+        // (the acceptance block: divider + "I have read…" + Sign/Name/Date).
+        // The pagination loop below moves this whole group together
+        // instead of orphaning it onto a near-empty last page.
+        return '<hr data-pdf-keep-start="1" style="border:0;border-top:1px solid #cbd5e1;margin:22px 0 18px 0;">';
       }
 
       const numMatch = trimmed.match(/^(\d+\.)\s+([^:.\n]{2,80}:)\s*(.*)$/);
@@ -890,35 +894,50 @@ export default function TemplateEditPage({
     // capture width. 780 px ≈ 210 mm at our standard density.
     const RENDER_W_PX = 780;
 
+    // Inline SVG logo — guarantees consistent rendering regardless
+    // of which fonts the browser has installed. Cursive system fonts
+    // (Lucida Handwriting / Brush Script MT) aren't available on
+    // every machine, so the wordmark was overflowing the black box
+    // when html2canvas captured it. SVG with a viewBox + safe serif
+    // italic always fits and looks crisp.
+    const logoSvg = `
+<svg viewBox="0 0 100 100" width="72" height="72" xmlns="http://www.w3.org/2000/svg" style="display:block;flex-shrink:0;">
+  <defs>
+    <linearGradient id="amigoBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" rx="20" fill="url(#amigoBg)"/>
+  <text x="50" y="63"
+        font-family="Georgia, 'Times New Roman', 'Liberation Serif', serif"
+        font-style="italic"
+        font-weight="500"
+        font-size="30"
+        fill="#ffffff"
+        text-anchor="middle"
+        letter-spacing="-0.6">amigo</text>
+  <circle cx="50" cy="80" r="1.8" fill="#818cf8"/>
+</svg>`;
+
     const headerHtml = `
 <div id="amigo-pdf-header" style="
   width: ${RENDER_W_PX}px;
   background: #ffffff;
-  padding: 18px 40px 16px 40px;
+  padding: 20px 40px 18px 40px;
   box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   border-bottom: 2px solid #0f172a;
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 24px;
 ">
-  <div style="
-    width: 68px; height: 68px;
-    background: #0a0a0a;
-    border-radius: 8px;
-    display: flex; align-items: center; justify-content: center;
-    flex-shrink: 0;
-    color: #ffffff;
-    font-family: 'Lucida Handwriting', 'Brush Script MT', cursive;
-    font-style: italic;
-    font-size: 28px;
-    letter-spacing: 1px;
-  ">amigo</div>
+  ${logoSvg}
   <div style="flex: 1; text-align: center;">
     <div style="font-size: 25px; font-weight: 800; color: #0f172a; letter-spacing: 0.8px;">AMIGO SOFTCOM LLP</div>
     <div style="font-size: 11.5px; font-weight: 600; color: #475569; letter-spacing: 2px; margin-top: 6px;">${escapedTitle.toUpperCase()}</div>
   </div>
-  <div style="width: 68px; flex-shrink: 0;"></div>
+  <div style="width: 72px; flex-shrink: 0;"></div>
 </div>`;
 
     const footerHtml = `
@@ -1035,13 +1054,21 @@ export default function TemplateEditPage({
       const cssToCanvas = bodyCanvas.height / bodyCssHeight;
 
       // Collect element bottom positions (in CANVAS px) so we know
-      // the natural break points.
+      // the natural break points. Also track which children are
+      // "keep-together" anchors — when we hit one, every subsequent
+      // child must stay on the same page (typically: divider +
+      // acceptance form at the end of an offer letter).
+      const children = Array.from(bodyEl.children) as HTMLElement[];
       const childBottoms: number[] = [];
-      for (const child of Array.from(bodyEl.children)) {
-        const cr = (child as HTMLElement).getBoundingClientRect();
-        // bottom of child relative to body content area, in CSS px
+      let keepStartIdx = -1;
+      for (let idx = 0; idx < children.length; idx++) {
+        const child = children[idx];
+        const cr = child.getBoundingClientRect();
         const bottomCss = cr.bottom - bodyRect.top - bodyPaddingTop;
         childBottoms.push(Math.round(bottomCss * cssToCanvas));
+        if (keepStartIdx === -1 && child.dataset.pdfKeepStart === "1") {
+          keepStartIdx = idx;
+        }
       }
       // Always include the very end of the body canvas as the last
       // break, so the tail chunk renders.
@@ -1050,14 +1077,30 @@ export default function TemplateEditPage({
         : bodyCanvas.height;
       if (lastBottom < bodyCanvas.height) childBottoms.push(bodyCanvas.height);
 
-      // Pack child bottoms into pages. Each page is [startPx, endPx).
+      // Build "effective break points" — drop intermediate bottoms
+      // inside a keep-together group so the loop sees the whole group
+      // as a single chunk. Safety: if the group itself is taller than
+      // a page, fall back to normal pagination.
+      let breakBottoms = childBottoms;
+      if (keepStartIdx >= 0) {
+        const prevBottom =
+          keepStartIdx > 0 ? childBottoms[keepStartIdx - 1] : 0;
+        const groupBottom = childBottoms[childBottoms.length - 1];
+        const groupHeight = groupBottom - prevBottom;
+        if (groupHeight <= maxPagePx) {
+          breakBottoms = childBottoms
+            .slice(0, keepStartIdx)
+            .concat([groupBottom]);
+        }
+      }
+
+      // Pack break points into pages. Each page is [startPx, endPx).
       const pageRanges: Array<[number, number]> = [];
       let pageStart = 0;
       let lastFitting = 0;
-      for (let i = 0; i < childBottoms.length; i++) {
-        const bottom = childBottoms[i];
+      for (let i = 0; i < breakBottoms.length; i++) {
+        const bottom = breakBottoms[i];
         if (bottom - pageStart > maxPagePx) {
-          // The previous child was the last one that fit.
           if (lastFitting > pageStart) {
             pageRanges.push([pageStart, lastFitting]);
             pageStart = lastFitting;
