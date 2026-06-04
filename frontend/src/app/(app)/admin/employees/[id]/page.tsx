@@ -366,8 +366,15 @@ export default function EmployeeDetailPage({
   ];
 
   return (
-    <div className="space-y-6">
-      <div>
+    /* Compact spacing pass 2026-06-04 per Himanshu — sections were
+       sitting on 24-pt gaps with 24-pt padding, which on a long
+       employee profile (Employment Summary → Exit Checklist →
+       Personal → Documents → Attendance → Salary → Leaves →
+       Payslips) made every screen feel half-empty. Tightened to
+       16 pt outer + 16-20 pt section padding. Headers also moved
+       to 12-pt below-rule. No content removed — purely density. */
+    <div className="space-y-4">
+      <div className="-mb-1">
         <Link href={backUrl} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
           ← Back to employees
         </Link>
@@ -407,8 +414,8 @@ export default function EmployeeDetailPage({
           kiosk_tokens / employee_pins tables. */}
 
       {lifetime && (
-        <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-6 shadow-sm">
-          <div className="mb-4 flex items-baseline justify-between">
+        <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-4 sm:p-5 shadow-sm">
+          <div className="mb-3 flex items-baseline justify-between">
             <h2 className="text-sm font-semibold tracking-tight text-indigo-700 dark:text-indigo-300">
               Employment Summary
             </h2>
@@ -416,7 +423,7 @@ export default function EmployeeDetailPage({
               Joined {formatIndianDate(lifetime.date_of_joining)}
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
             {(() => {
               // Build the same explanatory subtitle the employee
               // sees on their own dashboard, so admin and employee
@@ -683,8 +690,8 @@ export default function EmployeeDetailPage({
         />
       )}
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
-        <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
+        <div className="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
           <div>
             <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
               Personal &amp; Employment Detail
@@ -918,7 +925,7 @@ export default function EmployeeDetailPage({
             exempted  → "Not required" badge + "Mark required" toggle
           The header counter respects exemptions so "Submitted X /
           Required Y · Exempt Z" stays accurate. */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
         {(() => {
           const excluded = emp?.excluded_doc_kinds ?? [];
           const requiredKinds = REQUIRED_DOC_KINDS.filter(
@@ -998,7 +1005,7 @@ export default function EmployeeDetailPage({
 
           return (
             <>
-              <div className="mb-4 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+              <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
                 <div>
                   <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                     Documents — {requiredKinds.length}{" "}
@@ -1271,8 +1278,8 @@ export default function EmployeeDetailPage({
         }}
       />
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
-        <div className="mb-4 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
+        <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
           <div>
             <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
               Recent payslips
@@ -1351,8 +1358,8 @@ function SalarySection({
   const net = totalEarnings - totalDeductions;
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
             Salary structure
@@ -1774,7 +1781,10 @@ function Tile({
           </span>
         )}
       </div>
-      <div className="mt-1 text-lg sm:text-xl font-semibold">{value}</div>
+      {/* Value: dropped one font step (lg→base, xl→lg) per the
+          compactness pass — five tiles of "27" sized at xl was
+          eating vertical space without adding readability. */}
+      <div className="mt-0.5 text-base sm:text-lg font-semibold">{value}</div>
       {sub && (
         <div className="mt-0.5 text-[10px] opacity-70 leading-tight">{sub}</div>
       )}
@@ -1786,14 +1796,14 @@ function Tile({
       <button
         type="button"
         onClick={onClick}
-        className={`text-left rounded-xl border p-3 ${palette} ${ring} ${interactive}`}
+        className={`text-left rounded-xl border p-2.5 ${palette} ${ring} ${interactive}`}
       >
         {content}
       </button>
     );
   }
 
-  return <div className={`rounded-xl border p-3 ${palette}`}>{content}</div>;
+  return <div className={`rounded-xl border p-2.5 ${palette}`}>{content}</div>;
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -2382,8 +2392,8 @@ function RecentAttendanceCard({
   );
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
-      <div className="mb-4 border-b border-slate-100 dark:border-slate-700/60 pb-3">
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
+      <div className="mb-3 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
         <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
           Recent attendance
         </h2>
@@ -2743,7 +2753,7 @@ function RecentAttendanceCard({
  */
 function EmployeeDetailSkeleton() {
   return (
-    <div className="space-y-6 animate-pulse">
+    <div className="space-y-4 animate-pulse">
       <div className="h-3 w-32 rounded bg-slate-200 dark:bg-slate-700" />
       <div className="flex items-start gap-3">
         <div className="hidden h-6 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700 sm:block mt-1.5" />
@@ -2752,17 +2762,17 @@ function EmployeeDetailSkeleton() {
           <div className="h-4 w-72 rounded bg-slate-200 dark:bg-slate-700" />
         </div>
       </div>
-      <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-800 p-6">
+      <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-800 p-4 sm:p-5">
         <div className="h-3 w-28 rounded bg-slate-200 dark:bg-slate-700" />
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
+        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          {[0, 1, 2, 3, 4].map((i) => (
             <div
               key={i}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 p-4"
+              className="rounded-xl border border-slate-200 dark:border-slate-700 p-2.5"
             >
               <div className="h-3 w-16 rounded bg-slate-200 dark:bg-slate-700" />
-              <div className="mt-3 h-7 w-20 rounded bg-slate-200 dark:bg-slate-700" />
-              <div className="mt-2 h-3 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="mt-2 h-5 w-20 rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="mt-1.5 h-3 w-24 rounded bg-slate-200 dark:bg-slate-700" />
             </div>
           ))}
         </div>
@@ -2770,7 +2780,7 @@ function EmployeeDetailSkeleton() {
       {[0, 1, 2].map((i) => (
         <div
           key={i}
-          className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6"
+          className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5"
         >
           <div className="border-b border-slate-100 dark:border-slate-700/60 pb-3">
             <div className="h-4 w-40 rounded bg-slate-200 dark:bg-slate-700" />
