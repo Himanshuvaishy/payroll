@@ -317,6 +317,24 @@ export function ExitChecklist({
     }));
   }
 
+  /** Bulk-unmark every N/A item inside a step — one tap to bring
+   *  everything back to the active list. Useful when an admin
+   *  toggles a few items off and then realises the whole batch
+   *  should still apply.  */
+  function restoreAllNaInStep(stepId: string) {
+    setState((prev) => ({
+      steps: prev.steps.map((s) => {
+        if (s.id !== stepId) return s;
+        return {
+          ...s,
+          items: s.items.map((it) =>
+            it.not_applicable ? { ...it, not_applicable: false } : it
+          ),
+        };
+      }),
+    }));
+  }
+
   function addItem(stepId: string) {
     const newId = `i-${stepId.replace("step-", "")}-${Date.now()}`;
     setState((prev) => ({
@@ -513,6 +531,7 @@ export function ExitChecklist({
             onRemoveItem={(itemId) => removeItem(step.id, itemId)}
             onToggleNA={(itemId) => toggleNotApplicable(step.id, itemId)}
             onToggleStepNA={() => toggleStepNotApplicable(step.id)}
+            onRestoreAllNa={() => restoreAllNaInStep(step.id)}
           />
         ))}
       </div>
@@ -546,6 +565,7 @@ function StepBlock({
   onRemoveItem,
   onToggleNA,
   onToggleStepNA,
+  onRestoreAllNa,
 }: {
   step: ExitChecklistStep;
   canEdit: boolean;
@@ -555,6 +575,7 @@ function StepBlock({
   onRemoveItem: (itemId: string) => void;
   onToggleNA: (itemId: string) => void;
   onToggleStepNA: () => void;
+  onRestoreAllNa: () => void;
 }) {
   const stepNa = !!step.not_applicable;
   const { applicable, notApplicable } = partitionItems(step.items);
@@ -649,31 +670,45 @@ function StepBlock({
         ))}
       </ul>
 
-      {/* Collapsed N/A strip — sits at the bottom of the step,
-          tucks away inapplicable items behind a single click. Admin
-          can expand to verify or revert (↺ Applicable button on each
-          row inside). */}
+      {/* Collapsed N/A strip — sits at the bottom of the step.
+          Shows item titles inline (truncated) so admins can SEE
+          what's hidden without expanding. Two action buttons:
+          ▸ Show toggles the full editable list; ↺ Restore all
+          unmarks everything in one click so an accidental N/A
+          spree is one tap away from being reverted. */}
       {naCount > 0 && (
         <div className="mt-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setNaOpen((v) => !v)}
-            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/40"
-            aria-expanded={naOpen}
-          >
-            <span className="flex items-center gap-2">
-              <span className="text-rose-400 dark:text-rose-300">🚫</span>
-              <span className="font-medium">
-                {naCount} item{naCount === 1 ? "" : "s"} marked Not Applicable
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="text-rose-400 dark:text-rose-300 shrink-0">🚫</span>
+              <span className="font-medium shrink-0">
+                {naCount} item{naCount === 1 ? "" : "s"} marked Not Applicable:
               </span>
-              <span className="text-slate-400 dark:text-slate-500">
-                — doesn&rsquo;t count toward progress
+              <span className="min-w-0 truncate italic text-slate-500 dark:text-slate-400" title={notApplicable.map((it) => it.text).join(" · ")}>
+                {notApplicable.map((it) => it.text).join(" · ")}
               </span>
-            </span>
-            <span className="font-mono text-slate-400 dark:text-slate-500">
-              {naOpen ? "▾ Hide" : "▸ Show"}
-            </span>
-          </button>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={onRestoreAllNa}
+                  className="rounded-md border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30"
+                  title="Bring all N/A items in this step back to the active list"
+                >
+                  ↺ Restore all
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setNaOpen((v) => !v)}
+                className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-0.5 text-[10px] font-mono text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+                aria-expanded={naOpen}
+              >
+                {naOpen ? "▾ Hide" : "▸ Show"}
+              </button>
+            </div>
+          </div>
           {naOpen && (
             <ul className="space-y-1 border-t border-slate-200 dark:border-slate-700 px-3 py-2">
               {notApplicable.map((it) => (
