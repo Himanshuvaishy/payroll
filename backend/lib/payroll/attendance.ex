@@ -1797,10 +1797,20 @@ defmodule Payroll.Attendance do
   def attendance_export(%Scope{} = scope, %Date{} = from, %Date{} = to) do
     company_id = Scope.company_id(scope)
 
+    # Exclude kiosk-mode users (shared phones left at entrances —
+    # not real employees, never check themselves in). Matches the
+    # same filter on HR.list_employees, AttendanceSnapshot, late
+    # report, dashboard counters, auto-absent cron, and pay-runs so
+    # the Download Attendance PDF doesn't list "TSH Support phone"
+    # or "TSH Operations phone" as if they were people. Both the
+    # summary and detail flavours of the report flow through these
+    # queries.
     employees =
       from(e in Payroll.HR.Employee,
         left_join: u in assoc(e, :user),
-        where: e.company_id == ^company_id and e.status == "active",
+        where:
+          e.company_id == ^company_id and e.status == "active" and
+            (is_nil(u.kiosk_mode) or u.kiosk_mode == false),
         preload: [:user],
         order_by: [
           asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
@@ -1988,10 +1998,20 @@ defmodule Payroll.Attendance do
     company_id = Scope.company_id(scope)
     company = scope.company
 
+    # Exclude kiosk-mode users (shared phones left at entrances —
+    # not real employees, never check themselves in). Matches the
+    # same filter on HR.list_employees, AttendanceSnapshot, late
+    # report, dashboard counters, auto-absent cron, and pay-runs so
+    # the Download Attendance PDF doesn't list "TSH Support phone"
+    # or "TSH Operations phone" as if they were people. Both the
+    # summary and detail flavours of the report flow through these
+    # queries.
     employees =
       from(e in Payroll.HR.Employee,
         left_join: u in assoc(e, :user),
-        where: e.company_id == ^company_id and e.status == "active",
+        where:
+          e.company_id == ^company_id and e.status == "active" and
+            (is_nil(u.kiosk_mode) or u.kiosk_mode == false),
         preload: [:user],
         order_by: [
           asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
