@@ -657,17 +657,8 @@ defmodule PayrollWeb.AttendanceController do
       #{print_styles()}
     </head>
     <body>
-      <div class="actions no-print">
-        <button onclick="window.print()">🖨️ Save as PDF</button>
-        <button onclick="window.close()">Close</button>
-        <div class="print-hint">
-          Tip — in the print dialog, set
-          <strong>Layout: Landscape</strong> and
-          <strong>Destination: Save as PDF</strong> for the cleanest
-          download.
-        </div>
-      </div>
-      <div class="page">
+      #{actions_toolbar("attendance-summary-#{Date.to_iso8601(from)}-to-#{Date.to_iso8601(to)}")}
+      <div class="page" id="amigo-pdf-page">
         <header>
           <div class="brand">
             <div class="brand-mark">₹</div>
@@ -717,20 +708,14 @@ defmodule PayrollWeb.AttendanceController do
       </div>
 
       <!--
-        Auto-print removed 2026-05-26 — the print dialog opened in
-        the child tab too fast (400ms after load) and the parent
-        Next.js app appeared to freeze because the modal print
-        dialog grabbed focus while the parent was still mid-render
-        from the originating click handler. Solution: render a
-        prominent "Save as PDF" button at the top of the report
-        and let the admin click it when ready. One extra tap, zero
-        chance of the dashboard locking up.
+        Auto-print removed 2026-05-26; client-side jsPDF download
+        added 2026-06-04. The "Download PDF" button at the top of
+        the page bypasses Chrome's print dialog entirely (it was
+        defaulting to Portrait and rotating the landscape table
+        sideways inside an A4 portrait PDF). html2canvas snapshots
+        the .amigo-pdf-page container at 2x scale; jsPDF tiles it
+        across landscape-A4 pages with no orientation guesswork.
       -->
-      <script>
-        // No-op kept so the script tag isn't orphaned if a future
-        // change adds report-only client behaviour.
-        void 0;
-      </script>
     </body>
     </html>
     """
@@ -768,11 +753,8 @@ defmodule PayrollWeb.AttendanceController do
       #{print_styles()}
     </head>
     <body>
-      <div class="actions no-print">
-        <button onclick="window.print()">🖨️ Save as PDF</button>
-        <button onclick="window.close()">Close</button>
-      </div>
-      <div class="page">
+      #{actions_toolbar("attendance-detail-#{Date.to_iso8601(from)}-to-#{Date.to_iso8601(to)}")}
+      <div class="page" id="amigo-pdf-page">
         <header>
           <div class="brand">
             <div class="brand-mark">₹</div>
@@ -983,8 +965,20 @@ defmodule PayrollWeb.AttendanceController do
         margin: 0 4px;
       }
       .actions button:hover { background: #4338ca; }
-      .actions button:last-child { background: #475569; }
-      .actions button:last-child:hover { background: #334155; }
+      .actions button:disabled { opacity: 0.6; cursor: not-allowed; }
+      /* Secondary buttons (browser-print fallback, close) sit alongside
+         the primary "Download PDF" — visually dimmer so the eye lands
+         on the recommended action first. */
+      .actions button.secondary { background: #475569; }
+      .actions button.secondary:hover { background: #334155; }
+      .actions .status-text {
+        display: inline-block;
+        margin-left: 12px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #047857;
+        vertical-align: middle;
+      }
 
       .print-hint {
         margin-top: 8px;
@@ -1222,6 +1216,117 @@ defmodule PayrollWeb.AttendanceController do
         </table>
       </div>
     </section>
+    """
+  end
+
+  # Toolbar at the top of every report HTML — used by both summary
+  # and detail flavours. Instead of relying on the browser's print
+  # dialog (which Chrome routinely renders in Portrait even though
+  # @page says Landscape — producing the rotated-sideways PDF
+  # Himanshu hit on 2026-06-04), we generate the PDF directly in
+  # the browser via jsPDF + html2canvas. Same pipeline as the HR
+  # template downloads — no print dialog, no orientation guesswork,
+  # the PDF always comes out landscape A4 with the content scaled
+  # to fit.
+  #
+  # The browser print path stays as a secondary option (some admins
+  # like the live print preview) but it's no longer the default.
+  defp actions_toolbar(filename_base) do
+    """
+    <div class="actions no-print">
+      <button id="amigo-download-btn" onclick="amigoDownloadPdf()">
+        ⬇ Download PDF
+      </button>
+      <button onclick="window.print()" class="secondary">
+        🖨️ Browser print
+      </button>
+      <button onclick="window.close()" class="secondary">Close</button>
+      <span id="amigo-download-status" class="status-text"></span>
+    </div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script>
+      async function amigoDownloadPdf() {
+        const btn = document.getElementById('amigo-download-btn');
+        const status = document.getElementById('amigo-download-status');
+        const page = document.getElementById('amigo-pdf-page');
+        if (!page) return;
+        btn.disabled = true;
+        const original = btn.textContent;
+        btn.textContent = '⏳ Generating PDF…';
+        status.textContent = '';
+        try {
+          // 2x scale gives crisp text on Retina + reasonable file
+          // size. Background forced white so dark-mode browser
+          // themes don't leak into the snapshot.
+          const canvas = await html2canvas(page, {
+            scale: 2,
+            useCORS: true,
+            backgroundColor: '#ffffff',
+            logging: false,
+            windowWidth: page.scrollWidth,
+            windowHeight: page.scrollHeight
+          });
+          const { jsPDF } = window.jspdf;
+          // A4 landscape = 297mm x 210mm. Compute the matching
+          // height from the canvas aspect so the page exactly fits
+          // the content with no trailing whitespace at the bottom.
+          const pdfWidthMm = 297;
+          const pdfHeightMm = (canvas.height * pdfWidthMm) / canvas.width;
+          // If the report is unusually tall (multi-page detail),
+          // keep landscape A4 fixed and let jsPDF split into
+          // multiple pages by tiling the canvas.
+          const pageWMm = 297;
+          const pageHMm = 210;
+          const pdf = new jsPDF({
+            unit: 'mm',
+            format: [pageWMm, pageHMm],
+            orientation: 'landscape',
+            compress: true
+          });
+          // How many landscape A4 pages of content does this canvas
+          // span? canvas.height is in CSS px after 2x scale → divide
+          // by canvas.width to get aspect, then total mm height.
+          const canvasMmHeight = (canvas.height * pdfWidthMm) / canvas.width;
+          const pagesNeeded = Math.max(1, Math.ceil(canvasMmHeight / pageHMm));
+          // Slice the canvas vertically — each slice fills one A4
+          // landscape page.
+          const sliceHeightPx = Math.floor(canvas.height / pagesNeeded);
+          for (let i = 0; i < pagesNeeded; i++) {
+            if (i > 0) pdf.addPage([pageWMm, pageHMm], 'landscape');
+            const sliceCanvas = document.createElement('canvas');
+            sliceCanvas.width = canvas.width;
+            sliceCanvas.height = (i === pagesNeeded - 1)
+              ? (canvas.height - sliceHeightPx * i)
+              : sliceHeightPx;
+            const ctx = sliceCanvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+            ctx.drawImage(
+              canvas,
+              0, sliceHeightPx * i, canvas.width, sliceCanvas.height,
+              0, 0, canvas.width, sliceCanvas.height
+            );
+            const sliceMmHeight = (sliceCanvas.height * pdfWidthMm) / canvas.width;
+            pdf.addImage(
+              sliceCanvas.toDataURL('image/jpeg', 0.95),
+              'JPEG',
+              0, 0,
+              pdfWidthMm, sliceMmHeight
+            );
+          }
+          pdf.save('#{filename_base}.pdf');
+          status.textContent = 'Saved ✓';
+          setTimeout(() => { status.textContent = ''; }, 3000);
+        } catch (err) {
+          console.error(err);
+          status.textContent = 'Download failed: ' + (err.message || err);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
+      }
+    </script>
     """
   end
 
