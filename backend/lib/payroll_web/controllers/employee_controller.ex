@@ -701,7 +701,13 @@ defmodule PayrollWeb.EmployeeController do
           # ticks "Not required for this employee" on a row of the
           # verification-documents table and the kind lands in this
           # array. See excluded_doc_kinds in HR.Employee.
-          "excluded_doc_kinds"
+          "excluded_doc_kinds",
+          # Full state of the Exit Process checklist (only shown on
+          # the admin profile of ex-employees). Frontend PATCHes the
+          # whole map on every change — we store it as-is. Default
+          # template lives in the frontend; empty %{} means "show
+          # the template, nothing's been ticked yet".
+          "exit_checklist"
         ])
         |> maybe_resolve_department(params["department_name"], scope)
         |> maybe_resolve_designation(params["designation_title"], scope)
@@ -842,6 +848,10 @@ defmodule PayrollWeb.EmployeeController do
       # Documents table on /admin/employees/[id] to hide rows + keep
       # the Submitted / Required counter accurate.
       excluded_doc_kinds: e.excluded_doc_kinds || [],
+      # Exit Process checklist state (only shown on /admin/employees/[id]
+      # for ex-employees, status != "active"). %{} means "use the
+      # default SOP-01 template from the frontend, nothing saved yet".
+      exit_checklist: e.exit_checklist || %{},
       user:
         if(Ecto.assoc_loaded?(e.user) and e.user,
           do: %{

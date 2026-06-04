@@ -12,9 +12,11 @@ import {
   type LeaveUsage,
 } from "@/lib/api";
 import { LeavesSection } from "./leaves-section";
+import { ExitChecklist as ExitChecklistSection } from "./exit-checklist";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { PageHeader } from "@/components/page-header";
 import { type DateRange, rangeForPreset, formatIndianDate } from "@/lib/dates";
+import { useAuth } from "@/lib/auth";
 
 type AttendanceLog = {
   id: number;
@@ -119,6 +121,13 @@ export default function EmployeeDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const { me } = useAuth();
+  // Editing the exit checklist (and most other things on this page)
+  // is owner/admin only. HR sees the page for read-only access; the
+  // backend's Scope.admin? gate on PATCH /employees/:id enforces it
+  // there too, but we hide affordances upfront so HR doesn't see
+  // edit buttons that 403.
+  const canEditExitChecklist = me?.role === "owner" || me?.role === "admin";
   const [emp, setEmp] = useState<Employee | null>(null);
   const [payslips, setPayslips] = useState<Payslip[]>([]);
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
@@ -636,6 +645,18 @@ export default function EmployeeDetailPage({
             </div>
           )}
         </section>
+      )}
+
+      {/* Exit Checklist — only for ex-employees (status flipped from
+          "active" to anything else). Sits between Employment Summary
+          and Personal & Employment Detail so admin's eye lands on it
+          right after seeing the summary tile. */}
+      {emp && emp.status && emp.status !== "active" && (
+        <ExitChecklistSection
+          employeeId={emp.id}
+          initial={emp.exit_checklist}
+          canEdit={canEditExitChecklist}
+        />
       )}
 
       <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">

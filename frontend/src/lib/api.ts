@@ -230,6 +230,29 @@ export type Employee = {
   // section on /admin/employees/[id] to hide rows + keep the
   // Submitted / Required counter accurate. Defaults to empty array.
   excluded_doc_kinds?: string[];
+  // Saved state of the Exit Process checklist (SOP-01). Only
+  // shown on the admin profile when status != "active". The
+  // default template lives in the frontend; an empty `{}` from
+  // the backend means "use the default, nothing's been ticked".
+  exit_checklist?: ExitChecklist | Record<string, never>;
+};
+
+// ----- Exit checklist (SOP-01) -----
+// Stored as a jsonb blob on `employees.exit_checklist`. Default
+// template renders when the field is empty `{}`. PATCH /employees/:id
+// with `{exit_checklist: ...}` to save changes. Added 2026-06-04.
+export type ExitChecklistItem = {
+  id: string;
+  text: string;
+  checked: boolean;
+};
+export type ExitChecklistStep = {
+  id: string;
+  title: string;
+  items: ExitChecklistItem[];
+};
+export type ExitChecklist = {
+  steps: ExitChecklistStep[];
 };
 
 export type Payslip = {

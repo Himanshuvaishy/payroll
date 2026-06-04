@@ -30,6 +30,14 @@ defmodule Payroll.HR.Employee do
     # Submitted / Required count.
     field :excluded_doc_kinds, {:array, :string}, default: []
 
+    # Exit Process checklist state — populated only when the admin
+    # opens the ex-employee detail page and starts ticking items
+    # off. Empty %{} means "use the default template baked into the
+    # frontend (SOP-01 v1.0)". Shape is frontend-driven; see
+    # migration 20260604050000 for documented shape. Added
+    # 2026-06-04.
+    field :exit_checklist, :map, default: %{}
+
     belongs_to :company, Payroll.Accounts.Company
     belongs_to :user, Payroll.Accounts.User
     belongs_to :department, Payroll.HR.Department
@@ -49,7 +57,7 @@ defmodule Payroll.HR.Employee do
              aadhaar_last4 bank_account_last4 ifsc status shift
              emergency_contact_name emergency_contact_phone
              emergency_contact_relation probation_end_date
-             excluded_doc_kinds
+             excluded_doc_kinds exit_checklist
              company_id user_id department_id designation_id manager_id)a
 
   def changeset(employee, attrs) do
