@@ -818,27 +818,45 @@ export default function TemplateEditPage({
     //     first in the body becomes the anchor.
     function buildChunk(raw: string): string {
       const trimmed = raw.trim();
-      if (trimmed === "") return '<div style="height:10px;"></div>';
+      if (trimmed === "") return '<div style="height:6px;"></div>';
 
       if (/^[—\-_]{3,}(?:\s*[—\-_]+)*$/.test(trimmed)) {
-        return '<hr data-pdf-keep-start="1" style="border:0;border-top:1px solid #cbd5e1;margin:22px 0 18px 0;">';
+        return '<hr data-pdf-keep-start="1" style="border:0;border-top:1px solid #cbd5e1;margin:16px 0 12px 0;">';
       }
 
       const numMatch = trimmed.match(/^(\d+\.)\s+([^:.\n]{2,80}:)\s*(.*)$/);
       if (numMatch) {
         const [, num, title, rest] = numMatch;
-        return `<div data-pdf-keep-with-next="1" style="margin:8px 0;padding-left:18px;position:relative;color:#334155;line-height:1.7;"><span style="position:absolute;left:0;color:#0f172a;font-weight:700;">${escapeHtml(num)}</span><span style="font-weight:700;color:#0f172a;">${escapeHtml(title)}</span>${rest ? " " + escapeHtml(rest) : ""}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="margin:5px 0 3px 0;padding-left:20px;position:relative;color:#334155;line-height:1.55;"><span style="position:absolute;left:0;color:#0f172a;font-weight:700;">${escapeHtml(num)}</span><span style="font-weight:700;color:#0f172a;">${escapeHtml(title)}</span>${rest ? " " + escapeHtml(rest) : ""}</div>`;
       }
 
       const alphaMatch = trimmed.match(/^([a-z]\))\s+(.+)$/);
       if (alphaMatch) {
         const [, letter, rest] = alphaMatch;
-        return `<div style="margin:6px 0 6px 6px;padding-left:24px;position:relative;color:#334155;line-height:1.7;"><span style="position:absolute;left:4px;color:#1e293b;font-weight:600;">${escapeHtml(letter)}</span><span>${escapeHtml(rest)}</span></div>`;
+        return `<div style="margin:3px 0 3px 6px;padding-left:22px;position:relative;color:#334155;line-height:1.55;"><span style="position:absolute;left:4px;color:#1e293b;font-weight:600;">${escapeHtml(letter)}</span><span>${escapeHtml(rest)}</span></div>`;
       }
 
       if (/^[-•]\s/.test(trimmed)) {
         const stripped = trimmed.replace(/^[-•]\s+/, "");
-        return `<div style="margin:4px 0 4px 8px;padding:1px 0 1px 22px;position:relative;color:#334155;line-height:1.7;"><span style="position:absolute;left:6px;top:0px;color:#4f46e5;font-weight:700;">•</span><span>${escapeHtml(stripped)}</span></div>`;
+        return `<div style="margin:2px 0 2px 8px;padding:0 0 0 20px;position:relative;color:#334155;line-height:1.55;"><span style="position:absolute;left:6px;top:0px;color:#4f46e5;font-weight:700;">•</span><span>${escapeHtml(stripped)}</span></div>`;
+      }
+
+      // "Employee:" — anchor the acceptance form. Checked BEFORE the
+      // generic section-heading rule so it doesn't fall through.
+      if (/^Employee:\s*$/.test(trimmed)) {
+        return `<div data-pdf-keep-start="1" data-pdf-keep-with-next="1" style="font-weight:700;color:#0f172a;margin-top:10px;margin-bottom:4px;font-size:13px;">${escapeHtml(trimmed)}</div>`;
+      }
+      // Acceptance form rows — render the trailing underscores as an
+      // actual horizontal rule under the label for a cleaner look.
+      const formMatch = trimmed.match(/^(Sign|Name|Date):\s*[_\s]*$/);
+      if (formMatch) {
+        const [, label] = formMatch;
+        return `<div data-pdf-keep-with-next="1" style="display:flex;align-items:baseline;gap:8px;margin:6px 0;color:#334155;font-size:12.5px;"><span style="min-width:42px;color:#475569;">${escapeHtml(label)}:</span><span style="flex:1;border-bottom:1px solid #94a3b8;height:14px;"></span></div>`;
+      }
+      // "I have read and accepted this offer." — also anchor here in
+      // case the body has no divider.
+      if (/^I have read and accepted this offer\.?$/i.test(trimmed)) {
+        return `<div data-pdf-keep-start="1" data-pdf-keep-with-next="1" style="font-weight:600;color:#0f172a;margin-top:12px;margin-bottom:6px;font-size:13px;">${escapeHtml(trimmed)}</div>`;
       }
 
       // Section heading — bind to following content so it never
@@ -849,51 +867,34 @@ export default function TemplateEditPage({
         !/[.!?]/.test(trimmed.slice(0, -1)) &&
         /^[A-Z]/.test(trimmed)
       ) {
-        return `<div data-pdf-keep-with-next="1" style="font-weight:700;font-size:14.5px;color:#0f172a;letter-spacing:0.1px;margin-top:22px;margin-bottom:8px;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="font-weight:700;font-size:13.5px;color:#0f172a;letter-spacing:0.1px;margin-top:14px;margin-bottom:5px;">${escapeHtml(trimmed)}</div>`;
       }
 
       // "Sincerely," — opens the signature block. Bind to next so
       // the name doesn't get pushed onto a different page.
       if (/^Sincerely,?\s*$/i.test(trimmed)) {
-        return `<div data-pdf-keep-with-next="1" style="margin-top:28px;margin-bottom:2px;color:#334155;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="margin-top:18px;margin-bottom:2px;color:#334155;">${escapeHtml(trimmed)}</div>`;
       }
       // Signatory name — also bind to following title/company.
       if (/^(Divya Jain|Shashank|Om)\s*$/.test(trimmed)) {
-        return `<div data-pdf-keep-with-next="1" style="font-weight:700;color:#0f172a;margin:2px 0 0 0;font-size:13.5px;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="font-weight:700;color:#0f172a;margin:2px 0 0 0;font-size:13px;">${escapeHtml(trimmed)}</div>`;
       }
       // Title under the name — bind to company line.
       if (/^(Director|Founder|Co-Founder|HR|Manager)\s*$/.test(trimmed)) {
-        return `<div data-pdf-keep-with-next="1" style="color:#475569;font-size:12px;margin:0;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="color:#475569;font-size:11.5px;margin:0;">${escapeHtml(trimmed)}</div>`;
       }
       // Company line after the title.
       if (/^AMIGO SOFTCOM LLP\s*$/.test(trimmed)) {
-        return `<div style="color:#475569;font-size:12px;margin:0 0 6px 0;">${escapeHtml(trimmed)}</div>`;
-      }
-
-      // "Employee:" — start of the acceptance form. Anchor the rest
-      // of the body to this line so Sign/Name/Date never split.
-      if (/^Employee:\s*$/.test(trimmed)) {
-        return `<div data-pdf-keep-start="1" data-pdf-keep-with-next="1" style="font-weight:700;color:#0f172a;margin-top:14px;margin-bottom:6px;font-size:13.5px;">${escapeHtml(trimmed)}</div>`;
-      }
-      // Acceptance form rows — Sign / Name / Date — bind each to
-      // the next so they don't split mid-form.
-      if (/^(Sign|Name|Date):\s*[_\s]*$/.test(trimmed)) {
-        return `<div data-pdf-keep-with-next="1" style="color:#334155;margin:6px 0;font-size:12.5px;">${escapeHtml(trimmed)}</div>`;
-      }
-
-      // "I have read and accepted this offer." — also anchor here in
-      // case there's no divider in the body.
-      if (/^I have read and accepted this offer\.?$/i.test(trimmed)) {
-        return `<div data-pdf-keep-start="1" data-pdf-keep-with-next="1" style="font-weight:600;color:#0f172a;margin-top:18px;margin-bottom:8px;font-size:13px;">${escapeHtml(trimmed)}</div>`;
+        return `<div style="color:#475569;font-size:11.5px;margin:0 0 4px 0;">${escapeHtml(trimmed)}</div>`;
       }
 
       // Salutation — "Hi <Name>," — bind to first body paragraph.
       if (/^Hi\s+\S/.test(trimmed) && trimmed.length < 60) {
-        return `<div data-pdf-keep-with-next="1" style="font-size:14px;color:#1e293b;margin-top:8px;margin-bottom:10px;">${escapeHtml(trimmed)}</div>`;
+        return `<div data-pdf-keep-with-next="1" style="font-size:13.5px;color:#1e293b;margin-top:4px;margin-bottom:6px;">${escapeHtml(trimmed)}</div>`;
       }
 
       // Plain paragraph
-      return `<div style="color:#334155;margin:6px 0;line-height:1.75;">${escapeHtml(raw)}</div>`;
+      return `<div style="color:#334155;margin:4px 0;line-height:1.6;">${escapeHtml(raw)}</div>`;
     }
 
     const bodyChunks = cleanedBody.split("\n").map(buildChunk);
@@ -976,11 +977,11 @@ export default function TemplateEditPage({
 <div id="amigo-pdf-body" style="
   width: ${RENDER_W_PX}px;
   background: #ffffff;
-  padding: 32px 64px 32px 64px;
+  padding: 22px 56px 22px 56px;
   box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: 12.5px;
+  line-height: 1.6;
   color: #1e293b;
 ">
   ${bodyHtml}
@@ -1014,6 +1015,15 @@ export default function TemplateEditPage({
         ) => void;
         addPage: () => void;
         save: (name: string) => void;
+        setFontSize: (n: number) => void;
+        setTextColor: (r: number, g?: number, b?: number) => void;
+        setPage: (n: number) => void;
+        text: (
+          txt: string,
+          x: number,
+          y: number,
+          opts?: { align?: string },
+        ) => void;
       };
       const jsPDF = (jsPDFMod as unknown as { jsPDF: JsPdfCtor }).jsPDF;
 
@@ -1217,6 +1227,23 @@ export default function TemplateEditPage({
           PAGE_W_MM,
           footerHmm,
         );
+      }
+
+      // Page numbers — added after the loop so we know the total
+      // page count. Tucked just above the footer's top border.
+      const totalPages = pageRanges.length;
+      if (totalPages > 1) {
+        pdf.setFontSize(8);
+        pdf.setTextColor(100, 116, 139); // slate-500
+        for (let p = 1; p <= totalPages; p++) {
+          pdf.setPage(p);
+          pdf.text(
+            `Page ${p} of ${totalPages}`,
+            PAGE_W_MM - 10,
+            PAGE_H_MM - footerHmm - 2,
+            { align: "right" },
+          );
+        }
       }
 
       pdf.save(filename);
