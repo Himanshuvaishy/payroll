@@ -176,6 +176,11 @@ export default function TemplateEditPage({
   const [attachment, setAttachment] = useState<AttachmentMeta | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState<"idle" | "uploading" | "removing">("idle");
   const [attachmentErr, setAttachmentErr] = useState<string | null>(null);
+  // One-shot "Saved ✓" or "Removed ✓" confirmation. Cleared after a
+  // few seconds — feedback that the file actually landed on the server
+  // (the form's own savedMsg refers to template TEXT changes only,
+  // attachment upload is a separate POST). Added 2026-06-04.
+  const [attachmentMsg, setAttachmentMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (loading) return;
@@ -240,6 +245,8 @@ export default function TemplateEditPage({
           mime: r.data.attachment_mime || file.type || "application/octet-stream",
           size_bytes: r.data.attachment_size_bytes || file.size,
         });
+        setAttachmentMsg(`Saved ✓ — "${r.data.attachment_filename}" is attached to this template.`);
+        setTimeout(() => setAttachmentMsg(null), 4000);
       }
     } catch (e) {
       setAttachmentErr(e instanceof Error ? e.message : "Upload failed");
@@ -256,6 +263,8 @@ export default function TemplateEditPage({
     try {
       await api(`/admin/templates/${id}/attachment`, { method: "DELETE" });
       setAttachment(null);
+      setAttachmentMsg("Removed.");
+      setTimeout(() => setAttachmentMsg(null), 3000);
     } catch (e) {
       setAttachmentErr(e instanceof Error ? e.message : "Remove failed");
     } finally {
@@ -772,6 +781,7 @@ export default function TemplateEditPage({
             attachment={attachment}
             busy={attachmentBusy}
             err={attachmentErr}
+            msg={attachmentMsg}
             onPick={(f) => void uploadAttachment(f)}
             onRemove={() => void removeAttachment()}
           />
@@ -1154,6 +1164,7 @@ function AttachmentPanel({
   attachment,
   busy,
   err,
+  msg,
   onPick,
   onRemove,
 }: {
@@ -1161,6 +1172,7 @@ function AttachmentPanel({
   attachment: AttachmentMeta | null;
   busy: "idle" | "uploading" | "removing";
   err: string | null;
+  msg: string | null;
   onPick: (file: File) => void;
   onRemove: () => void;
 }) {
@@ -1271,6 +1283,12 @@ function AttachmentPanel({
       {err && (
         <div className="rounded-md border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
+        </div>
+      )}
+
+      {msg && !err && (
+        <div className="rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+          {msg}
         </div>
       )}
     </div>

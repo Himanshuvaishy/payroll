@@ -355,6 +355,16 @@ export function ExitChecklist({
         </div>
       </div>
 
+      {/* Tip banner — telegraphs the click-to-edit behaviour. Without
+          this banner the items look like static text and admins miss
+          the inline-edit feature entirely. Only shown while editing
+          is allowed (HR sees a clean read-only view). */}
+      {canEdit && (
+        <div className="mb-3 rounded-lg border border-amber-200/70 dark:border-amber-900/40 bg-amber-100/40 dark:bg-amber-950/20 px-3 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+          💡 Tip: <span className="font-medium">click any item or step title to edit</span>. Hover an item and tap × to delete. All changes autosave.
+        </div>
+      )}
+
       {/* Transient Undo pill — sits right under the header for the
           UNDO_WINDOW_MS window after a delete. Tap to put the item
           back in its original slot. Auto-dismisses if ignored. */}
@@ -511,7 +521,12 @@ function StepBlock({
 /** Click-to-edit text. Renders as plain text by default; switches to a
  *  textarea (multiline) or input on click; commits on blur or Enter
  *  (Shift+Enter inserts a newline in multiline mode). Empty values
- *  revert to the prior value so a stray click can't blank the row. */
+ *  revert to the prior value so a stray click can't blank the row.
+ *
+ *  When editable: shows an inline ✏️ icon + dashed underline on hover
+ *  + a "Click to edit" tooltip so the admin can SEE that the row is
+ *  not just static text. Without this hint admins were missing the
+ *  feature entirely. */
 function EditableText({
   value,
   onChange,
@@ -548,9 +563,18 @@ function EditableText({
       <button
         type="button"
         onClick={() => setEditing(true)}
-        className={`${className} cursor-text text-left hover:bg-amber-100/50 dark:hover:bg-amber-950/30 rounded px-1 -mx-1`}
+        title="Click to edit"
+        className={`${className} group/edit inline-flex items-baseline gap-1.5 cursor-text text-left rounded px-1 -mx-1 border border-transparent hover:border-amber-300 dark:hover:border-amber-700 hover:bg-amber-100/50 dark:hover:bg-amber-950/30 transition`}
       >
-        {value}
+        <span className="underline decoration-dotted decoration-amber-400/60 underline-offset-2 group-hover/edit:decoration-amber-500">
+          {value}
+        </span>
+        <span
+          aria-hidden
+          className="text-[10px] text-amber-500/70 dark:text-amber-400/70 opacity-60 group-hover/edit:opacity-100 transition shrink-0"
+        >
+          ✏️ edit
+        </span>
       </button>
     );
   }
