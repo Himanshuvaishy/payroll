@@ -493,9 +493,105 @@ export default function TemplateEditPage({
         return;
       }
 
-      // Legacy DOCX (uploaded before the tightening) — no jsPDF path
-      // exists. Stream the raw file with its original extension so
-      // the admin can at least get it locally and Save-As-PDF in Word.
+      // DOCX / DOC — parse with mammoth in the browser, render as
+      // a multi-page PDF via jsPDF. Mammoth gives us plain text
+      // (also offers HTML, but we keep it simple — plain text
+      // covers job descriptions, offer letters, etc., which is
+      // the realistic content). Formatting fidelity is "readable
+      // monospace-ish prose"; the admin who needs pixel-perfect
+      // typography can re-upload the source as PDF and we'll
+      // stream that without any conversion. Added 2026-06-04.
+      const isDocx =
+        att.mime ===
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+        att.mime === "application/msword" ||
+        /\.docx?$/i.test(att.filename);
+
+      if (isDocx) {
+        const [{ jsPDF }, mammothMod] = await Promise.all([
+          import("jspdf"),
+          import("mammoth/mammoth.browser"),
+        ]);
+        const mammoth =
+          (mammothMod as unknown as { default?: typeof mammothMod }).default ||
+          mammothMod;
+        const res = await fetch(att.path, { credentials: "include" });
+        if (!res.ok) throw new Error("Could not fetch the document for conversion.");
+        const buf = await res.arrayBuffer();
+        const { value: text } = await (
+          mammoth as unknown as {
+            extractRawText: (opts: { arrayBuffer: ArrayBuffer }) => Promise<{
+              value: string;
+            }>;
+          }
+        ).extractRawText({ arrayBuffer: buf });
+
+        const pdf = new jsPDF({ unit: "pt", format: "a4" });
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const marginX = 56;
+        const marginY = 60;
+        const contentWidth = pageWidth - marginX * 2;
+        const lineHeight = 16;
+        let y = marginY;
+
+        // Title — use the original filename (without extension) as
+        // a header so the resulting PDF still feels like the same
+        // document.
+        pdf.setFont("helvetica", "bold");
+        pdf.setFontSize(13);
+        pdf.setTextColor(20, 20, 20);
+        pdf.text(baseName, marginX, y);
+        y += lineHeight + 6;
+
+        pdf.setFont("helvetica", "normal");
+        pdf.setFontSize(11);
+        pdf.setTextColor(40, 40, 40);
+
+        // jsPDF's built-in Helvetica is Windows-1252 only — strip /
+        // replace anything outside ASCII so we don't render the
+        // garbled `!'` sequences PDF_GENERATION_HOWTO warns about.
+        const ascii = (s: string) =>
+          s
+            .replace(/[—–]/g, "-")
+            .replace(/·/g, "-")
+            .replace(/[''‘’]/g, "'")
+            .replace(/[""“”]/g, '"')
+            .replace(/…/g, "...")
+            .replace(/•/g, "*")
+            .replace(/[^\x20-\x7E\n]+/g, " ");
+
+        const paragraphs = ascii(text || "").split(/\r?\n/);
+        for (const para of paragraphs) {
+          if (para.trim() === "") {
+            y += lineHeight * 0.6;
+            if (y > pageHeight - marginY) {
+              pdf.addPage();
+              y = marginY;
+            }
+            continue;
+          }
+          const lines: string[] = pdf.splitTextToSize(para, contentWidth);
+          for (const line of lines) {
+            if (y > pageHeight - marginY) {
+              pdf.addPage();
+              y = marginY;
+            }
+            pdf.text(line, marginX, y);
+            y += lineHeight;
+          }
+        }
+
+        pdf.save(pdfName);
+        setAttachmentMsg(
+          "Converted from DOCX to PDF. Re-upload as PDF for pixel-perfect formatting.",
+        );
+        setTimeout(() => setAttachmentMsg(null), 6000);
+        return;
+      }
+
+      // Unknown MIME — fall back to original file stream so admin
+      // can at least save it locally.
       const a = document.createElement("a");
       a.href = att.path;
       a.download = att.filename;
@@ -503,8 +599,7 @@ export default function TemplateEditPage({
       a.click();
       document.body.removeChild(a);
       setAttachmentMsg(
-        "This is a legacy DOCX upload — downloaded as the original. " +
-          "Re-upload as PDF/image to enable always-PDF downloads.",
+        "Unsupported format for PDF conversion — downloaded as the original.",
       );
       setTimeout(() => setAttachmentMsg(null), 6000);
     } catch (e) {
