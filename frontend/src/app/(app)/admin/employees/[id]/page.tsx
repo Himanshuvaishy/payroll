@@ -1226,6 +1226,7 @@ export default function EmployeeDetailPage({
           logs={logs}
           leaves={leaves}
           joiningDate={emp.date_of_joining}
+          employeeStatus={emp.status}
           range={attendanceRange}
           onRangeChange={setAttendanceRange}
         />
@@ -2230,12 +2231,17 @@ function RecentAttendanceCard({
   logs,
   leaves,
   joiningDate,
+  employeeStatus,
   range,
   onRangeChange,
 }: {
   logs: AttendanceLog[];
   leaves: LeaveRequest[];
   joiningDate: string | null | undefined;
+  // "active" / "resigned" / "inactive" / "terminated". Drives the
+  // "stop synthesizing absent rows after last activity" rule —
+  // ex-employees aren't being tracked anymore.
+  employeeStatus?: string | null;
   range: DateRange;
   onRangeChange: (r: DateRange) => void;
 }) {
@@ -2258,6 +2264,29 @@ function RecentAttendanceCard({
     // current month with synthetic absent rows for dates that haven't
     // happened yet. Also clamp lower bound to joining date.
     const today = todayIsoIst();
+    // For ex-employees (status != "active"), don't synthesize absent
+    // rows past their last known activity (latest log or latest
+    // leave end date). Otherwise the table painted every working day
+    // from resignation to today as ABSENT, which is nonsense — they're
+    // not employed anymore, the cron isn't even running for them, and
+    // those days never had an "expected" attendance. Real DB rows
+    // still render (so existing real check-ins or admin-marked
+    // absences from when they WERE active stay visible).
+    // Added 2026-06-04 alongside the ex-employee block.
+    const isExEmployee = !!employeeStatus && employeeStatus !== "active";
+    let lastActivityDate: string | null = null;
+    if (isExEmployee) {
+      for (const l of logs) {
+        if (l.work_date && (!lastActivityDate || l.work_date > lastActivityDate)) {
+          lastActivityDate = l.work_date;
+        }
+      }
+      for (const r of leaves) {
+        const end = r.end_date || r.start_date;
+        if (end && (!lastActivityDate || end > lastActivityDate)) lastActivityDate = end;
+      }
+    }
+    const synthesisUpperBound = isExEmployee && lastActivityDate ? lastActivityDate : today;
     const toDate = toDateRaw > today ? today : toDateRaw;
     const lower = joiningDate && joiningDate > fromDate ? joiningDate : fromDate;
     if (lower > toDate) return [];
@@ -2292,16 +2321,22 @@ function RecentAttendanceCard({
         entries.push({ type: "log", date: cursor, log });
       } else if (leaveByDate.has(cursor)) {
         entries.push({ type: "leave", date: cursor, leave: leaveByDate.get(cursor)! });
-      } else if (!isWeeklyOff(cursor) && cursor !== today) {
-        // Working day with no record AND no leave AND NOT today →
-        // absent. Today is still in progress so we don't paint
-        // everyone red before lunch — same rule the personal
-        // dashboard applies to days_worked (see
-        // Payroll.Dashboard.today_counts_as_pending?/4). If
-        // today's shift ends without a check-in, the day-close
-        // cron at 23:59 IST inserts an attendance_log with
-        // review_status="absent" overnight — that surfaces as a
-        // "log" entry in this table tomorrow.
+      } else if (
+        !isWeeklyOff(cursor) &&
+        cursor !== today &&
+        cursor <= synthesisUpperBound
+      ) {
+        // Working day with no record AND no leave AND NOT today AND
+        // within our synthesis window → absent. For active employees
+        // the window is [joining, today]; for ex-employees it's
+        // [joining, last-activity-date] so we don't paint absent for
+        // days they were no longer employed. Today is still in
+        // progress so we don't paint everyone red before lunch —
+        // same rule the personal dashboard applies (see
+        // Payroll.Dashboard.today_counts_as_pending?/4). The day-
+        // close cron at 23:59 IST inserts a real attendance_log row
+        // with review_status="absent" overnight for active
+        // employees — that surfaces as a "log" entry tomorrow.
         entries.push({ type: "absent", date: cursor });
       }
       cursor = addDays(cursor, 1);
@@ -2309,7 +2344,7 @@ function RecentAttendanceCard({
 
     // Newest first — matches the previous default ordering.
     return entries.sort((a, b) => (a.date < b.date ? 1 : -1));
-  }, [logs, leaves, joiningDate, range]);
+  }, [logs, leaves, joiningDate, range, employeeStatus]);
 
   const totalHours = filtered.reduce(
     (sum, e) => sum + (e.type === "log" ? Number(e.log.hours) || 0 : 0),
@@ -2332,6 +2367,14 @@ function RecentAttendanceCard({
         <p className="mt-0.5 text-xs text-slate-500">
           Filter by range to see check-in / check-out times and hours worked.
         </p>
+        {employeeStatus && employeeStatus !== "active" && (
+          // Tells the admin why the table stops earlier than today —
+          // ex-employees aren't being tracked anymore, so we don't
+          // paint absent rows past their last working day.
+          <p className="mt-2 rounded-md border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+            📌 This employee is <span className="font-medium uppercase">{employeeStatus}</span> — attendance shown ends at their last working day. No more rows accrue after that.
+          </p>
+        )}
       </div>
 
       <DateRangeFilter
