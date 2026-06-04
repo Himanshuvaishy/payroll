@@ -765,36 +765,107 @@ export default function TemplateEditPage({
       return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    // Strip the redundant footer block from the body if the admin
-    // copied it in from the source DOCX — the PDF footer now renders
-    // the same address on every page, so a body-level copy would
-    // double up on the last page. Using `[\s\S]` instead of the `s`
-    // dot-all flag because the project's tsconfig target is <es2018.
-    const cleanedBody = rendered
+    // Strip BOTH the leading "AMIGO SOFTCOM LLP / EMPLOYMENT OFFER
+    // LETTER" header lines AND the trailing "Registered Address: …
+    // LLP Identification Number: …" footer block if the admin copied
+    // them in from the source DOCX. The PDF header + footer now
+    // render those same lines on every page, so a body-level copy
+    // would double up. [\s\S] instead of `s` flag because the
+    // project's tsconfig target is below es2018.
+    let cleanedBody = rendered
       .replace(
         /\n*Registered Address:[\s\S]*?(LLP Identification Number:[^\n]*)/g,
         "",
       )
       .trimEnd();
+    // Strip a leading "AMIGO SOFTCOM LLP\nEMPLOYMENT … LETTER\n"
+    // pair if it's the very first thing in the body. (Title-case
+    // variants tolerated.)
+    cleanedBody = cleanedBody.replace(
+      /^\s*AMIGO SOFTCOM LLP\s*\n\s*[A-Z][A-Z &]*(OFFER LETTER|LETTER)\s*\n+/i,
+      "",
+    );
 
-    // Convert the rendered body into structured HTML — bold section
-    // headings, indented bullets, blank spacers.
-    const bodyLines = cleanedBody.split("\n");
-    const bodyHtml = bodyLines
-      .map((raw) => {
-        const line = raw;
-        const trimmed = line.trim();
-        if (trimmed === "") return '<div style="height:6px;"></div>';
-        if (isSectionHeading(trimmed)) {
-          return `<div style="font-weight:700; font-size:14px; color:#0f172a; margin-top:18px; margin-bottom:6px;">${escapeHtml(line)}</div>`;
-        }
-        if (/^[-•]\s/.test(trimmed)) {
-          const stripped = trimmed.replace(/^[-•]\s+/, "");
-          return `<div style="margin-left:6px; padding:2px 0 2px 18px; position:relative; color:#334155;"><span style="position:absolute; left:4px; color:#6366f1; font-weight:700;">•</span><span>${escapeHtml(stripped)}</span></div>`;
-        }
-        return `<div style="color:#334155;">${escapeHtml(line)}</div>`;
-      })
-      .join("\n");
+    // Convert the rendered body into a list of styled HTML CHUNKS.
+    // Each chunk is one logical element (heading, bullet, paragraph,
+    // signature line, etc.). We keep them as discrete divs so the
+    // pagination loop further down can slice the body at chunk
+    // boundaries instead of cutting mid-paragraph.
+    //
+    // Detection rules, in priority order:
+    //   * blank line          → spacer
+    //   * "— — —" / "---"     → horizontal rule
+    //   * "1. Title:" prefix  → numbered item (bold prefix)
+    //   * "a) something"      → alpha-letter item (bold prefix)
+    //   * "- " / "• " prefix  → bullet
+    //   * line ends with ":"  → section heading (bold + margin top)
+    //   * line is "Sincerely,"or matches signature → signature line
+    //   * line is "Hi <name>" → salutation (slightly bigger)
+    //   * else                → paragraph
+    function buildChunk(raw: string): string {
+      const trimmed = raw.trim();
+      if (trimmed === "") return '<div style="height:8px;"></div>';
+
+      if (/^[—\-_]{3,}(?:\s*[—\-_]+)*$/.test(trimmed)) {
+        return '<hr style="border:0;border-top:1px solid #cbd5e1;margin:14px 0;">';
+      }
+
+      const numMatch = trimmed.match(/^(\d+\.)\s+([^:.\n]{2,80}:)\s*(.*)$/);
+      if (numMatch) {
+        const [, num, title, rest] = numMatch;
+        return `<div style="margin:4px 0;line-height:1.55;color:#334155;"><span style="font-weight:700;color:#0f172a;">${escapeHtml(num + " " + title)}</span>${rest ? " " + escapeHtml(rest) : ""}</div>`;
+      }
+
+      const alphaMatch = trimmed.match(/^([a-z]\))\s+(.+)$/);
+      if (alphaMatch) {
+        const [, letter, rest] = alphaMatch;
+        return `<div style="margin:3px 0 3px 6px;padding-left:22px;position:relative;color:#334155;line-height:1.55;"><span style="position:absolute;left:4px;color:#1e293b;font-weight:600;">${letter}</span><span>${escapeHtml(rest)}</span></div>`;
+      }
+
+      if (/^[-•]\s/.test(trimmed)) {
+        const stripped = trimmed.replace(/^[-•]\s+/, "");
+        return `<div style="margin-left:6px;padding:2px 0 2px 18px;position:relative;color:#334155;line-height:1.55;"><span style="position:absolute;left:4px;color:#4f46e5;font-weight:700;">•</span><span>${escapeHtml(stripped)}</span></div>`;
+      }
+
+      // Section heading: a short line (< 60 chars) that ENDS with ":"
+      // and looks like a title (no full sentence inside). The colon
+      // check rules out "We hereby agree to: terms below." style
+      // sentences that happen to contain a colon mid-paragraph.
+      if (
+        trimmed.length <= 60 &&
+        /:\s*$/.test(trimmed) &&
+        !/[.!?]/.test(trimmed.slice(0, -1)) &&
+        /^[A-Z]/.test(trimmed)
+      ) {
+        return `<div style="font-weight:700;font-size:14px;color:#0f172a;margin-top:16px;margin-bottom:4px;padding-bottom:2px;border-bottom:1px solid #e2e8f0;">${escapeHtml(trimmed)}</div>`;
+      }
+
+      // Sincerely block — let "Sincerely," + the next few lines stand
+      // out a bit. We only catch the literal "Sincerely," here; the
+      // next 1-3 lines fall through to "paragraph" rendering but we
+      // give the signature LINE itself extra top margin so it visually
+      // sits as a block.
+      if (/^Sincerely,?\s*$/i.test(trimmed)) {
+        return `<div style="margin-top:18px;color:#334155;">${escapeHtml(trimmed)}</div>`;
+      }
+      // Common signature name lines — bold them so admins reading the
+      // PDF can spot the signatory quickly.
+      if (/^(Divya Jain|Shashank|Om)\s*$/.test(trimmed)) {
+        return `<div style="font-weight:700;color:#0f172a;margin:2px 0;">${escapeHtml(trimmed)}</div>`;
+      }
+
+      // Salutation — "Hi <Name>,"
+      if (/^Hi\s+\S/.test(trimmed) && trimmed.length < 60) {
+        return `<div style="font-size:13.5px;color:#1e293b;margin-top:6px;margin-bottom:6px;">${escapeHtml(trimmed)}</div>`;
+      }
+
+      // Plain paragraph. Preserves any leading indent the admin
+      // used in the body field.
+      return `<div style="color:#334155;margin:3px 0;line-height:1.6;">${escapeHtml(raw)}</div>`;
+    }
+
+    const bodyChunks = cleanedBody.split("\n").map(buildChunk);
+    const bodyHtml = bodyChunks.join("\n");
 
     // Page geometry (A4 portrait, mm)
     const PAGE_W_MM = 210;
@@ -927,12 +998,69 @@ export default function TemplateEditPage({
       const footerHmm =
         (footerCanvas.height * PAGE_W_MM) / footerCanvas.width;
       const bodyAreaMm = PAGE_H_MM - headerHmm - footerHmm;
-      const bodyTotalMm =
-        (bodyCanvas.height * PAGE_W_MM) / bodyCanvas.width;
-      const pagesNeeded = Math.max(1, Math.ceil(bodyTotalMm / bodyAreaMm));
-      // Per-page body slice height in BODY-canvas px (not screen px).
-      const pxPerMm = bodyCanvas.width / PAGE_W_MM;
-      const sliceHeightPx = Math.floor(bodyAreaMm * pxPerMm);
+
+      // Pagination at ELEMENT BOUNDARIES so paragraphs never get
+      // cut in half. We walk the rendered body's direct children
+      // (one per chunk built above) and pack them into page-sized
+      // groups whose combined heights fit in bodyAreaMm. Then we
+      // slice the canvas at each group boundary in CSS-px space
+      // (canvas.height/screen.height = scale).
+      const bodyEl = container.querySelector(
+        "#amigo-pdf-body",
+      ) as HTMLElement;
+      const bodyRect = bodyEl.getBoundingClientRect();
+      const bodyPaddingTop = parseFloat(
+        getComputedStyle(bodyEl).paddingTop || "0",
+      );
+      const bodyCssHeight = bodyEl.offsetHeight;
+      // Canvas was rendered at scale=2, so canvas.height ≈ 2 ×
+      // bodyEl.offsetHeight. Compute the px-per-mm in CANVAS space.
+      const canvasPxPerMm = bodyCanvas.width / PAGE_W_MM;
+      const maxPagePx = bodyAreaMm * canvasPxPerMm;
+      // Conversion CSS-px → canvas-px (= scale of html2canvas)
+      const cssToCanvas = bodyCanvas.height / bodyCssHeight;
+
+      // Collect element bottom positions (in CANVAS px) so we know
+      // the natural break points.
+      const childBottoms: number[] = [];
+      for (const child of Array.from(bodyEl.children)) {
+        const cr = (child as HTMLElement).getBoundingClientRect();
+        // bottom of child relative to body content area, in CSS px
+        const bottomCss = cr.bottom - bodyRect.top - bodyPaddingTop;
+        childBottoms.push(Math.round(bottomCss * cssToCanvas));
+      }
+      // Always include the very end of the body canvas as the last
+      // break, so the tail chunk renders.
+      const lastBottom = childBottoms.length
+        ? childBottoms[childBottoms.length - 1]
+        : bodyCanvas.height;
+      if (lastBottom < bodyCanvas.height) childBottoms.push(bodyCanvas.height);
+
+      // Pack child bottoms into pages. Each page is [startPx, endPx).
+      const pageRanges: Array<[number, number]> = [];
+      let pageStart = 0;
+      let lastFitting = 0;
+      for (let i = 0; i < childBottoms.length; i++) {
+        const bottom = childBottoms[i];
+        if (bottom - pageStart > maxPagePx) {
+          // The previous child was the last one that fit.
+          if (lastFitting > pageStart) {
+            pageRanges.push([pageStart, lastFitting]);
+            pageStart = lastFitting;
+            lastFitting = bottom;
+          } else {
+            // One chunk is taller than the page — force-split it.
+            pageRanges.push([pageStart, pageStart + Math.floor(maxPagePx)]);
+            pageStart = pageStart + Math.floor(maxPagePx);
+            lastFitting = bottom;
+          }
+        } else {
+          lastFitting = bottom;
+        }
+      }
+      if (pageStart < bodyCanvas.height) {
+        pageRanges.push([pageStart, bodyCanvas.height]);
+      }
 
       const pdf = new jsPDF({
         unit: "mm",
@@ -944,22 +1072,18 @@ export default function TemplateEditPage({
       const headerJpg = headerCanvas.toDataURL("image/jpeg", 0.95);
       const footerJpg = footerCanvas.toDataURL("image/jpeg", 0.95);
 
-      for (let i = 0; i < pagesNeeded; i++) {
+      for (let i = 0; i < pageRanges.length; i++) {
+        const [startY, endY] = pageRanges[i];
+        const sliceH = endY - startY;
         if (i > 0) pdf.addPage();
 
-        // Header (full width, hugging the top edge)
+        // Header at the top of every page
         pdf.addImage(headerJpg, "JPEG", 0, 0, PAGE_W_MM, headerHmm);
 
-        // Body slice — cut a vertical strip out of the bodyCanvas
-        // and put it between header and footer. The last page slice
-        // may be shorter than sliceHeightPx (remainder of content).
-        const startY = i * sliceHeightPx;
-        const remaining = bodyCanvas.height - startY;
-        const thisSliceH = Math.min(sliceHeightPx, remaining);
-        if (thisSliceH > 0) {
+        if (sliceH > 0) {
           const sliceCanvas = document.createElement("canvas");
           sliceCanvas.width = bodyCanvas.width;
-          sliceCanvas.height = thisSliceH;
+          sliceCanvas.height = sliceH;
           const ctx = sliceCanvas.getContext("2d");
           if (ctx) {
             ctx.fillStyle = "#ffffff";
@@ -969,14 +1093,14 @@ export default function TemplateEditPage({
               0,
               startY,
               bodyCanvas.width,
-              thisSliceH,
+              sliceH,
               0,
               0,
               bodyCanvas.width,
-              thisSliceH,
+              sliceH,
             );
           }
-          const sliceHmm = (thisSliceH * PAGE_W_MM) / bodyCanvas.width;
+          const sliceHmm = (sliceH * PAGE_W_MM) / bodyCanvas.width;
           pdf.addImage(
             sliceCanvas.toDataURL("image/jpeg", 0.95),
             "JPEG",
@@ -987,7 +1111,7 @@ export default function TemplateEditPage({
           );
         }
 
-        // Footer (full width, hugging the bottom edge)
+        // Footer hugging the bottom of every page
         pdf.addImage(
           footerJpg,
           "JPEG",
