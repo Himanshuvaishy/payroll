@@ -397,11 +397,11 @@ export default function TemplatesPage() {
                   <span className="truncate text-sm font-medium text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
                     {t.title}
                   </span>
-                  {t.channel !== "any" && (
-                    <span className="hidden md:inline-block text-[10px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0">
-                      {t.channel}
-                    </span>
-                  )}
+                  {/* Channel chip removed 2026-06-04 — it cluttered every
+                      row with WHATSAPP / EMAIL when the channel is
+                      internal routing info for HR, not something a
+                      recipient cares about. Still visible on the edit
+                      page's Channel dropdown if the admin needs it. */}
                   {!t.active && (
                     <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 rounded-full px-2 py-0.5 whitespace-nowrap shrink-0">
                       Off

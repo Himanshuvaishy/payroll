@@ -2,11 +2,16 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api, type Employee } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
 
 type EmployeeFilter = "active" | "kitchen" | "tech" | "ops" | "ex";
+
+// Whitelist of values the `?show=` URL param will honour. Anything
+// else falls back to the default "active" view. Guards against a
+// stray query param breaking the dropdown.
+const VALID_FILTERS: EmployeeFilter[] = ["active", "kitchen", "tech", "ops", "ex"];
 
 function emptyMessageForFilter(f: EmployeeFilter): string {
   switch (f) {
@@ -87,6 +92,7 @@ type InviteSuccess = {
 
 export default function EmployeesAdminPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [items, setItems] = useState<Employee[]>([]);
   const [pending, setPending] = useState<Invitation[]>([]);
   const [editing, setEditing] = useState<EditState | null>(null);
@@ -96,9 +102,51 @@ export default function EmployeesAdminPage() {
   // Which slice of employees the list is showing. "active" (default)
   // is everyone with status=active; team filters narrow further by
   // shift code; "ex" shows former employees (status != active).
-  const [filter, setFilter] = useState<
-    "active" | "kitchen" | "tech" | "ops" | "ex"
-  >("active");
+  //
+  // Initial value comes from ?show= in the URL so:
+  //   * Bookmarks / direct links to /admin/employees?show=ex work.
+  //   * Browser BACK from a detail page restores the same filter
+  //     (the URL we left from was already /admin/employees?show=ex).
+  //   * "Back to list" Link on the detail page passes the filter
+  //     forward as ?show=… and lands us right back where we were.
+  // Updates to `filter` after mount push the value back into the URL
+  // via router.replace so subsequent View clicks always carry the
+  // current filter forward. Added 2026-06-04 per Himanshu — admins
+  // were losing context every time they drilled into an ex-employee.
+  const [filter, setFilter] = useState<EmployeeFilter>(() => {
+    const raw = searchParams?.get("show");
+    return raw && (VALID_FILTERS as string[]).includes(raw)
+      ? (raw as EmployeeFilter)
+      : "active";
+  });
+
+  // Push the current filter into the URL whenever it changes. Uses
+  // replace (not push) so the back stack stays clean — filter toggles
+  // shouldn't create extra history entries.
+  useEffect(() => {
+    const sp = new URLSearchParams(Array.from(searchParams?.entries() ?? []));
+    if (filter === "active") {
+      sp.delete("show");
+    } else {
+      sp.set("show", filter);
+    }
+    const qs = sp.toString();
+    const next = qs ? `/admin/employees?${qs}` : "/admin/employees";
+    router.replace(next, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter]);
+
+  // Build the detail-page href for a given employee, carrying the
+  // current filter forward as ?from=… so the detail page's "Back to
+  // list" link can land us back on the same filtered view. Filter
+  // stays in the URL ALSO via browser back navigation (history
+  // preserves the ?show=… we left from), but the explicit "Back to
+  // list" Link needs the hint because it's a fresh navigation, not
+  // a history pop. Added 2026-06-04.
+  const detailHref = (id: number) =>
+    filter === "active"
+      ? `/admin/employees/${id}`
+      : `/admin/employees/${id}?from=${filter}`;
 
   async function load() {
     const [emps, invs] = await Promise.all([
@@ -456,7 +504,7 @@ export default function EmployeesAdminPage() {
                 key={e.id}
                 className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3"
               >
-                <Link href={`/admin/employees/${e.id}`} className="block">
+                <Link href={detailHref(e.id)} className="block">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
@@ -542,7 +590,7 @@ export default function EmployeesAdminPage() {
                 className="border-b border-slate-200/50 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition"
                 onClick={(ev) => {
                   if ((ev.target as HTMLElement).closest("button, a")) return;
-                  router.push(`/admin/employees/${e.id}`);
+                  router.push(detailHref(e.id));
                 }}
               >
                 <td className="py-2 font-mono text-sm">{e.employee_code}</td>
@@ -574,7 +622,7 @@ export default function EmployeesAdminPage() {
                 </td>
                 <td className="py-2 text-right">
                   <Link
-                    href={`/admin/employees/${e.id}`}
+                    href={detailHref(e.id)}
                     className="text-xs text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 mr-3"
                     onClick={(ev) => ev.stopPropagation()}
                   >

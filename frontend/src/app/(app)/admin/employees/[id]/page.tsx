@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, use } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   api,
   type Employee,
@@ -17,6 +18,21 @@ import { DateRangeFilter } from "@/components/date-range-filter";
 import { PageHeader } from "@/components/page-header";
 import { type DateRange, rangeForPreset, formatIndianDate } from "@/lib/dates";
 import { useAuth } from "@/lib/auth";
+
+// Whitelist of values we'll honour from `?from=` on the detail-page
+// URL — same shape as the list page's `?show=` param. Anything else
+// falls back to the unfiltered list.
+const VALID_BACK_FILTERS = ["active", "kitchen", "tech", "ops", "ex"] as const;
+
+// Build the URL the "Back to employees" / "Back to list" link points
+// to, preserving the filter the admin had set when they clicked into
+// this employee (carried via ?from=ex on this page's URL).
+function backHref(from: string | null): string {
+  if (from && (VALID_BACK_FILTERS as readonly string[]).includes(from) && from !== "active") {
+    return `/admin/employees?show=${from}`;
+  }
+  return "/admin/employees";
+}
 
 type AttendanceLog = {
   id: number;
@@ -122,6 +138,14 @@ export default function EmployeeDetailPage({
 }) {
   const { id } = use(params);
   const { me } = useAuth();
+  // Read the filter the admin had set on /admin/employees when they
+  // clicked into this employee, so the "Back" link returns them to
+  // the same filtered list rather than the default "active" view.
+  // See `detailHref` in /admin/employees/page.tsx — it stamps ?from=…
+  // onto every View click when the filter isn't the default.
+  const searchParams = useSearchParams();
+  const backFrom = searchParams?.get("from") ?? null;
+  const backUrl = backHref(backFrom);
   // Editing the exit checklist (and most other things on this page)
   // is owner/admin only. HR sees the page for read-only access; the
   // backend's Scope.admin? gate on PATCH /employees/:id enforces it
@@ -300,7 +324,7 @@ export default function EmployeeDetailPage({
   if (err) {
     return (
       <div className="space-y-4">
-        <Link href="/admin/employees" className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
+        <Link href={backUrl} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
           ← Back to employees
         </Link>
         <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-5 text-sm text-rose-700 dark:text-rose-300">
@@ -344,7 +368,7 @@ export default function EmployeeDetailPage({
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/admin/employees" className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
+        <Link href={backUrl} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
           ← Back to employees
         </Link>
       </div>
@@ -368,7 +392,7 @@ export default function EmployeeDetailPage({
         }
         right={
           <Link
-            href="/admin/employees"
+            href={backUrl}
             className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
           >
             ← Back to list
