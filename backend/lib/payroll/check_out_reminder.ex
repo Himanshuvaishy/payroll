@@ -30,6 +30,13 @@ defmodule Payroll.CheckOutReminder do
   @reminder_delay_minutes 60
 
   def notify_pending() do
+    # Only consider GENUINE tap-ins: rows with a check-in selfie
+    # on file. The admin "Mark Absent" action writes a synthetic
+    # 9:30 IST (04:00 UTC) row with check_in_at set but NO selfie,
+    # which used to fool this query into telling the absent
+    # employee "you checked in 10h ago, please tap out" — exactly
+    # the bug Himanshu hit on 2026-06-05. We also skip rows whose
+    # review_status is already "absent" or "rejected".
     candidates =
       from(al in AttendanceLog,
         join: e in Employee, on: e.id == al.employee_id,
@@ -37,10 +44,19 @@ defmodule Payroll.CheckOutReminder do
         where:
           not is_nil(al.check_in_at) and is_nil(al.check_out_at) and
             is_nil(al.forgot_checkout_reminded_at) and
+            not is_nil(al.check_in_selfie_path) and
+            al.check_in_selfie_path != "" and
+            al.review_status not in ["absent", "rejected"] and
             e.status == "active",
         preload: [employee: {e, user: u}]
       )
       |> Repo.all()
+      # And finally: skip any candidate whose work_date is covered
+      # by an approved leave_request — if Divya approved Himanshu's
+      # leave for today, he shouldn't get a "you forgot to check
+      # out" SMS at 7 PM. Done in Elixir so we keep the SQL simple
+      # and don't have to introduce a sub-query join.
+      |> Enum.reject(&approved_leave_covers?/1)
 
     {sent, skipped} =
       Enum.reduce(candidates, {0, 0}, fn log, {s, sk} ->
@@ -108,6 +124,20 @@ defmodule Payroll.CheckOutReminder do
         where: h.company_id == ^company_id and h.date == ^date
     )
   end
+
+  # True if an approved leave_request covers this log's work_date.
+  # Used to suppress checkout reminders on days the employee is
+  # legitimately off (admin approved the leave, no work expected).
+  defp approved_leave_covers?(%AttendanceLog{employee_id: emp_id, work_date: %Date{} = wd}) do
+    Repo.exists?(
+      from r in Payroll.Attendance.LeaveRequest,
+        where:
+          r.employee_id == ^emp_id and r.status == "approved" and
+            r.start_date <= ^wd and r.end_date >= ^wd
+    )
+  end
+
+  defp approved_leave_covers?(_), do: false
 
   defp check_shift_window(log, company_id, shift_code) do
     case Shifts.get_active_shift(company_id, shift_code) do

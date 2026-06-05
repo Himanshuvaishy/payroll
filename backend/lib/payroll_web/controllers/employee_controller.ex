@@ -233,7 +233,42 @@ defmodule PayrollWeb.EmployeeController do
           end)
         end
 
-      absent_this_month = logs_count.("absent")
+      # Dates covered by an approved leave within [month_start, month_end].
+      # Used to suppress an admin-marked absent that's ALSO covered by
+      # an approved leave — the leave wins (the day is a Day Off, not
+      # an Absent). Without this, the dashboard double-deducts:
+      # working_days (5) − leaves (1) − absent (1) = 3 instead of 4,
+      # AND the same day surfaces under both the "Absent" and
+      # "Days off" tiles. Repro: Himanshu 2026-06-05 (admin marked
+      # absent + Other-leave approved for the same day).
+      approved_leave_dates_this_month =
+        Enum.flat_map(leaves, fn r ->
+          if r.status == "approved" do
+            lo =
+              if Date.compare(r.start_date, month_start) == :lt,
+                do: month_start,
+                else: r.start_date
+
+            hi =
+              if Date.compare(r.end_date, month_end) == :gt,
+                do: month_end,
+                else: r.end_date
+
+            if Date.compare(lo, hi) != :gt,
+              do: Date.range(lo, hi) |> Enum.to_list(),
+              else: []
+          else
+            []
+          end
+        end)
+        |> MapSet.new()
+
+      absent_this_month =
+        Enum.count(logs, fn l ->
+          l.review_status == "absent" and
+            not MapSet.member?(approved_leave_dates_this_month, l.work_date)
+        end)
+
       leaves_int_this_month =
         approved_leave_days_this_month
         |> Decimal.round()
@@ -501,7 +536,10 @@ defmodule PayrollWeb.EmployeeController do
             present_checked_in: present_checked_in_this_month,
             working_days: working_days_this_month,
             half_day: logs_count.("half_day"),
-            absent: logs_count.("absent"),
+            # Leave-aware: a day with an approved leave is shown under
+            # Days off, NOT Absent, even if an admin marked it absent.
+            # See the absent_this_month derivation above.
+            absent: absent_this_month,
             pending_review: logs_count.("pending"),
             leave_days: leave_days_this_month
           },
