@@ -209,7 +209,21 @@ defmodule Payroll.Accounts do
   # ----- Tokens -----
 
   @token_salt "payroll-user-auth"
-  @token_max_age_seconds 60 * 60 * 24 * 14
+  # Auth tokens never expire on the clock — the kitchen kiosk phones,
+  # owner laptops and staff mobiles must stay signed in until somebody
+  # explicitly taps "Sign out" or an admin revokes the user. The
+  # session ends in three other ways and ONLY those three:
+  #   1. user hits the "Sign out" button (token cleared client-side)
+  #   2. admin marks the user's employee row status != "active" or
+  #      flips the membership active=false → the auth plug's
+  #      Accounts.user_active?/1 check rejects the next request
+  #   3. PHX_SECRET_KEY_BASE is rotated on the server → ALL tokens
+  #      become invalid (a deliberate kill-switch we keep for breach
+  #      response)
+  # Switched from 14d → :infinity 2026-06-05 per Himanshu after kiosk
+  # phones at the Salad House started getting auto-signed-out every
+  # fortnight, defeating the "tap & go" UX the kitchen relies on.
+  @token_max_age :infinity
 
   @reset_salt "payroll-password-reset"
   @reset_max_age_seconds 60 * 60
@@ -220,7 +234,7 @@ defmodule Payroll.Accounts do
 
   def verify_user_token(token) when is_binary(token) do
     case Phoenix.Token.verify(PayrollWeb.Endpoint, @token_salt, token,
-           max_age: @token_max_age_seconds
+           max_age: @token_max_age
          ) do
       {:ok, user_id} -> {:ok, get_user!(user_id)}
       {:error, reason} -> {:error, reason}
