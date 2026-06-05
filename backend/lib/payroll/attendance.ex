@@ -293,9 +293,19 @@ defmodule Payroll.Attendance do
     # for `start_date` and the date must be today (strict). Mirrors
     # the picker behaviour but the backend is the source of truth
     # (a direct curl POST would otherwise sneak past).
+    #
+    # Quota check (monthly + annual) is INTENTIONALLY NOT GATED here
+    # (2026-06-05 per Himanshu): the eligibility text on web + mobile
+    # ("you've used 0 of 0.58 Sick Leave day(s)") is informational
+    # only — applying past quota turns excess days into LOP at the
+    # admin's discretion. Earlier behaviour rejected the apply with
+    # "would exceed your monthly quota", which blocked legitimate
+    # cases like a fresh joiner on day 1 wanting to mark sick. The
+    # check_monthly_quota/1 helper is kept below so a future toggle
+    # can re-enable it (e.g. via a company setting) without
+    # re-implementing the math.
     with :ok <- check_other_needs_reason(attrs),
-         :ok <- check_emergency_leave_gate(attrs),
-         :ok <- check_monthly_quota(attrs) do
+         :ok <- check_emergency_leave_gate(attrs) do
       case %LeaveRequest{} |> LeaveRequest.changeset(attrs) |> Repo.insert() do
         {:ok, r} ->
           r = Repo.preload(r, [employee: :user, leave_type: []])
