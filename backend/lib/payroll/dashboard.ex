@@ -564,7 +564,8 @@ defmodule Payroll.Dashboard do
       days_worked: 0,
       days_checked_in: 0,
       leaves_taken: 0,
-      days_absent: 0
+      days_absent: 0,
+      half_days: 0
     }
     |> Map.put(:company_id, Scope.company_id(scope))
   end
@@ -621,6 +622,22 @@ defmodule Payroll.Dashboard do
           where:
             l.employee_id == ^employee.id and l.work_date >= ^joining and
               l.work_date <= ^today and l.review_status == "absent",
+          select: count(l.id, :distinct)
+        )
+        |> Repo.one()
+        |> Kernel.||(0)
+
+      # Half-day count since joining. Each half-day subtracts 0.5
+      # from days_worked — without this, "Days Worked 32 / 35" hid
+      # the fact that one of those 32 was actually a half-shift.
+      # Repro: Anubhav (emp 14) on 2026-06-05 — 1 half-day, but the
+      # tile read 32/35 instead of 31.5/35. Now matches the salary-
+      # slip semantics where a half-day contributes 0.5 day units.
+      half_days_count =
+        from(l in AttendanceLog,
+          where:
+            l.employee_id == ^employee.id and l.work_date >= ^joining and
+              l.work_date <= ^today and l.review_status == "half_day",
           select: count(l.id, :distinct)
         )
         |> Repo.one()
@@ -708,6 +725,11 @@ defmodule Payroll.Dashboard do
         Decimal.new(working_days)
         |> Decimal.sub(leaves_taken_dec)
         |> Decimal.sub(Decimal.new(days_absent))
+        # Half-days contribute 0.5 to days_worked, so subtract the
+        # OTHER 0.5 from working_days here (each half_day_count
+        # represents one calendar working day that's only worth half
+        # a day's work).
+        |> Decimal.sub(Decimal.mult(Decimal.new(half_days_count), Decimal.from_float(0.5)))
         |> Decimal.max(Decimal.new(0))
 
       days_worked_dec =
@@ -728,7 +750,8 @@ defmodule Payroll.Dashboard do
         days_worked: decimal_to_number(days_worked_dec),
         days_checked_in: days_checked_in,
         leaves_taken: decimal_to_number(leaves_taken_dec),
-        days_absent: days_absent
+        days_absent: days_absent,
+        half_days: half_days_count
       }
     end
   end

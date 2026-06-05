@@ -18,7 +18,23 @@ type AttendanceLog = {
   work_date: string;
   hours: number | null;
   note?: string;
+  review_status?: string | null;
+  check_in_selfie_url?: string | null;
 };
+
+// A row is a SYNTHETIC admin-marked record (no real tap-in) when the
+// review_status is "absent" and there is no check-in selfie path on
+// file. Real personal/mobile check-ins always upload a selfie; the
+// admin "Mark Absent" / "Mark Present" actions write a 9:30 IST
+// check_in_at placeholder but no selfie. Surfacing that placeholder
+// as a check-in time misleads the employee — they see "you checked
+// in at 9:30 AM" for a day they never opened the app.
+function isAdminAbsent(l: AttendanceLog): boolean {
+  return (
+    l.review_status === "absent" &&
+    (!l.check_in_selfie_url || l.check_in_selfie_url === "")
+  );
+}
 
 type OffDay = { reason: "weekly_off" | "company_holiday"; message: string };
 
@@ -626,20 +642,28 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
                     {formatIndianDate(l.work_date)}
                   </div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {fmtDuration(l.hours)}
+                    {isAdminAbsent(l) ? "—" : fmtDuration(l.hours)}
                   </div>
                 </div>
-                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600 dark:text-slate-400">
-                  <span>
-                    In <span className="font-mono">{new Date(l.check_in_at).toLocaleTimeString()}</span>
-                  </span>
-                  <span>
-                    Out{" "}
-                    <span className="font-mono">
-                      {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
+                {isAdminAbsent(l) ? (
+                  <div className="mt-1">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 dark:bg-rose-900/30 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+                      ❌ Marked absent by admin
                     </span>
-                  </span>
-                </div>
+                  </div>
+                ) : (
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    <span>
+                      In <span className="font-mono">{new Date(l.check_in_at).toLocaleTimeString()}</span>
+                    </span>
+                    <span>
+                      Out{" "}
+                      <span className="font-mono">
+                        {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
+                      </span>
+                    </span>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -656,18 +680,27 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((l) => (
-                  <tr key={l.id} className="border-b border-slate-200/50">
-                    <td className="py-2">{formatIndianDate(l.work_date)}</td>
-                    <td className="py-2 text-slate-500">
-                      {new Date(l.check_in_at).toLocaleTimeString()}
-                    </td>
-                    <td className="py-2 text-slate-500">
-                      {l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
-                    </td>
-                    <td className="py-2 text-right">{fmtDuration(l.hours)}</td>
-                  </tr>
-                ))}
+                {filtered.map((l) => {
+                  const absent = isAdminAbsent(l);
+                  return (
+                    <tr key={l.id} className="border-b border-slate-200/50">
+                      <td className="py-2">{formatIndianDate(l.work_date)}</td>
+                      <td className="py-2 text-slate-500">
+                        {absent ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 dark:bg-rose-900/30 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+                            ❌ Marked absent
+                          </span>
+                        ) : (
+                          new Date(l.check_in_at).toLocaleTimeString()
+                        )}
+                      </td>
+                      <td className="py-2 text-slate-500">
+                        {absent ? "—" : l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
+                      </td>
+                      <td className="py-2 text-right">{absent ? "—" : fmtDuration(l.hours)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
