@@ -17,9 +17,13 @@ import { getAtsToken, getToken } from "@/lib/api";
  *   1. payroll_token must exist (otherwise → /login)
  *   2. ats_token must exist (otherwise → /dashboard so the
  *      ModeToggle can mint one on the next click)
+ *
+ * The parent app/ats/layout.tsx returns null-chrome for /ats/employer/*
+ * (i.e. it doesn't render its public header), so the ATS layout you
+ * see is owned entirely by this file.
  */
 export default function AtsEmployerLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
+  const pathname = usePathname() || "";
   const router = useRouter();
 
   useEffect(() => {
@@ -40,22 +44,35 @@ export default function AtsEmployerLayout({ children }: { children: React.ReactN
     { href: "/ats/employer/interviews", label: "Interviews", icon: "🎯" },
   ];
 
+  const pageLabel =
+    navItems.find((n) => pathname.startsWith(n.href))?.label || "ATS";
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
       <aside className="fixed inset-y-0 left-0 hidden lg:flex w-64 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        {/* Brand mark — gradient avatar + label */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Amigo ATS
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-sm font-bold shadow-sm">
+              A
+            </span>
+            <div>
+              <div className="text-base font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+                Amigo ATS
+              </div>
+              <div className="text-[11px] text-slate-500 leading-tight">
+                Hire smarter
+              </div>
+            </div>
           </div>
-          <div className="text-xs text-slate-500 mt-0.5">Applicant tracker</div>
         </div>
 
-        <div className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-          Hire
+        <div className="px-5 pt-4 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          Hire workflow
         </div>
-        <nav className="px-2 flex-1 space-y-1">
+        <nav className="px-2 flex-1 space-y-0.5">
           {navItems.map((item) => {
-            const active = pathname === item.href;
+            const active = pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
@@ -72,14 +89,29 @@ export default function AtsEmployerLayout({ children }: { children: React.ReactN
             );
           })}
         </nav>
+
+        {/* Footer pill — quick public link to share */}
+        <div className="px-3 pb-4 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <a
+            href="/ats/jobs"
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition"
+          >
+            <span>🌐</span>
+            <span>View public job board ↗</span>
+          </a>
+        </div>
       </aside>
 
       <main className="lg:ml-64 flex flex-col min-h-screen">
         <div className="sticky top-0 z-10 backdrop-blur bg-white/80 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800">
           <div className="flex h-14 items-center justify-between px-4 sm:px-6">
-            <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
-              ATS Mode
-            </span>
+            <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                {pageLabel}
+              </span>
+            </div>
             <div className="flex items-center gap-2">
               <div className="hidden sm:block">
                 <ModeToggle />

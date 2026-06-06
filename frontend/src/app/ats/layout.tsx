@@ -1,27 +1,43 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ThemeToggleButton } from "@/components/theme-toggle";
 import { api, getAtsToken } from "@/lib/api";
 
 /**
- * PUBLIC shell for /ats/* — candidate-facing job board + sign-in +
- * apply flow. Deliberately bare: just a wordmark on the left and a
- * "Sign in" CTA (or "My applications" if a candidate token is in
- * localStorage) on the right. No auth check — children are responsible
- * for guarding their own routes.
+ * Shell for /ats/* routes.
  *
- * The previous version of this file had the employer-side sidebar +
- * a payroll_token auth guard. That has moved one level deeper into
- * app/ats/employer/layout.tsx so the public candidate routes
- * (/ats/jobs, /ats/apply/..., /ats/sign-in) don't inherit it.
+ * Two modes based on the URL:
+ *   • `/ats/employer/*`  → pass-through (the employer layout below this
+ *                          renders its own full sidebar + topbar).
+ *   • `/ats/candidate/*` → pass-through (the candidate layout renders
+ *                          its own sidebar + topbar).
+ *   • Anything else (`/ats/jobs`, `/ats/jobs/[slug]`, `/ats/apply/...`,
+ *                    `/ats/sign-in`) → public candidate-facing shell
+ *                    with wordmark + Sign-in/My-applications CTA +
+ *                    theme toggle.
+ *
+ * Without the path check, both this header AND the child layout's
+ * topbar would render, producing the double-header + double theme-
+ * toggle the screenshot showed.
  */
-export default function AtsPublicLayout({ children }: { children: React.ReactNode }) {
-  // Resolve "am I signed in as a candidate?" client-side so the header
-  // can flip between "Sign in" and "My applications". Optimistic: the
-  // /ats/auth/me call is best-effort — if it fails we just show the
-  // signed-out state.
+export default function AtsLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() || "";
+
+  const isPrivate =
+    pathname.startsWith("/ats/employer") || pathname.startsWith("/ats/candidate");
+
+  // Pass-through for authenticated sub-trees — they own their own chrome.
+  if (isPrivate) {
+    return <>{children}</>;
+  }
+
+  return <PublicShell>{children}</PublicShell>;
+}
+
+function PublicShell({ children }: { children: React.ReactNode }) {
   const [isCandidate, setIsCandidate] = useState(false);
 
   useEffect(() => {
@@ -40,9 +56,12 @@ export default function AtsPublicLayout({ children }: { children: React.ReactNod
         <div className="max-w-6xl mx-auto flex h-14 items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link
             href="/ats/jobs"
-            className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+            className="flex items-center gap-2 text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
           >
-            Amigo ATS
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-xs font-bold">
+              A
+            </span>
+            <span>Amigo ATS</span>
           </Link>
           <div className="flex items-center gap-2">
             {isCandidate ? (
