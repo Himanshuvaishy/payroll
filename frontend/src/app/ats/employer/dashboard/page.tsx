@@ -22,8 +22,11 @@ export default function AtsDashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api<{ data: AuthMe }>("/ats/auth/me")
-      .then((r) => setMe(r.data))
+    // Backend returns { user: {...} } not { data: {...} } — different
+    // shape from payroll's /me. ThnWeb.AuthController.me/2 wraps under
+    // the `user:` key.
+    api<{ user: AuthMe }>("/ats/auth/me")
+      .then((r) => setMe(r.user))
       .catch((e) => setError(e?.body?.error || "Could not load ATS profile"));
   }, []);
 

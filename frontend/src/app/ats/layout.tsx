@@ -1,100 +1,72 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
-import { ModeToggle } from "@/components/mode-toggle";
+import { useEffect, useState } from "react";
 import { ThemeToggleButton } from "@/components/theme-toggle";
-import { getAtsToken, getToken } from "@/lib/api";
+import { api, getAtsToken } from "@/lib/api";
 
 /**
- * Shell for the (ats) route group. Mirrors the payroll shell at a
- * structural level (topbar + sidebar + main) so the user feels like
- * they're still in the same app, just with a different content area.
+ * PUBLIC shell for /ats/* — candidate-facing job board + sign-in +
+ * apply flow. Deliberately bare: just a wordmark on the left and a
+ * "Sign in" CTA (or "My applications" if a candidate token is in
+ * localStorage) on the right. No auth check — children are responsible
+ * for guarding their own routes.
  *
- * Auth guarantees: this layout is reached after the ModeToggle pill
- * has minted an ats_token via /api/v1/ats/sso-handoff. If the user
- * lands here directly (deep link, refresh, etc.) and has only a
- * payroll_token but no ats_token, we bounce back to /admin and let
- * them re-toggle — re-mint is a single API call.
+ * The previous version of this file had the employer-side sidebar +
+ * a payroll_token auth guard. That has moved one level deeper into
+ * app/ats/employer/layout.tsx so the public candidate routes
+ * (/ats/jobs, /ats/apply/..., /ats/sign-in) don't inherit it.
  */
-export default function AtsLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const router = useRouter();
+export default function AtsPublicLayout({ children }: { children: React.ReactNode }) {
+  // Resolve "am I signed in as a candidate?" client-side so the header
+  // can flip between "Sign in" and "My applications". Optimistic: the
+  // /ats/auth/me call is best-effort — if it fails we just show the
+  // signed-out state.
+  const [isCandidate, setIsCandidate] = useState(false);
 
   useEffect(() => {
-    // Hard requirement: must already be signed in to payroll.
-    if (!getToken()) {
-      router.replace("/login");
+    if (!getAtsToken()) {
+      setIsCandidate(false);
       return;
     }
-    // Soft requirement: must have a fresh ats_token. If missing,
-    // the easiest recovery is to bounce back and let the ModeToggle
-    // re-handshake on the next click.
-    if (!getAtsToken()) {
-      router.replace("/dashboard");
-    }
-  }, [router]);
-
-  const navItems: { href: string; label: string; icon: string }[] = [
-    { href: "/ats/employer/dashboard", label: "Dashboard", icon: "🏠" },
-    { href: "/ats/employer/jobs", label: "Jobs", icon: "💼" },
-    { href: "/ats/employer/applicants", label: "Applicants", icon: "👥" },
-    { href: "/ats/employer/pipeline", label: "Pipeline", icon: "📋" },
-    { href: "/ats/employer/interviews", label: "Interviews", icon: "🎯" },
-  ];
+    api<{ user: { active_role: string | null } }>("/ats/auth/me")
+      .then((r) => setIsCandidate(r.user?.active_role === "candidate"))
+      .catch(() => setIsCandidate(false));
+  }, []);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
-      {/* Sidebar */}
-      <aside className="fixed inset-y-0 left-0 hidden lg:flex w-64 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      <header className="sticky top-0 z-10 backdrop-blur bg-white/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-6xl mx-auto flex h-14 items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link
+            href="/ats/jobs"
+            className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+          >
             Amigo ATS
-          </div>
-          <div className="text-xs text-slate-500 mt-0.5">Applicant tracker</div>
-        </div>
-
-        <div className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-          Hire
-        </div>
-        <nav className="px-2 flex-1 space-y-1">
-          {navItems.map((item) => {
-            const active = pathname === item.href;
-            return (
+          </Link>
+          <div className="flex items-center gap-2">
+            {isCandidate ? (
               <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
-                  active
-                    ? "bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 font-semibold"
-                    : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60"
-                }`}
+                href="/ats/candidate/applications"
+                className="rounded-lg px-3 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition"
               >
-                <span className="text-base">{item.icon}</span>
-                <span>{item.label}</span>
+                My applications
               </Link>
-            );
-          })}
-        </nav>
-      </aside>
-
-      {/* Main */}
-      <main className="lg:ml-64 flex flex-col min-h-screen">
-        <div className="sticky top-0 z-10 backdrop-blur bg-white/80 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex h-14 items-center justify-between px-4 sm:px-6">
-            <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
-              ATS Mode
-            </span>
-            <div className="flex items-center gap-2">
-              <div className="hidden sm:block">
-                <ModeToggle />
-              </div>
-              <ThemeToggleButton />
-            </div>
+            ) : (
+              <Link
+                href="/ats/sign-in"
+                className="rounded-lg px-3 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition"
+              >
+                Sign in
+              </Link>
+            )}
+            <ThemeToggleButton />
           </div>
         </div>
-        <div className="flex-1 p-4 sm:p-6 md:p-8">{children}</div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {children}
       </main>
     </div>
   );
