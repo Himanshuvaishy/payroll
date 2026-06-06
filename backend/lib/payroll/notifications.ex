@@ -534,6 +534,22 @@ defmodule Payroll.Notifications do
     notify_admins(company_id, "attendance_snapshot", title, body, data, link)
   end
 
+  @doc """
+  Heads-up digest sent the EVENING BEFORE one or more employees go on
+  approved leave (fires at 19:00 IST via the systemd timer
+  payroll-leave-reminder.timer). One notification per company per
+  evening — `Payroll.LeaveReminder` groups all starters into a single
+  digest, so Divya gets one ping instead of N.
+
+  Fans out to owner + admin (same set as attendance_snapshot). No
+  dedupe window — idempotency is enforced by
+  `leave_requests.eve_reminder_sent_at` on the cron side, not here.
+  """
+  def leave_eve_reminder(company_id, %{title: title, body: body, data: data}) do
+    link = data["link"] || "/admin/approvals"
+    notify_admins(company_id, "leave_eve_reminder", title, body, data, link)
+  end
+
   def late_check_in_needs_attention(company_id, %{
         log_id: log_id,
         employee_id: employee_id,

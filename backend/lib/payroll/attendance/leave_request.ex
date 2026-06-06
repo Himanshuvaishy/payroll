@@ -10,6 +10,10 @@ defmodule Payroll.Attendance.LeaveRequest do
     field :reason, :string
     field :lop_days, :decimal, default: Decimal.new(0)
     field :reminder_sent_at, :utc_datetime
+    # Stamped by Payroll.LeaveReminder the first time the nightly cron
+    # mentions this leave in a "tomorrow off" digest. Re-runs skip rows
+    # where this is set, so the timer is idempotent.
+    field :eve_reminder_sent_at, :utc_datetime
 
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :leave_type, Payroll.Attendance.LeaveType
@@ -30,7 +34,8 @@ defmodule Payroll.Attendance.LeaveRequest do
       :status,
       :reason,
       :lop_days,
-      :reminder_sent_at
+      :reminder_sent_at,
+      :eve_reminder_sent_at
     ])
     |> validate_required([:employee_id, :leave_type_id, :start_date, :end_date])
     |> validate_inclusion(:status, ~w(pending approved rejected cancelled))

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run leave-eve reminder at 13:30 UTC (19:00 IST)
+
+[Timer]
+OnCalendar=*-*-* 13:30:00 UTC
+Persistent=true
+Unit=payroll-leave-reminder.service
+
+[Install]
+WantedBy=timers.target
