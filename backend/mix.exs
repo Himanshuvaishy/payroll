@@ -55,14 +55,22 @@ defmodule Payroll.MixProject do
       {:pbkdf2_elixir, "~> 2.2"},
       {:corsica, "~> 2.1"},
       {:req, "~> 0.5"},
-      {:finch, "~> 0.18"},
+      # finch 0.20+ uses :ets `{:write_concurrency, :auto}` which is
+      # OTP 25+ only. Droplet runs OTP 24 (Erlang 12.2.1). Pin with
+      # override so transitive deps (sentry, swoosh, ...) can't pull
+      # a newer version. Phase 5 / OTP upgrade can lift this later.
+      {:finch, "~> 0.18.0", override: true},
       {:castore, "~> 1.0"},
       # ── THN / ATS deps (Phase 2 merge of tryamigo/thnindia) ────────
       # Guardian: JWT auth for /api/ats/* routes (payroll's own routes
       # still use Phoenix.Token under /api/v1/*). jose pin matches THN's
       # original mix.lock — verified compatible with OTP 24 on prod.
       {:guardian, "~> 2.3"},
-      {:jose, "~> 1.11.9", override: true},
+      # jose 1.11.9+ requires OTP 26+ (uses `dynamic()` type unsupported
+      # on this droplet's OTP 24). 1.11.5 is the last version that compiles
+      # cleanly on OTP 24; pinned exactly because Guardian transitively
+      # depends on jose and would otherwise pull newer.
+      {:jose, "== 1.11.5", override: true},
       {:hammer, "~> 6.2"},
       {:html_sanitize_ex, "~> 1.4"},
       {:slugify, "~> 1.3"},
