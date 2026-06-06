@@ -40,15 +40,23 @@ defmodule Payroll.AtsBridge do
   precisely.
   """
   def ensure_thn_user_for(%PayrollUser{id: pid} = payroll_user) do
+    desired_roles = roles_for(payroll_user)
+
     case Repo.get_by(Link, payroll_user_id: pid) do
       %Link{thn_user_id: tid} ->
         case Repo.get(ThnUser, tid) do
-          %ThnUser{} = u -> {:ok, u}
-          nil -> {:error, :stale_link}
+          %ThnUser{} = u ->
+            # Phase 5 — keep ATS roles in sync with payroll role every
+            # handshake. Promotion (admin→owner) or demotion lands in
+            # the ATS the next time the user clicks the toggle pill.
+            maybe_sync_roles(u, desired_roles)
+
+          nil ->
+            {:error, :stale_link}
         end
 
       nil ->
-        case find_or_create_thn_user(payroll_user) do
+        case find_or_create_thn_user(payroll_user, desired_roles) do
           {:ok, thn_user} ->
             now = DateTime.utc_now() |> DateTime.truncate(:second)
 
@@ -72,28 +80,75 @@ defmodule Payroll.AtsBridge do
     end
   end
 
-  defp find_or_create_thn_user(%PayrollUser{phone: phone} = payroll_user)
-       when is_binary(phone) and phone != "" do
-    case Repo.get_by(ThnUser, phone: phone) do
-      %ThnUser{} = u -> {:ok, u}
-      nil -> create_thn_user(payroll_user)
+  # Map a payroll user's highest membership role to ATS roles.
+  #   payroll owner / admin → ["employer", "admin"]
+  #   payroll hr            → ["employer"]
+  #   payroll employee      → ["candidate"]  (lets them apply for
+  #                                            internal jobs later)
+  #   payroll kiosk_mode    → ["candidate"] (toggle hidden anyway)
+  defp roles_for(%PayrollUser{id: uid}) do
+    role =
+      Repo.one(
+        from m in Payroll.Accounts.Membership,
+          where: m.user_id == ^uid and m.active == true,
+          select: m.role,
+          order_by: [
+            fragment(
+              "CASE ? WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'hr' THEN 3 ELSE 4 END",
+              m.role
+            )
+          ],
+          limit: 1
+      )
+
+    case role do
+      "owner" -> ["employer", "admin"]
+      "admin" -> ["employer", "admin"]
+      "hr" -> ["employer"]
+      _ -> ["candidate"]
     end
   end
 
-  defp find_or_create_thn_user(%PayrollUser{} = payroll_user) do
-    # No phone on file — still create a thn_users row but without phone.
-    # Real flow: payroll users always have phones, so this branch is
-    # mostly defensive.
-    create_thn_user(payroll_user)
+  defp maybe_sync_roles(%ThnUser{roles: current} = u, desired) do
+    if Enum.sort(current || []) == Enum.sort(desired) do
+      {:ok, u}
+    else
+      active = pick_active_role(desired, u.active_role)
+
+      u
+      |> ThnUser.changeset(%{roles: desired, active_role: active})
+      |> Repo.update()
+    end
   end
 
-  defp create_thn_user(%PayrollUser{} = payroll_user) do
+  defp pick_active_role(roles, current) do
+    cond do
+      current in roles -> current
+      "admin" in roles -> "admin"
+      "employer" in roles -> "employer"
+      true -> List.first(roles)
+    end
+  end
+
+  defp find_or_create_thn_user(%PayrollUser{phone: phone} = payroll_user, desired_roles)
+       when is_binary(phone) and phone != "" do
+    case Repo.get_by(ThnUser, phone: phone) do
+      %ThnUser{} = u -> maybe_sync_roles(u, desired_roles)
+      nil -> create_thn_user(payroll_user, desired_roles)
+    end
+  end
+
+  defp find_or_create_thn_user(%PayrollUser{} = payroll_user, desired_roles) do
+    create_thn_user(payroll_user, desired_roles)
+  end
+
+  defp create_thn_user(%PayrollUser{} = payroll_user, desired_roles) do
     attrs = %{
       phone: payroll_user.phone || "unknown-#{payroll_user.id}",
       email: payroll_user.email,
       name: payroll_user.name,
-      roles: ["employer"],
-      active_role: "employer",
+      roles: desired_roles,
+      active_role: pick_active_role(desired_roles, nil),
       active: true
     }
 
@@ -425,6 +480,87 @@ defmodule Payroll.AtsBridge do
         })
         |> Repo.insert()
     end
+  end
+
+  # ============================================================
+  # Phase 5 — Hiring history (reverse direction: Payroll → ATS)
+  # ============================================================
+
+  @doc """
+  Returns the ATS journey for a payroll employee, IF the employee
+  came from a candidate that was onboarded via the bridge. Used by
+  the "Hiring history" tile on /admin/employees/[id].
+
+  Returns nil when there's no link (e.g. legacy employees that
+  existed before the ATS was merged). The frontend hides the tile
+  in that case.
+  """
+  def hiring_history_for_employee(employee_id) when is_integer(employee_id) do
+    case Repo.one(from e in Employee, where: e.id == ^employee_id, preload: :user) do
+      nil ->
+        nil
+
+      %Employee{user_id: uid} when is_integer(uid) ->
+        case Repo.get_by(Link, payroll_user_id: uid) do
+          nil ->
+            # No ATS link → either pre-ATS hire or onboarded manually.
+            # Try to find a joined application by employee_id match (a
+            # belt-and-suspenders lookup the onboard flow already does).
+            fallback_history_by_employee(employee_id)
+
+          %Link{thn_user_id: tid} ->
+            history_from_thn_user(tid)
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  def hiring_history_for_employee(_), do: nil
+
+  defp fallback_history_by_employee(employee_id) do
+    case Repo.one(
+           from a in ThnApplication,
+             where: a.payroll_employee_id == ^employee_id,
+             preload: [:job]
+         ) do
+      nil -> nil
+      app -> [render_application(app)]
+    end
+  end
+
+  defp history_from_thn_user(thn_user_id) do
+    applications =
+      Repo.all(
+        from a in ThnApplication,
+          where: a.candidate_user_id == ^thn_user_id,
+          order_by: [desc: a.inserted_at],
+          preload: [:job]
+      )
+
+    if applications == [],
+      do: nil,
+      else: Enum.map(applications, &render_application/1)
+  end
+
+  defp render_application(%ThnApplication{} = a) do
+    interview_count =
+      Repo.one(
+        from i in Thn.Interviews.Interview,
+          where: i.application_id == ^a.id,
+          select: count(i.id)
+      ) || 0
+
+    %{
+      application_id: a.id,
+      status: a.status,
+      job_title: a.job && a.job.title,
+      applied_at: a.inserted_at,
+      joined_at: a.joined_at,
+      interview_count: interview_count,
+      payroll_employee_code: a.payroll_employee_code
+    }
   end
 
   defp maybe_send_welcome(%User{phone: phone, name: name}, %Employee{employee_code: code}, params) do

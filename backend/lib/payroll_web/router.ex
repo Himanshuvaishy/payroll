@@ -213,6 +213,9 @@ defmodule PayrollWeb.Router do
     post "/employees", EmployeeController, :create
     get "/employees/me", EmployeeController, :me
     get "/employees/:id/profile", EmployeeController, :profile
+    # ATS hiring history (Phase 5) — returns nil/empty list for
+    # employees that didn't come through the ATS Hire→Onboard flow.
+    get "/employees/:id/hiring-history", EmployeeController, :hiring_history
     get "/employees/:id", EmployeeController, :show
     patch "/employees/:id", EmployeeController, :update
     put "/employees/:id", EmployeeController, :update

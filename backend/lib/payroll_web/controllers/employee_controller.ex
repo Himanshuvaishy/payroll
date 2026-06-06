@@ -94,6 +94,28 @@ defmodule PayrollWeb.EmployeeController do
     end
   end
 
+  @doc """
+  ATS hiring history tile (Phase 5). Returns the candidate's journey
+  through the ATS — applications they submitted, statuses, interview
+  count, joined date — for ANY employee that came through the
+  Hire→Onboard bridge.
+
+  Returns `{:data, []}` when the employee has no ATS link (pre-merge
+  hires, manual hires) so the frontend can hide the tile cleanly.
+
+  GET /api/v1/employees/:id/hiring-history
+  """
+  def hiring_history(%{assigns: %{scope: _scope}} = conn, %{"id" => id}) do
+    case Integer.parse(to_string(id)) do
+      {emp_id, _} ->
+        history = Payroll.AtsBridge.hiring_history_for_employee(emp_id) || []
+        json(conn, %{data: history})
+
+      _ ->
+        conn |> put_status(:bad_request) |> json(%{error: "invalid_id"})
+    end
+  end
+
   def show(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id}) do
     cond do
       Scope.viewer?(scope) ->

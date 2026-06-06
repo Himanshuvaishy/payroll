@@ -79,6 +79,19 @@ type LifetimeStats = {
   }[];
 };
 
+// Phase 5 — ATS hiring history. One row per application the candidate
+// submitted. For hires that came through the Mark-as-Joined flow, the
+// most recent row will have status="joined".
+type HiringHistoryItem = {
+  application_id: string;
+  status: string;
+  job_title: string | null;
+  applied_at: string | null;
+  joined_at: string | null;
+  interview_count: number;
+  payroll_employee_code: string | null;
+};
+
 type EmployeeDoc = {
   id: number;
   kind: string;       // "pan" | "aadhaar" | "bank" | "offer" | "salary" | "id_proof" | "other"
@@ -164,6 +177,8 @@ export default function EmployeeDetailPage({
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [leaveUsage, setLeaveUsage] = useState<LeaveUsage[]>([]);
   const [lifetime, setLifetime] = useState<LifetimeStats | null>(null);
+  // Phase 5 ATS bridge — empty list = pre-ATS hire (tile hidden).
+  const [hiringHistory, setHiringHistory] = useState<HiringHistoryItem[]>([]);
   // KYC documents uploaded by this employee (PAN, Aadhaar etc.).
   // Surfaced for admins via GET /documents?employee_id=N which is
   // already authorised for owner/admin roles. Lets Divya verify what
@@ -311,6 +326,11 @@ export default function EmployeeDetailPage({
       .then((r) => setLifetime(r.data.lifetime))
       .catch(() => setLifetime(null));
 
+    // ATS hiring history (Phase 5). Returns empty list for pre-ATS hires.
+    void api<{ data: HiringHistoryItem[] }>(`/employees/${id}/hiring-history`)
+      .then((r) => setHiringHistory(r.data || []))
+      .catch(() => setHiringHistory([]));
+
     // KYC documents (admin view) — backend allows ?employee_id=N for
     // owner/admin roles only.
     void api<{ data: EmployeeDoc[] }>(`/documents?employee_id=${id}`)
@@ -412,6 +432,59 @@ export default function EmployeeDetailPage({
           panel component is still defined below for now but no longer
           mounted; safe to delete in a later cleanup along with the
           kiosk_tokens / employee_pins tables. */}
+
+      {/* Phase 5 ATS bridge — only renders for employees onboarded via
+          the ATS Hire→Onboard handoff. Pre-ATS / manual hires get a
+          null response from the endpoint and the section stays hidden. */}
+      {hiringHistory.length > 0 && (
+        <section className="rounded-2xl border border-purple-200 dark:border-purple-900 bg-gradient-to-br from-purple-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-4 sm:p-5 shadow-sm">
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold tracking-tight text-purple-700 dark:text-purple-300">
+              📥 Hiring history
+            </h2>
+            <a
+              href={`/ats/employer/applicants/${hiringHistory[0].application_id}`}
+              className="text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:underline"
+            >
+              View in ATS ↗
+            </a>
+          </div>
+          <ul className="space-y-2">
+            {hiringHistory.map((h) => (
+              <li
+                key={h.application_id}
+                className="rounded-lg border border-purple-100 dark:border-purple-900/50 bg-white/60 dark:bg-slate-800/40 p-3 text-xs"
+              >
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">
+                    {h.job_title || "Job"}
+                  </div>
+                  <span
+                    className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      h.status === "joined"
+                        ? "bg-emerald-600 text-white"
+                        : "bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
+                    }`}
+                  >
+                    {h.status === "joined" ? `✓ Joined · ${h.payroll_employee_code || ""}` : h.status}
+                  </span>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-slate-600 dark:text-slate-400">
+                  {h.applied_at && (
+                    <span>Applied {new Date(h.applied_at).toLocaleDateString()}</span>
+                  )}
+                  {h.interview_count > 0 && (
+                    <span>{h.interview_count} interview{h.interview_count === 1 ? "" : "s"}</span>
+                  )}
+                  {h.joined_at && (
+                    <span>Joined {new Date(h.joined_at).toLocaleDateString()}</span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {lifetime && (
         <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-4 sm:p-5 shadow-sm">
