@@ -90,7 +90,14 @@ defmodule PayrollWeb.Router do
 
     # ── ATS Single-Sign-On bridge ──────────────────────────────────
     # Called by the ModeToggle pill in the topbar. Returns a Guardian
-    # JWT scoped to /api/ats/*. See lib/payroll/ats_bridge.ex.
+    # JWT scoped to /api/ats/*. Path intentionally does NOT start with
+    # "/ats/" so the frontend api client (lib/api.ts) treats it as a
+    # payroll call (uses payroll_token) instead of routing it to the
+    # ATS-side base with ats_token (which doesn't exist yet at handoff
+    # time). See lib/payroll/ats_bridge.ex.
+    post "/ats-handoff", AtsHandshakeController, :handoff
+    # Legacy alias kept for one release in case any client cached the
+    # old path. Remove after Phase 6.
     post "/ats/sso-handoff", AtsHandshakeController, :handoff
 
     get "/me", AuthController, :me

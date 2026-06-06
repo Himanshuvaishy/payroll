@@ -28,8 +28,11 @@ export function ModeToggle() {
   async function switchToAts() {
     setBusy(true);
     try {
+      // Path intentionally does NOT start with "/ats/" so the api
+      // client picks payroll_token (not ats_token, which doesn't
+      // exist yet — that's what this very call is going to mint).
       const res = await api<{ token: string; thn_user_id: string }>(
-        "/ats/sso-handoff",
+        "/ats-handoff",
         { method: "POST" }
       );
       setAtsToken(res.token);
