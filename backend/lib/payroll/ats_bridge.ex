@@ -144,7 +144,12 @@ defmodule Payroll.AtsBridge do
 
   defp create_thn_user(%PayrollUser{} = payroll_user, desired_roles) do
     attrs = %{
-      phone: payroll_user.phone || "unknown-#{payroll_user.id}",
+      # THN validates phone as `^\+\d{10,15}$` (E.164-ish). Payroll
+      # users that have no phone on file (Shashank uid=1 logs in via
+      # email + password) get a phone-shaped sentinel that's
+      # unique-per-payroll-uid AND can't collide with any real Indian
+      # mobile (those start with 6-9; ours prefix with 0).
+      phone: payroll_user.phone || synthetic_phone(payroll_user),
       email: payroll_user.email,
       name: payroll_user.name,
       roles: desired_roles,
@@ -155,6 +160,13 @@ defmodule Payroll.AtsBridge do
     %ThnUser{}
     |> ThnUser.changeset(attrs)
     |> Repo.insert()
+  end
+
+  defp synthetic_phone(%PayrollUser{id: id}) do
+    # +91 + "0" + 9-digit zero-padded payroll uid = 11 digits total after
+    # the +. Stays inside THN's ^\+\d{10,15}$ regex while being clearly
+    # non-real (no Indian mobile starts with 0).
+    "+910" <> String.pad_leading(Integer.to_string(id), 9, "0")
   end
 
   @doc """
