@@ -20,7 +20,10 @@ defmodule Payroll.MixProject do
   def application do
     [
       mod: {Payroll.Application, []},
-      extra_applications: [:logger, :runtime_tools]
+      # :inets + :ssl required by Thn.Sms (uses :httpc to call Twilio).
+      # Phase 5 will consolidate onto Payroll.Notifications.deliver/2 and
+      # these can be dropped, but for now both call paths coexist.
+      extra_applications: [:logger, :runtime_tools, :inets, :ssl]
     ]
   end
 
@@ -53,7 +56,21 @@ defmodule Payroll.MixProject do
       {:corsica, "~> 2.1"},
       {:req, "~> 0.5"},
       {:finch, "~> 0.18"},
-      {:castore, "~> 1.0"}
+      {:castore, "~> 1.0"},
+      # ── THN / ATS deps (Phase 2 merge of tryamigo/thnindia) ────────
+      # Guardian: JWT auth for /api/ats/* routes (payroll's own routes
+      # still use Phoenix.Token under /api/v1/*). jose pin matches THN's
+      # original mix.lock — verified compatible with OTP 24 on prod.
+      {:guardian, "~> 2.3"},
+      {:jose, "~> 1.11.9", override: true},
+      {:hammer, "~> 6.2"},
+      {:html_sanitize_ex, "~> 1.4"},
+      {:slugify, "~> 1.3"},
+      {:gettext, "~> 0.26"},
+      # Swoosh + Sentry pulled in by the ported THN code; minimal config.
+      {:swoosh, "~> 1.16"},
+      {:sentry, "~> 10.8"},
+      {:hackney, "~> 1.20"}
     ]
   end
 

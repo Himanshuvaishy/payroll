@@ -321,6 +321,15 @@ defmodule PayrollWeb.Router do
     get "/tax/projection/all", TaxController, :projection_all
   end
 
+  # ── ATS module mount ─────────────────────────────────────────────────
+  # The thnindia (ATS) Phoenix backend lives under lib/thn/ and lib/thn_web/.
+  # Mounting it here makes every ATS route available at /api/ats/*. THN's
+  # router defines its own pipelines (Guardian auth, role gates, rate
+  # limits) — payroll's :authenticated / :api pipelines do NOT apply to
+  # this prefix. The cross-product identity is the thn_payroll_links
+  # bridge, used by Phase 4's Hire → Onboard handoff.
+  forward "/api/ats", ThnWeb.Router
+
   if Application.compile_env(:payroll, :dev_routes) do
     import Phoenix.LiveDashboard.Router
 

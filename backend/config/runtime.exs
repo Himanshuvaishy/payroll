@@ -117,3 +117,47 @@ if config_env() == :prod do
   #
   # Check `Plug.SSL` for all available options in `force_ssl`.
 end
+
+# ── THN runtime overrides (Phase 2 merge) ──────────────────────────
+# All `:thn` keys originate from config/config.exs as dev defaults.
+# In prod we replace them with values from backend.env so Guardian /
+# Twilio / Sentry / Anthropic credentials never live in git.
+if config_env() == :prod do
+  guardian_secret =
+    System.get_env("GUARDIAN_SECRET_KEY") ||
+      raise """
+      environment variable GUARDIAN_SECRET_KEY is missing.
+      Generate one with: openssl rand -hex 32
+      """
+
+  config :thn, Thn.Guardian,
+    issuer: "thn",
+    secret_key: guardian_secret
+
+  # Reuse payroll's existing Twilio credentials — both call paths
+  # (Thn.Sms via :httpc and Payroll.Notifications via Req) hit the
+  # same Twilio account. Phase 5 collapses to one path.
+  config :thn, :twilio,
+    account_sid: System.get_env("TWILIO_ACCOUNT_SID"),
+    auth_token: System.get_env("TWILIO_AUTH_TOKEN"),
+    from_number: System.get_env("TWILIO_FROM_NUMBER")
+
+  # Comma-separated list of phones that always pass OTP with the
+  # bypass code (used for app-store reviewers + e2e tests).
+  bypass_phones =
+    (System.get_env("OTP_BYPASS_PHONES") || "")
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+
+  config :thn, :otp_bypass_phones, bypass_phones
+  config :thn, :otp_bypass_code, System.get_env("OTP_BYPASS_CODE")
+
+  # Sentry is opt-in via DSN. ANTHROPIC_API_KEY is read directly via
+  # System.get_env/1 inside Thn.Anthropic — no config key needed,
+  # just ensure the env var is set when the JD-parser feature is
+  # used.
+  if dsn = System.get_env("SENTRY_DSN") do
+    config :sentry, dsn: dsn, environment_name: "prod"
+  end
+end

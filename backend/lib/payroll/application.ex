@@ -17,6 +17,10 @@ defmodule Payroll.Application do
       # Caches the FCM OAuth access token (~1h TTL) so we don't
       # mint a new JWT + token-exchange round-trip on every push.
       Payroll.Notifications.FCM.TokenCache,
+      # Hammer backs ThnWeb.Plugs.RateLimit (used on the /api/ats/*
+      # apply-started + parse-jd routes from the ATS merge). Started
+      # automatically by :hammer's OTP app, but listing here
+      # documents the dependency explicitly.
       PayrollWeb.Endpoint
     ]
 

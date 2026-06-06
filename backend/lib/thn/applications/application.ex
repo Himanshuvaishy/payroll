@@ -1,0 +1,51 @@
+defmodule Thn.Applications.Application do
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  alias Thn.Accounts.User
+  alias Thn.Jobs.Job
+  alias Thn.Applications.ApplicationAnswer
+
+  @primary_key {:id, :binary_id, autogenerate: true}
+  @foreign_key_type :binary_id
+
+  @statuses ~w(applied shortlisted interview offered hired rejected withdrawn)
+
+  schema "thn_applications" do
+    field :status, :string, default: "applied"
+    field :cover_letter, :string
+    field :resume_url_snapshot, :string
+    field :status_updated_at, :utc_datetime
+    field :seen_at, :utc_datetime
+    field :notes, :string
+    belongs_to :job, Job
+    belongs_to :candidate, User, foreign_key: :candidate_user_id
+    belongs_to :status_updated_by, User, foreign_key: :status_updated_by_id
+    has_many :answers, ApplicationAnswer
+    timestamps(type: :utc_datetime)
+  end
+
+  def changeset(app, attrs) do
+    app
+    |> cast(attrs, [
+      :status,
+      :cover_letter,
+      :resume_url_snapshot,
+      :status_updated_at,
+      :seen_at,
+      :notes,
+      :job_id,
+      :candidate_user_id,
+      :status_updated_by_id
+    ])
+    |> validate_required([:job_id, :candidate_user_id])
+    |> validate_inclusion(:status, @statuses)
+    # Notes is a free-form text blob. 10 000 chars (~2 pages) is plenty for
+    # interview feedback / reference notes / etc. and stops a careless or
+    # malicious caller from bloating the row with megabytes.
+    |> validate_length(:notes, max: 10_000)
+    |> unique_constraint([:job_id, :candidate_user_id])
+  end
+
+  def statuses, do: @statuses
+end

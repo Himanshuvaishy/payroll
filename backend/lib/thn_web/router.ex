@@ -1,0 +1,189 @@
+defmodule ThnWeb.Router do
+  use ThnWeb, :router
+
+  pipeline :api do
+    plug :accepts, ["json"]
+  end
+
+  pipeline :auth do
+    plug Thn.Auth.Pipeline
+  end
+
+  pipeline :require_auth do
+    plug Guardian.Plug.EnsureAuthenticated
+  end
+
+  pipeline :require_candidate do
+    plug Thn.Auth.RequireRole, role: :candidate
+  end
+
+  pipeline :require_employer do
+    plug Thn.Auth.RequireRole, role: :employer
+  end
+
+  pipeline :require_admin do
+    plug Thn.Auth.RequireRole, role: :admin
+  end
+
+  # ── Per-route rate-limit pipelines ────────────────────────────────
+  # Each pipeline composes ThnWeb.Plugs.RateLimit with a bucket name and
+  # window so we can mix and match per route. See lib/thn_web/plugs/rate_limit.ex.
+
+  pipeline :rate_limit_apply_started do
+    plug ThnWeb.Plugs.RateLimit,
+      bucket: "apply_started",
+      scale_ms: 300_000,   # 5 minutes
+      limit: 10,           # 10 bumps / 5 min / IP
+      key: :ip
+  end
+
+  pipeline :rate_limit_parse_jd do
+    plug ThnWeb.Plugs.RateLimit,
+      bucket: "parse_jd",
+      scale_ms: 3_600_000, # 1 hour
+      limit: 20,           # 20 Claude calls / hour / user — protects $ + Anthropic quota
+      key: :user
+  end
+
+  # ------ Public API ------
+  # Mounted under "/api/ats" by PayrollWeb.Router (forward strips the prefix).
+  # See lib/payroll_web/router.ex.
+  scope "/", ThnWeb do
+    pipe_through [:api, :auth]
+
+    # Liveness probe for UptimeRobot / external monitors.
+    get "/health", HealthController, :show
+
+    # Auth
+    post "/auth/otp/send", AuthController, :send_otp
+    post "/auth/otp/verify", AuthController, :verify_otp
+    post "/auth/logout", AuthController, :logout
+    get "/auth/me", AuthController, :me
+    put "/auth/me", AuthController, :update_me
+    put "/auth/switch-role", AuthController, :switch_role
+
+    # Taxonomy + public reads
+    get "/cities", CityController, :index
+    get "/cities/:slug", CityController, :show
+    get "/departments", DepartmentController, :index
+    get "/departments/:slug", DepartmentController, :show
+    get "/colleges", CollegeController, :index
+    get "/colleges/:slug", CollegeController, :show
+
+    # Job browsing
+    get "/jobs", JobController, :index
+    get "/jobs/:slug", JobController, :show
+
+    # Public funnel counter — IP-rate-limited (10 / 5 min per IP) to stop
+    # competitors curl-looping to inflate or sabotage someone's funnel.
+    scope "/jobs/:slug" do
+      pipe_through :rate_limit_apply_started
+      post "/apply-started", JobController, :apply_started
+    end
+
+    # Company public profile
+    get "/companies/:slug", CompanyController, :show
+  end
+
+  # ------ Candidate-only ------
+  scope "/candidate", ThnWeb.Candidate, as: :candidate do
+    pipe_through [:api, :auth, :require_auth, :require_candidate]
+
+    get "/profile", ProfileController, :show
+    put "/profile", ProfileController, :update
+    post "/profile/resume", ProfileController, :upload_resume
+    post "/profile/picture", ProfileController, :upload_picture
+
+    resources "/experiences", ExperienceController, except: [:new, :edit]
+    resources "/documents", DocumentController, only: [:index, :create, :delete]
+
+    get "/applications", ApplicationController, :index
+    post "/applications", ApplicationController, :create
+    get "/applications/:id", ApplicationController, :show
+    delete "/applications/:id", ApplicationController, :withdraw
+  end
+
+  # ------ Employer-only ------
+  scope "/employer", ThnWeb.Employer, as: :employer do
+    pipe_through [:api, :auth, :require_auth, :require_employer]
+
+    get "/company", CompanyController, :show
+    put "/company", CompanyController, :update
+    post "/company/logo", CompanyController, :upload_logo
+
+    resources "/jobs", JobController, except: [:new, :edit]
+    post "/jobs/:id/publish", JobController, :publish
+    post "/jobs/:id/close", JobController, :close
+    post "/jobs/attachments", JobController, :upload_attachment
+
+    # JD parser hits the Anthropic API — costs real money. Per-user rate limit.
+    scope "/" do
+      pipe_through :rate_limit_parse_jd
+      post "/jobs/parse-jd", JdController, :parse
+    end
+
+    get "/applicants", ApplicantController, :index
+    get "/applicants/database", ApplicantController, :database
+    get "/applicants/:id", ApplicantController, :show
+    put "/applicants/:id/status", ApplicantController, :update_status
+    put "/applicants/:id/note", ApplicantController, :update_note
+
+    resources "/institutes", InstituteController, only: [:index, :create, :update, :delete]
+    post "/institutes/import", InstituteController, :import_bulk
+    post "/institutes/:id/merge", InstituteController, :merge_into
+
+    resources "/members", MemberController, only: [:index, :create, :update, :delete]
+    resources "/wa-templates", WaTemplateController, only: [:index, :create, :update, :delete]
+
+    resources "/interviews", InterviewController, only: [:index, :create, :update, :delete]
+  end
+
+  # ------ Admin-only ------
+  scope "/admin", ThnWeb.Admin, as: :admin do
+    pipe_through [:api, :auth, :require_auth, :require_admin]
+
+    get "/stats", DashboardController, :stats
+
+    resources "/cities", CityController, except: [:new, :edit]
+    resources "/departments", DepartmentController, except: [:new, :edit]
+    resources "/colleges", CollegeController, except: [:new, :edit]
+    resources "/companies", CompanyController, except: [:new, :edit]
+    post "/companies/:id/verify", CompanyController, :verify
+    post "/companies/:id/suspend", CompanyController, :suspend
+    post "/companies/:id/approve", CompanyController, :approve
+    post "/companies/:id/reject", CompanyController, :reject
+    post "/companies/:id/restore", CompanyController, :restore
+
+    resources "/jobs", JobController, except: [:new, :edit, :create]
+    resources "/users", UserController, only: [:index, :show, :update, :delete]
+    post "/users/:id/disable", UserController, :disable
+    post "/users/:id/enable", UserController, :enable
+    post "/users/:id/grant-admin", UserController, :grant_admin
+    post "/users/:id/revoke-admin", UserController, :revoke_admin
+    post "/users/:id/impersonate", UserController, :impersonate
+
+    get "/applications", ApplicationController, :index
+    get "/applications/:id", ApplicationController, :show
+    put "/applications/:id/status", ApplicationController, :update_status
+    put "/applications/:id/note", ApplicationController, :update_note
+    post "/applications/bulk", ApplicationController, :bulk
+
+    get "/audit", AuditController, :index
+
+    resources "/institutes", InstituteController, only: [:index, :create, :update, :delete]
+    post "/institutes/import", InstituteController, :import_bulk
+    post "/institutes/:id/merge", InstituteController, :merge_into
+  end
+
+  # Enable LiveDashboard in development
+  if Application.compile_env(:thn, :dev_routes) do
+    import Phoenix.LiveDashboard.Router
+
+    scope "/dev" do
+      pipe_through [:fetch_session, :protect_from_forgery]
+
+      live_dashboard "/dashboard", metrics: PayrollWeb.Telemetry
+      forward "/mailbox", Plug.Swoosh.MailboxPreview
+    end
+  end
+end
