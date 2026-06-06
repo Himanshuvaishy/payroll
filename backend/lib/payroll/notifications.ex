@@ -550,6 +550,69 @@ defmodule Payroll.Notifications do
     notify_admins(company_id, "leave_eve_reminder", title, body, data, link)
   end
 
+  @doc """
+  Notify the employee when an admin marks their day Present / Absent /
+  Half-day from the daily-attendance grid (covers the no-late-check-in
+  case — late check-ins go through `late_review_decided/4` instead).
+
+  In-app bell + WhatsApp/SMS via the existing Twilio rail. Mirrors the
+  late-review path so the employee never has to discover an admin
+  decision by chance on the next pay-run. Repro that inspired this:
+  Himanshu 2026-06-05 — admin marked him absent at 9:30 IST and he
+  only saw it three hours later when checking the dashboard.
+  """
+  def admin_marked_attendance(employee_user_id, company_id, status, %{
+        employee_name: name,
+        work_date: work_date,
+        reason: reason
+      })
+      when is_integer(employee_user_id) and status in ["present", "absent", "half_day"] do
+    {emoji, label, line} =
+      case status do
+        "present" ->
+          {"✅", "Marked present",
+           "Admin marked you Present for #{work_date}."}
+
+        "absent" ->
+          {"❌", "Marked absent",
+           "Admin marked you Absent for #{work_date}. " <>
+             "Please follow up if you think this is wrong."}
+
+        "half_day" ->
+          {"½", "Marked half-day",
+           "Admin marked you as Half-day for #{work_date}."}
+      end
+
+    reason_suffix =
+      case reason do
+        s when is_binary(s) and s != "" -> " Reason: #{s}."
+        _ -> ""
+      end
+
+    title = "#{emoji} #{label}"
+    body = line <> reason_suffix
+
+    create_notification(%{
+      "user_id" => employee_user_id,
+      "company_id" => company_id,
+      "type" => "admin_marked_attendance",
+      "title" => title,
+      "body" => body,
+      "data" => %{
+        "status" => status,
+        "work_date" => to_string(work_date),
+        "reason" => reason || "",
+        "link" => "/attendance"
+      }
+    })
+
+    deliver_to_user(employee_user_id, "Hi #{name || "there"}, #{line}#{reason_suffix}")
+
+    :ok
+  end
+
+  def admin_marked_attendance(_, _, _, _), do: :ok
+
   def late_check_in_needs_attention(company_id, %{
         log_id: log_id,
         employee_id: employee_id,

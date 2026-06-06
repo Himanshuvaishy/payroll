@@ -1438,8 +1438,18 @@ defmodule PayrollWeb.AttendanceController do
 
               true ->
                 case Attendance.mark_daily(scope, emp_id, date, status, reason, marker_id) do
-                  {:ok, _} -> %{ok: true, employee_id: emp_id, status: status}
-                  {:error, reason} -> %{ok: false, employee_id: emp_id, error: inspect(reason)}
+                  {:ok, _} ->
+                    # Tell the employee. In-app bell + WhatsApp/SMS
+                    # so they never have to discover an admin decision
+                    # by chance — Himanshu 2026-06-05 only noticed his
+                    # admin-marked absent three hours after the fact.
+                    # Spawned so a slow Twilio call doesn't hold up
+                    # the bulk-mark response.
+                    spawn_admin_mark_ping(scope, emp_id, date, status, reason)
+                    %{ok: true, employee_id: emp_id, status: status}
+
+                  {:error, reason} ->
+                    %{ok: false, employee_id: emp_id, error: inspect(reason)}
                 end
             end
           end)
@@ -1523,6 +1533,31 @@ defmodule PayrollWeb.AttendanceController do
             conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
         end
     end
+  end
+
+  # Ping the employee whose day just got marked by admin via the
+  # daily-grid bulk-mark. Spawned so the bulk-mark response isn't
+  # gated on Twilio latency; failure here doesn't roll back the mark.
+  defp spawn_admin_mark_ping(scope, employee_id, work_date, status, reason) do
+    Task.start(fn ->
+      case Payroll.Repo.get(Payroll.HR.Employee, employee_id) |> Payroll.Repo.preload(:user) do
+        %Payroll.HR.Employee{user_id: uid, user: user} when is_integer(uid) ->
+          Payroll.Notifications.admin_marked_attendance(
+            uid,
+            Payroll.Scope.company_id(scope),
+            status,
+            %{
+              employee_name: user && user.name,
+              work_date: work_date,
+              reason: reason
+            }
+          )
+
+        _ ->
+          # Display-only employee (no login) — nothing to push.
+          :ok
+      end
+    end)
   end
 
   defp notify_review_outcome(%{employee: %{user: %{phone: phone, name: name}}}, decision)
