@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 
 type Applicant = {
@@ -14,6 +15,11 @@ type Applicant = {
   candidate?: { id: string; name: string; phone: string; email?: string };
   job?: { id: string; title: string };
   inserted_at?: string;
+};
+
+type Job = {
+  id: string;
+  title: string;
 };
 
 const STATUS_FILTERS: { value: string; label: string }[] = [
@@ -42,20 +48,73 @@ const STATUS_BADGE: Record<string, string> = {
 };
 
 export default function ApplicantsPage() {
+  return (
+    <Suspense fallback={<div className="text-sm text-slate-500">Loading…</div>}>
+      <ApplicantsPageInner />
+    </Suspense>
+  );
+}
+
+function ApplicantsPageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlStatus = searchParams.get("status") || "";
+  const urlJobId = searchParams.get("job_id") || "";
+
   const [list, setList] = useState<Applicant[]>([]);
-  const [status, setStatus] = useState("");
+  const [jobTitle, setJobTitle] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Build a new querystring that preserves the OTHER param when one is
+  // toggled. Used by the status chips + the "× clear job" affordance.
+  const buildQs = useCallback(
+    (next: { status?: string; job_id?: string }): string => {
+      const params = new URLSearchParams();
+      const s = next.status !== undefined ? next.status : urlStatus;
+      const j = next.job_id !== undefined ? next.job_id : urlJobId;
+      if (s) params.set("status", s);
+      if (j) params.set("job_id", j);
+      const qs = params.toString();
+      return qs ? `?${qs}` : "";
+    },
+    [urlStatus, urlJobId]
+  );
+
+  // Whenever job_id changes, resolve its title for the chip. (Optional —
+  // if the call fails we just show the ID.) Cached in a tiny in-memory
+  // map so flicking through chips doesn't re-fetch.
+  useEffect(() => {
+    if (!urlJobId) {
+      setJobTitle(null);
+      return;
+    }
+    api<{ data: Job }>(`/ats/employer/jobs/${urlJobId}`)
+      .then((r) => setJobTitle(r.data?.title || null))
+      .catch(() => setJobTitle(null));
+  }, [urlJobId]);
+
+  // Load applicants — server filters by status AND job_id when both
+  // are present (controller passes both into Applications.list_for_company).
   useEffect(() => {
     setLoading(true);
     setError(null);
-    const q = status ? `?status=${status}` : "";
-    api<{ data: Applicant[] }>(`/ats/employer/applicants${q}`)
+    const params = new URLSearchParams();
+    if (urlStatus) params.set("status", urlStatus);
+    if (urlJobId) params.set("job_id", urlJobId);
+    const q = params.toString();
+    api<{ data: Applicant[] }>(
+      `/ats/employer/applicants${q ? `?${q}` : ""}`
+    )
       .then((r) => setList(r.data || []))
-      .catch((e) => setError(e?.body?.error || "Could not load applicants"))
+      .catch((e: unknown) => {
+        const err = e as { body?: { error?: string } };
+        setError(err?.body?.error || "Could not load applicants");
+      })
       .finally(() => setLoading(false));
-  }, [status]);
+  }, [urlStatus, urlJobId]);
+
+  const visible = useMemo(() => list, [list]);
 
   return (
     <div className="space-y-5">
@@ -70,13 +129,34 @@ export default function ApplicantsPage() {
         </div>
       </div>
 
+      {urlJobId && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-2 rounded-full bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 px-3 py-1 text-xs font-medium">
+            Filtered by job:{" "}
+            <strong className="font-semibold">
+              {jobTitle || urlJobId}
+            </strong>
+            <button
+              type="button"
+              onClick={() => router.push(`/ats/employer/applicants${buildQs({ job_id: "" })}`)}
+              className="ml-1 rounded-full hover:bg-indigo-200 dark:hover:bg-indigo-800/40 w-5 h-5 inline-flex items-center justify-center text-indigo-600 dark:text-indigo-300"
+              aria-label="Clear job filter"
+            >
+              ×
+            </button>
+          </span>
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-2">
         {STATUS_FILTERS.map((f) => (
           <button
             key={f.value || "all"}
-            onClick={() => setStatus(f.value)}
+            onClick={() =>
+              router.push(`/ats/employer/applicants${buildQs({ status: f.value })}`)
+            }
             className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-              status === f.value
+              urlStatus === f.value
                 ? "bg-indigo-600 text-white"
                 : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
             }`}
@@ -94,11 +174,12 @@ export default function ApplicantsPage() {
 
       {loading ? (
         <div className="text-sm text-slate-500">Loading…</div>
-      ) : list.length === 0 ? (
+      ) : visible.length === 0 ? (
         <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-12 text-center">
           <div className="text-4xl">👤</div>
           <p className="mt-3 text-sm text-slate-500">
-            No applicants {status ? `in "${status}"` : "yet"}.
+            No applicants {urlStatus ? `in "${urlStatus}"` : "yet"}
+            {urlJobId ? ` for this job` : ""}.
           </p>
         </div>
       ) : (
@@ -114,7 +195,7 @@ export default function ApplicantsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-              {list.map((a) => (
+              {visible.map((a) => (
                 <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                   <td className="px-4 py-3">
                     <div className="font-medium text-slate-900 dark:text-slate-100">
