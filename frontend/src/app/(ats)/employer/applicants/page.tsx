@@ -1,13 +1,152 @@
-export default function ApplicantsPlaceholder() {
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+
+type Applicant = {
+  id: string;
+  status: string;
+  cover_letter?: string;
+  notes?: string;
+  joined_at?: string | null;
+  payroll_employee_code?: string | null;
+  candidate?: { id: string; name: string; phone: string; email?: string };
+  job?: { id: string; title: string };
+  inserted_at?: string;
+};
+
+const STATUS_FILTERS: { value: string; label: string }[] = [
+  { value: "", label: "All" },
+  { value: "applied", label: "Applied" },
+  { value: "shortlisted", label: "Shortlisted" },
+  { value: "interview", label: "Interview" },
+  { value: "offered", label: "Offered" },
+  { value: "accepted", label: "Accepted" },
+  { value: "hired", label: "Hired" },
+  { value: "joined", label: "Joined ✓" },
+  { value: "rejected", label: "Rejected" },
+];
+
+const STATUS_BADGE: Record<string, string> = {
+  applied: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+  shortlisted: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
+  interview: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+  offered: "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300",
+  accepted: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+  hired: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+  joined: "bg-emerald-600 text-white",
+  rejected: "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
+  withdrawn: "bg-slate-100 text-slate-500",
+  no_show: "bg-rose-100 text-rose-700",
+};
+
+export default function ApplicantsPage() {
+  const [list, setList] = useState<Applicant[]>([]);
+  const [status, setStatus] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    const q = status ? `?status=${status}` : "";
+    api<{ data: Applicant[] }>(`/ats/employer/applicants${q}`)
+      .then((r) => setList(r.data || []))
+      .catch((e) => setError(e?.body?.error || "Could not load applicants"))
+      .finally(() => setLoading(false));
+  }, [status]);
+
   return (
-    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center">
-      <div className="text-4xl">👥</div>
-      <h1 className="mt-3 text-xl font-bold text-slate-900 dark:text-slate-100">
-        Applicants
-      </h1>
-      <p className="mt-2 text-sm text-slate-500">
-        Coming in the next iteration — browse, filter, and review candidates.
-      </p>
+    <div className="space-y-5">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+            Applicants
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            All candidates across your job posts.
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {STATUS_FILTERS.map((f) => (
+          <button
+            key={f.value || "all"}
+            onClick={() => setStatus(f.value)}
+            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+              status === f.value
+                ? "bg-indigo-600 text-white"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-900/20 p-4 text-sm text-rose-800 dark:text-rose-200">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="text-sm text-slate-500">Loading…</div>
+      ) : list.length === 0 ? (
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-12 text-center">
+          <div className="text-4xl">👤</div>
+          <p className="mt-3 text-sm text-slate-500">
+            No applicants {status ? `in "${status}"` : "yet"}.
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="text-left px-4 py-3">Candidate</th>
+                <th className="text-left px-4 py-3">Job</th>
+                <th className="text-left px-4 py-3">Status</th>
+                <th className="text-left px-4 py-3 hidden sm:table-cell">Applied</th>
+                <th className="text-right px-4 py-3"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+              {list.map((a) => (
+                <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <td className="px-4 py-3">
+                    <div className="font-medium text-slate-900 dark:text-slate-100">
+                      {a.candidate?.name || "—"}
+                    </div>
+                    <div className="text-xs text-slate-500">{a.candidate?.phone}</div>
+                  </td>
+                  <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                    {a.job?.title || "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_BADGE[a.status] || "bg-slate-100 text-slate-700"}`}>
+                      {a.status === "joined" ? `✓ Joined · ${a.payroll_employee_code || ""}` : a.status}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-500 hidden sm:table-cell">
+                    {a.inserted_at ? new Date(a.inserted_at).toLocaleDateString() : "—"}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <Link
+                      href={`/ats/employer/applicants/${a.id}`}
+                      className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      Open →
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

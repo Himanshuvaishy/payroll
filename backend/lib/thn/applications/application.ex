@@ -9,7 +9,7 @@ defmodule Thn.Applications.Application do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
-  @statuses ~w(applied shortlisted interview offered hired rejected withdrawn)
+  @statuses ~w(applied shortlisted interview offered accepted hired joined rejected withdrawn no_show)
 
   schema "thn_applications" do
     field :status, :string, default: "applied"
@@ -18,6 +18,12 @@ defmodule Thn.Applications.Application do
     field :status_updated_at, :utc_datetime
     field :seen_at, :utc_datetime
     field :notes, :string
+    # Phase 4 Hire→Onboard handoff columns. Stamped by
+    # Payroll.AtsBridge.onboard/2 the moment a candidate becomes a
+    # payroll employee.
+    field :payroll_employee_id, :integer
+    field :payroll_employee_code, :string
+    field :joined_at, :utc_datetime
     belongs_to :job, Job
     belongs_to :candidate, User, foreign_key: :candidate_user_id
     belongs_to :status_updated_by, User, foreign_key: :status_updated_by_id
@@ -36,7 +42,10 @@ defmodule Thn.Applications.Application do
       :notes,
       :job_id,
       :candidate_user_id,
-      :status_updated_by_id
+      :status_updated_by_id,
+      :payroll_employee_id,
+      :payroll_employee_code,
+      :joined_at
     ])
     |> validate_required([:job_id, :candidate_user_id])
     |> validate_inclusion(:status, @statuses)

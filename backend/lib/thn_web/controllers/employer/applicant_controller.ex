@@ -113,6 +113,98 @@ defmodule ThnWeb.Employer.ApplicantController do
     end
   end
 
+  @doc """
+  Mark-as-Joined endpoint. Hands a hired/accepted candidate over to
+  payroll via Payroll.AtsBridge.onboard/2 — creates a payroll users +
+  memberships + employees + (optional) salary_structures row, stamps
+  the THN application with `status="joined"` + `payroll_employee_id`,
+  and SMSes the employee an OTP welcome.
+
+  POST /api/ats/employer/applicants/:id/onboard
+    { team: "kitchen", shift: "morning", date_of_joining: "2026-06-06",
+      position: "Commis Chef", salary: "35000",
+      employee_code: "TSH-018"  // optional, auto-suggested if omitted
+      probation_days: 90,        // optional
+      send_welcome_sms: true,    // optional, default true
+      company_id: 1              // optional, defaults to 1
+    }
+
+  Returns the newly-created payroll employee_id + employee_code so the
+  frontend can deep-link to /admin/employees/:id.
+  """
+  def onboard(conn, %{"id" => id} = params) do
+    case Applications.get(id) do
+      nil ->
+        conn |> put_status(404) |> json(%{error: "not_found"})
+
+      a ->
+        guard(conn, a, fn ->
+          opts = %{
+            team: params["team"],
+            shift: params["shift"],
+            date_of_joining: params["date_of_joining"],
+            position: params["position"],
+            salary: params["salary"],
+            employee_code: params["employee_code"],
+            probation_days: params["probation_days"],
+            send_welcome_sms: Map.get(params, "send_welcome_sms", true),
+            company_id: params["company_id"] || 1
+          }
+
+          case Payroll.AtsBridge.onboard(a.id, opts) do
+            {:ok, %Payroll.HR.Employee{} = emp} ->
+              json(conn, %{
+                ok: true,
+                employee: %{
+                  id: emp.id,
+                  employee_code: emp.employee_code,
+                  date_of_joining: emp.date_of_joining,
+                  shift: emp.shift,
+                  status: emp.status
+                }
+              })
+
+            {:error, {:already_joined, eid}} ->
+              conn
+              |> put_status(409)
+              |> json(%{error: "already_joined", existing_employee_id: eid})
+
+            {:error, {:invalid_state, status}} ->
+              conn
+              |> put_status(422)
+              |> json(%{error: "invalid_state", current_status: status,
+                        hint: "Application must be in offered/accepted/hired state before onboarding."})
+
+            {:error, :team_not_found} ->
+              conn
+              |> put_status(422)
+              |> json(%{error: "team_not_found",
+                        hint: "team must match an existing department (Kitchen / Tech / HR / Ops)."})
+
+            {:error, :application_not_found} ->
+              conn |> put_status(404) |> json(%{error: "not_found"})
+
+            {:error, %Ecto.Changeset{} = cs} ->
+              conn |> put_status(422) |> json(%{error: "validation", details: errors(cs)})
+
+            {:error, reason} ->
+              conn |> put_status(422) |> json(%{error: inspect(reason)})
+          end
+        end)
+    end
+  end
+
+  @doc """
+  Auto-suggest the next employee_code (`TSH-NNN`) so the Mark-as-Joined
+  dialog can pre-fill it. Read-only — does not mutate any state.
+
+  GET /api/ats/employer/applicants/preview-employee-code
+  """
+  def preview_employee_code(conn, _params) do
+    next = Payroll.AtsBridge.preview_next_employee_code()
+    json(conn, %{data: %{employee_code: next}})
+  end
+
   defp current_company(conn) do
     user = Guardian.Plug.current_resource(conn)
     case Companies.get_employer_profile_for_user(user.id) do

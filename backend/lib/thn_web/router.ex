@@ -124,9 +124,13 @@ defmodule ThnWeb.Router do
 
     get "/applicants", ApplicantController, :index
     get "/applicants/database", ApplicantController, :database
+    # NOTE: more-specific routes BEFORE :id catch-all
+    get "/applicants/preview-employee-code", ApplicantController, :preview_employee_code
     get "/applicants/:id", ApplicantController, :show
     put "/applicants/:id/status", ApplicantController, :update_status
     put "/applicants/:id/note", ApplicantController, :update_note
+    # Phase 4 Hire→Onboard handoff — see lib/payroll/ats_bridge.ex
+    post "/applicants/:id/onboard", ApplicantController, :onboard
 
     resources "/institutes", InstituteController, only: [:index, :create, :update, :delete]
     post "/institutes/import", InstituteController, :import_bulk

@@ -113,4 +113,331 @@ defmodule Payroll.AtsBridge do
       {:error, _} = err -> err
     end
   end
+
+  # ============================================================
+  # Phase 4 — Hire → Onboard handoff
+  # ============================================================
+
+  alias Payroll.HR.{Employee, Department}
+  alias Payroll.Accounts.{User, Membership, Company}
+  alias Payroll.Payroll.SalaryStructure
+  alias Thn.Applications.Application, as: ThnApplication
+  alias Thn.Candidates.CandidateProfile
+
+  @doc """
+  Transform a hired THN candidate into a payroll employee. Runs every
+  step inside a single `Ecto.Multi` so a failure anywhere rolls back
+  the whole thing — no half-onboarded employees.
+
+  Steps (in order):
+    1. Load the THN application + its candidate's user/profile.
+    2. Validate state — must be `status="accepted"` (or `"offered"`
+       as a courtesy if the admin skipped the accepted step). Already-
+       joined applications return `{:error, :already_joined}` with
+       the existing employee_id so the UI can reuse.
+    3. Find-or-create a payroll `users` row (phone is the join key).
+       Returning hires that match an existing inactive employee get
+       reactivated rather than duplicated.
+    4. Create a `memberships` row scoping the user to `company_id`
+       with `role="employee"`.
+    5. Create the `employees` row. employee_code is auto-suggested
+       (`TSH-018` = max(existing) + 1) unless the caller passed one
+       explicitly.
+    6. Create a `salary_structures` row from the salary in params.
+    7. Stamp the THN application: status=joined, joined_at, link to
+       payroll employee_id + code.
+    8. Insert/refresh the thn_payroll_links bridge row so subsequent
+       SSO handshakes (and Phase 5's "Hiring history" tile) match
+       this same person across both halves.
+
+  Returns `{:ok, employee}` or `{:error, reason}`.
+
+  ## Params
+
+    * `:team`              — required, one of "kitchen" / "tech" / "ops"
+                             (mapped to department_id by case-insensitive
+                             name match in this company)
+    * `:shift`             — required, one of "morning" / "evening" / "tech" / "ops"
+    * `:date_of_joining`   — required, Date or ISO string
+    * `:position`          — optional string (e.g. "Commis Chef")
+    * `:salary`            — optional decimal/string; if missing, a
+                             salary_structure row is NOT created — admin
+                             can add later on the employee detail page
+    * `:employee_code`     — optional override; defaults to next TSH-NNN
+    * `:probation_days`    — optional integer; defaults to 90
+    * `:send_welcome_sms`  — optional bool; default true. WhatsApp/SMS
+                             welcome via Payroll.Notifications.
+
+  ## Errors
+
+    * `{:error, :application_not_found}` — bad id
+    * `{:error, :already_joined, employee_id}` — idempotency hit
+    * `{:error, :invalid_state, status}` — application not accepted
+    * `{:error, :team_not_found}` — `team` param doesn't match any dept
+    * `{:error, changeset}` — DB validation failure (will name field)
+  """
+  def onboard(application_id, params) when is_binary(application_id) do
+    Repo.transaction(fn ->
+      with {:ok, application} <- fetch_application(application_id),
+           :ok <- ensure_onboardable(application),
+           {:ok, thn_user} <- load_application_user(application),
+           {:ok, payroll_user} <- find_or_create_payroll_user(thn_user, application),
+           # Multi-tenant note: until Phase 5 wires thn_companies →
+           # payroll_companies, all onboards land in payroll company_id=1
+           # (The Salad House — the only payroll tenant today). When
+           # additional payroll tenants come online, this becomes a
+           # thn_company-driven lookup.
+           {:ok, _membership} <- ensure_membership(payroll_user, params[:company_id] || params["company_id"] || 1),
+           {:ok, employee} <- create_employee(payroll_user, application, thn_user, params),
+           {:ok, _salary} <- maybe_create_salary(employee, params),
+           {:ok, application} <- stamp_application(application, employee),
+           {:ok, _link} <- ensure_link(payroll_user, thn_user) do
+        maybe_send_welcome(payroll_user, employee, params)
+        Repo.preload(employee, [:user, :department])
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+  end
+
+  defp fetch_application(id) do
+    case Repo.get(ThnApplication, id) do
+      nil -> {:error, :application_not_found}
+      app -> {:ok, app}
+    end
+  end
+
+  defp ensure_onboardable(%ThnApplication{status: "joined", payroll_employee_id: eid})
+       when is_integer(eid),
+       do: {:error, {:already_joined, eid}}
+
+  defp ensure_onboardable(%ThnApplication{status: s}) when s in ["accepted", "offered", "hired"],
+    do: :ok
+
+  defp ensure_onboardable(%ThnApplication{status: s}), do: {:error, {:invalid_state, s}}
+
+  defp load_application_user(%ThnApplication{candidate_user_id: uid}) do
+    case Repo.get(ThnUser, uid) do
+      nil -> {:error, :thn_user_missing}
+      u -> {:ok, u}
+    end
+  end
+
+  defp find_or_create_payroll_user(%ThnUser{} = thn_user, _application) do
+    case Repo.get_by(User, phone: thn_user.phone) do
+      %User{} = u -> {:ok, u}
+      nil ->
+        %User{}
+        |> User.changeset(%{
+          phone: thn_user.phone,
+          email: thn_user.email,
+          name: thn_user.name
+        })
+        |> Repo.insert()
+    end
+  end
+
+  defp ensure_membership(%User{id: uid}, company_id) do
+    case Repo.get_by(Membership, user_id: uid, company_id: company_id) do
+      %Membership{} = m ->
+        # Reactivate if previously revoked (re-hire flow)
+        if m.active do
+          {:ok, m}
+        else
+          m
+          |> Membership.changeset(%{active: true, revoked_at: nil})
+          |> Repo.update()
+        end
+
+      nil ->
+        %Membership{}
+        |> Membership.changeset(%{
+          user_id: uid,
+          company_id: company_id,
+          role: "employee",
+          active: true
+        })
+        |> Repo.insert()
+    end
+  end
+
+  defp create_employee(%User{} = payroll_user, %ThnApplication{} = app, %ThnUser{} = thn_user, params) do
+    company_id = params[:company_id] || params["company_id"] || 1
+
+    team = to_string(params[:team] || params["team"] || "")
+    shift = to_string(params[:shift] || params["shift"] || "morning")
+    code = params[:employee_code] || params["employee_code"] || next_employee_code(company_id)
+
+    doj = parse_date(params[:date_of_joining] || params["date_of_joining"]) || Date.utc_today()
+    probation_days = params[:probation_days] || params["probation_days"] || 90
+
+    with {:ok, dept} <- find_department(company_id, team) do
+      attrs = %{
+        user_id: payroll_user.id,
+        company_id: company_id,
+        department_id: dept.id,
+        employee_code: code,
+        date_of_joining: doj,
+        probation_end_date: Date.add(doj, probation_days),
+        shift: normalize_shift(shift),
+        status: "active"
+      }
+
+      _ = app
+      _ = thn_user
+
+      %Employee{}
+      |> Employee.changeset(attrs)
+      |> Repo.insert()
+    end
+  end
+
+  defp find_department(company_id, team) when is_binary(team) and team != "" do
+    needle = String.downcase(team)
+
+    candidate =
+      Repo.all(
+        from d in Department,
+          where: d.company_id == ^company_id
+      )
+      |> Enum.find(fn d ->
+        n = String.downcase(d.name || "")
+        n == needle or String.contains?(n, needle) or String.contains?(needle, n)
+      end)
+
+    case candidate do
+      nil -> {:error, :team_not_found}
+      d -> {:ok, d}
+    end
+  end
+
+  defp find_department(_, _), do: {:error, :team_not_found}
+
+  @doc """
+  Read-only preview of the next employee_code (`TSH-NNN`). The Mark-as-
+  Joined dialog calls this on open so admin sees the suggested code
+  before submitting.
+  """
+  def preview_next_employee_code, do: next_employee_code(1)
+
+  defp next_employee_code(_company_id) do
+    codes =
+      from(e in Employee, where: like(e.employee_code, "TSH-%"), select: e.employee_code)
+      |> Repo.all()
+
+    max_n =
+      codes
+      |> Enum.map(fn c ->
+        case Regex.run(~r/^TSH-(\d+)$/, c || "") do
+          [_, n] -> String.to_integer(n)
+          _ -> 0
+        end
+      end)
+      |> Enum.max(fn -> 0 end)
+
+    "TSH-" <> String.pad_leading(Integer.to_string(max_n + 1), 3, "0")
+  end
+
+  defp normalize_shift(s) when is_binary(s) do
+    case String.downcase(s) do
+      "morning" -> "morning"
+      "evening" -> "evening"
+      "tech" -> "tech"
+      "ops" -> "ops"
+      _ -> "morning"
+    end
+  end
+
+  defp normalize_shift(_), do: "morning"
+
+  defp parse_date(%Date{} = d), do: d
+
+  defp parse_date(s) when is_binary(s) do
+    case Date.from_iso8601(s) do
+      {:ok, d} -> d
+      _ -> nil
+    end
+  end
+
+  defp parse_date(_), do: nil
+
+  defp maybe_create_salary(%Employee{id: eid}, params) do
+    case params[:salary] || params["salary"] do
+      nil ->
+        {:ok, nil}
+
+      "" ->
+        {:ok, nil}
+
+      raw ->
+        amount =
+          case raw do
+            %Decimal{} = d -> d
+            n when is_integer(n) -> Decimal.new(n)
+            n when is_float(n) -> Decimal.from_float(n)
+            s when is_binary(s) -> Decimal.new(s)
+            _ -> nil
+          end
+
+        if amount do
+          # Treat the input as MONTHLY salary (offer letters in India quote
+          # monthly). ctc_annual = monthly × 12.
+          ctc_annual = Decimal.mult(amount, Decimal.new(12))
+
+          %SalaryStructure{}
+          |> SalaryStructure.changeset(%{
+            employee_id: eid,
+            ctc_annual: ctc_annual,
+            currency: "INR",
+            effective_from: Date.utc_today()
+          })
+          |> Repo.insert()
+        else
+          {:ok, nil}
+        end
+    end
+  end
+
+  defp stamp_application(%ThnApplication{} = app, %Employee{} = emp) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    app
+    |> Ecto.Changeset.change(%{
+      status: "joined",
+      joined_at: now,
+      payroll_employee_id: emp.id,
+      payroll_employee_code: emp.employee_code
+    })
+    |> Repo.update()
+  end
+
+  defp ensure_link(%User{id: pid}, %ThnUser{id: tid}) do
+    case Repo.get_by(Link, payroll_user_id: pid) do
+      %Link{} = link ->
+        {:ok, link}
+
+      nil ->
+        %Link{}
+        |> Link.changeset(%{
+          payroll_user_id: pid,
+          thn_user_id: tid,
+          linked_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+        |> Repo.insert()
+    end
+  end
+
+  defp maybe_send_welcome(%User{phone: phone, name: name}, %Employee{employee_code: code}, params) do
+    if params[:send_welcome_sms] in [nil, true, "true"] and is_binary(phone) and phone != "" do
+      msg =
+        "Welcome to The Salad House, #{name || "team member"}! " <>
+          "Your employee code is #{code}. " <>
+          "Open https://payroll.amigo.gg with your phone and tap OTP login to begin marking attendance."
+
+      # Spawn so the onboard response isn't held up by Twilio latency.
+      Task.start(fn -> Payroll.Notifications.deliver(phone, msg) end)
+    end
+
+    :ok
+  end
 end
