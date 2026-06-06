@@ -617,11 +617,28 @@ defmodule Payroll.Dashboard do
       # WITHOUT a check-in and WITHOUT a leave default to "worked"
       # — Himanshu's request: if he didn't take leave, he was at
       # work, even if he forgot to open the app.
+      #
+      # EXCLUDE days that also have an approved leave — leave wins.
+      # Without this, a single day with BOTH an admin-absent mark
+      # AND an approved leave gets debited twice (once via
+      # leaves_taken, once via days_absent), so days_worked silently
+      # loses an extra day per such double-charged day. Repro:
+      # Himanshu 2026-06-05 (admin marked absent + OTH leave both
+      # for the same date) → days_worked 31 instead of 32.
       days_absent =
-        from(l in AttendanceLog,
+        from(l in AttendanceLog, as: :log,
           where:
             l.employee_id == ^employee.id and l.work_date >= ^joining and
-              l.work_date <= ^today and l.review_status == "absent",
+              l.work_date <= ^today and l.review_status == "absent" and
+              not exists(
+                from r in LeaveRequest,
+                  where:
+                    r.employee_id == parent_as(:log).employee_id and
+                      r.status == "approved" and
+                      r.start_date <= parent_as(:log).work_date and
+                      r.end_date >= parent_as(:log).work_date,
+                  select: 1
+              ),
           select: count(l.id, :distinct)
         )
         |> Repo.one()

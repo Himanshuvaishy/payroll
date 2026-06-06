@@ -982,6 +982,19 @@ defmodule Payroll.Attendance do
           # 1. Attendance log is authoritative
           l && l.review_status == "approved" -> {"present", "log"}
           l && l.review_status == "half_day" -> {"half_day", "log"}
+          # Admin-absent + approved leave on the same date → the leave
+          # wins. Without this short-circuit, the grid showed "❌
+          # Absent (log)" for Himanshu 2026-06-05 even though OTH leave
+          # was approved for that day. The leave branch below (line
+          # 1005) would have rendered "absent (leave)" but the log
+          # branch fires first. Half-day leave still renders as half.
+          l && l.review_status == "absent" && r && r.status == "approved" &&
+              Decimal.compare(r.days || Decimal.new(0), Decimal.new("0.5")) == :eq ->
+            {"half_day", "leave"}
+
+          l && l.review_status == "absent" && r && r.status == "approved" ->
+            {"absent", "leave"}
+
           l && l.review_status == "absent" -> {"absent", "log"}
           l && l.review_status == "pending" -> {"pending_review", "log"}
 
@@ -2135,7 +2148,34 @@ defmodule Payroll.Attendance do
 
       days_worked = Enum.count(emp_logs, &(&1.review_status == "approved"))
       half_days = Enum.count(emp_logs, &(&1.review_status == "half_day"))
-      absences = Enum.count(emp_logs, &(&1.review_status == "absent"))
+
+      # Build a set of work_dates covered by an approved leave (any
+      # leave touching the [from, to] window). An admin-absent log on
+      # a day that ALSO has an approved leave is folded under leaves
+      # — counting it under absences AND leaves would double-deduct
+      # the same day from net working days. Same rule the dashboard
+      # lifetime tile + employee_controller's This Month tile use.
+      approved_leave_dates_in_period =
+        emp_leaves
+        |> Enum.flat_map(fn r ->
+          if r.status == "approved" do
+            lo = if Date.compare(r.start_date, from) == :lt, do: from, else: r.start_date
+            hi = if Date.compare(r.end_date, to) == :gt, do: to, else: r.end_date
+
+            if Date.compare(lo, hi) != :gt,
+              do: Date.range(lo, hi) |> Enum.to_list(),
+              else: []
+          else
+            []
+          end
+        end)
+        |> MapSet.new()
+
+      absences =
+        Enum.count(emp_logs, fn l ->
+          l.review_status == "absent" and
+            not MapSet.member?(approved_leave_dates_in_period, l.work_date)
+        end)
 
       # Clamp the leave window to MIN(period_end, today_IST) so the
       # downloadable PDF / CSV / HTML summary never inflates the
