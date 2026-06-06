@@ -46,7 +46,9 @@ export function ModeToggle() {
   }
 
   function switchToPayroll() {
-    router.push("/admin/dashboard");
+    // Payroll's main landing is /dashboard (sidebar's first item).
+    // /admin/* are sub-pages; the dashboard itself lives at root level.
+    router.push("/dashboard");
   }
 
   return (

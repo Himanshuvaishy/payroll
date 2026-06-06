@@ -32,7 +32,7 @@ export default function AtsLayout({ children }: { children: React.ReactNode }) {
     // the easiest recovery is to bounce back and let the ModeToggle
     // re-handshake on the next click.
     if (!getAtsToken()) {
-      router.replace("/admin/dashboard");
+      router.replace("/dashboard");
     }
   }, [router]);
 
