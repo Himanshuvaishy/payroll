@@ -1,4 +1,8 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:4100/api/v1";
+// ATS endpoints live on the same Phoenix host but under /api/ats/*
+// (mounted via PayrollWeb.Router's `forward "/api/ats", ThnWeb.Router`).
+// Derived from API_BASE by replacing the trailing /api/v1 segment.
+const ATS_API_BASE = API_BASE.replace(/\/api\/v1\/?$/, "/api/ats");
 
 // Turn `%{errors: %{phone: ["is already...", "..."]}}` into a single
 // human sentence. Returns null if the shape doesn't match so the caller
@@ -30,6 +34,10 @@ function flattenChangesetErrors(maybeErrors: unknown): string | null {
 
 const TOKEN_KEY = "payroll_token";
 const COMPANY_KEY = "payroll_company_slug";
+// ATS (THN) — minted by /api/v1/ats/sso-handoff when the user clicks
+// the ModeToggle pill. Sent as Authorization: Bearer on /api/ats/*
+// calls only; never on /api/v1/* calls. Cleared on sign-out.
+const ATS_TOKEN_KEY = "ats_token";
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -43,6 +51,20 @@ export function setToken(token: string) {
 export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(COMPANY_KEY);
+  localStorage.removeItem(ATS_TOKEN_KEY);
+}
+
+export function getAtsToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(ATS_TOKEN_KEY);
+}
+
+export function setAtsToken(token: string) {
+  localStorage.setItem(ATS_TOKEN_KEY, token);
+}
+
+export function clearAtsToken() {
+  localStorage.removeItem(ATS_TOKEN_KEY);
 }
 
 export function getCompanySlug(): string | null {
@@ -87,13 +109,25 @@ export async function api<T = unknown>(
   }
 
   if (auth) {
-    const token = getToken();
+    // ATS routes (Phoenix mounts /api/ats/* via ThnWeb.Router) need
+    // the Guardian JWT minted by the SSO handoff. Payroll's
+    // /api/v1/* routes still use the Phoenix.Token. The right token
+    // is chosen by URL prefix.
+    const isAtsPath = path.startsWith("/ats/") || path.startsWith("ats/");
+    const token = isAtsPath ? getAtsToken() : getToken();
     if (token) headers["Authorization"] = `Bearer ${token}`;
     const slug = getCompanySlug();
     if (slug) headers["X-Company-Slug"] = slug;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  // ATS endpoints get routed to ATS_API_BASE; leading "/ats" is the
+  // route-group prefix the api client uses, distinct from the URL
+  // path on the wire (which lives under /api/ats/*).
+  const isAtsPath = path.startsWith("/ats/") || path.startsWith("ats/");
+  const base = isAtsPath ? ATS_API_BASE : API_BASE;
+  const effectivePath = isAtsPath ? path.replace(/^\/?ats\//, "/") : path;
+
+  const res = await fetch(`${base}${effectivePath}`, {
     method,
     headers,
     body: !body ? undefined : isFormData ? (body as FormData) : JSON.stringify(body),

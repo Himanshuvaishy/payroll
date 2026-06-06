@@ -8,6 +8,7 @@ import { api, setCompanySlug } from "@/lib/api";
 import { LanguageSwitcher, useT } from "@/lib/i18n";
 import { NotificationBell } from "@/components/notifications";
 import { ThemeToggleButton } from "@/components/theme-toggle";
+import { ModeToggle } from "@/components/mode-toggle";
 
 type ApprovalsSummary = {
   total: number;
@@ -498,6 +499,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             </div>
 
             <div className="flex items-center gap-2">
+              {/* ATS toggle pill — switches between /admin/* (payroll)
+                  and /ats/* (applicant tracker). Hidden on mobile to
+                  save space; tap-to-open via the company menu instead. */}
+              <div className="hidden sm:block">
+                <ModeToggle />
+              </div>
               <ThemeToggleButton />
               <NotificationBell />
               <UserMenu />

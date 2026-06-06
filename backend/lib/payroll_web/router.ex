@@ -88,6 +88,11 @@ defmodule PayrollWeb.Router do
   scope "/api/v1", PayrollWeb do
     pipe_through [:api, :authenticated]
 
+    # ── ATS Single-Sign-On bridge ──────────────────────────────────
+    # Called by the ModeToggle pill in the topbar. Returns a Guardian
+    # JWT scoped to /api/ats/*. See lib/payroll/ats_bridge.ex.
+    post "/ats/sso-handoff", AtsHandshakeController, :handoff
+
     get "/me", AuthController, :me
     patch "/me", AuthController, :update_me
     put "/me", AuthController, :update_me
