@@ -649,40 +649,55 @@ class _KioskScreenState extends State<KioskScreen> {
       context: context,
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, set) {
+          // Pad the dialog up by the on-screen keyboard height so the
+          // text-field + Submit button never get hidden when the user
+          // taps to type. Same fix as the per-user attendance dialog.
+          final kb = MediaQuery.of(ctx).viewInsets.bottom;
           return AlertDialog(
             backgroundColor: context.pBg,
             title: Text(
               dialogTitle,
               style: const TextStyle(color: kAmber, fontSize: 14),
             ),
-            content: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(
-                dialogIntro,
-                style: TextStyle(color: context.pSubText, fontSize: 12),
+            insetPadding: EdgeInsets.fromLTRB(16, 24, 16, 24 + kb),
+            contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            content: SizedBox(
+              width: 380,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(
+                    dialogIntro,
+                    style: TextStyle(color: context.pSubText, fontSize: 12),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: chips.map((c) {
+                      final active = c == selected;
+                      return ChoiceChip(
+                        label: Text(c, style: const TextStyle(fontSize: 11)),
+                        selected: active,
+                        onSelected: (_) => set(() => selected = c),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    maxLines: 2,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) => set(() {}),
+                    onEditingComplete: () => FocusScope.of(ctx).unfocus(),
+                    decoration: InputDecoration(
+                      hintText: selected == 'Other'
+                          ? 'Tell us more *'
+                          : 'Add a note',
+                    ),
+                  ),
+                ]),
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: chips.map((c) {
-                  final active = c == selected;
-                  return ChoiceChip(
-                    label: Text(c, style: const TextStyle(fontSize: 11)),
-                    selected: active,
-                    onSelected: (_) => set(() => selected = c),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ctrl,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  hintText:
-                      selected == 'Other' ? 'Tell us more *' : 'Add a note',
-                ),
-              ),
-            ]),
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, null),

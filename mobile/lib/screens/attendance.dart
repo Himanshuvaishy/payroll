@@ -897,51 +897,75 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                       'Tell us why you\'re leaving early — your manager will be notified.'
                   : "Tell us why you're leaving early — your manager will be notified.")
               : "You're past your shift window. Add a reason — admin will review.";
+          // viewInsets.bottom = the on-screen keyboard's height (0 when
+          // the keyboard is hidden). Using it as bottom padding shifts
+          // the dialog content above the keyboard so the Submit button
+          // + text field never get hidden when the user taps the field
+          // to type. Repro: Himanshu 2026-06-08 — "testing" typed into
+          // the field, keyboard popped up, Submit button disappeared
+          // beneath the keyboard until the user dismissed it manually.
+          final kb = MediaQuery.of(ctx).viewInsets.bottom;
           return AlertDialog(
             backgroundColor: context.pBg,
             title: Text(title, style: const TextStyle(color: kAmber)),
+            // Tighter side padding + flexible vertical so the dialog
+            // can grow taller / scroll instead of clipping content.
+            insetPadding: EdgeInsets.fromLTRB(16, 24, 16, 24 + kb),
+            contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
             content: SizedBox(
-              width: 360,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(intro,
-                    style: TextStyle(color: context.pSubText, fontSize: 12)),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: chips.map((c) {
-                    final active = c == selected;
-                    return ChoiceChip(
-                      label: Text(c, style: const TextStyle(fontSize: 11)),
-                      selected: active,
-                      onSelected: (_) => set(() => selected = c),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: ctrl,
-                  maxLines: 2,
-                  onChanged: (_) => set(() {}),
-                  decoration: InputDecoration(
-                    hintText: selected == 'Other'
-                        ? 'Tell us more (required)'
-                        : 'Add a note (optional)',
-                    errorText:
-                        otherEmpty ? 'Required when "Other" is picked' : null,
+              // 380 caps the width on tablets; on phones the dialog's
+              // own width constraint clamps to viewport - insetPadding.
+              width: 380,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(intro,
+                      style: TextStyle(color: context.pSubText, fontSize: 12)),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: chips.map((c) {
+                      final active = c == selected;
+                      return ChoiceChip(
+                        label: Text(c, style: const TextStyle(fontSize: 11)),
+                        selected: active,
+                        onSelected: (_) => set(() => selected = c),
+                      );
+                    }).toList(),
                   ),
-                ),
-                if (!canSubmit) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    selected == null
-                        ? 'Tap a reason chip to continue'
-                        : 'Please add details for "Other"',
-                    style: const TextStyle(
-                        color: kAmber, fontSize: 11, fontStyle: FontStyle.italic),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    maxLines: 2,
+                    // textInputAction.done + autofocus-managed so the
+                    // keyboard's Done key dismisses cleanly rather than
+                    // leaving the field focused after submit.
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) => set(() {}),
+                    onEditingComplete: () => FocusScope.of(ctx).unfocus(),
+                    decoration: InputDecoration(
+                      hintText: selected == 'Other'
+                          ? 'Tell us more (required)'
+                          : 'Add a note (optional)',
+                      errorText: otherEmpty
+                          ? 'Required when "Other" is picked'
+                          : null,
+                    ),
                   ),
-                ],
-              ]),
+                  if (!canSubmit) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      selected == null
+                          ? 'Tap a reason chip to continue'
+                          : 'Please add details for "Other"',
+                      style: const TextStyle(
+                          color: kAmber,
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic),
+                    ),
+                  ],
+                ]),
+              ),
             ),
             actions: [
               TextButton(
