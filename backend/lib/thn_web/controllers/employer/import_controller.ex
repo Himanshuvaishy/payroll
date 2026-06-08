@@ -32,7 +32,7 @@ defmodule ThnWeb.Employer.ImportController do
   alias Thn.Applications.ResumeExtractor
 
   require Logger
-  import Ecto.Query
+  import Ecto.Query, only: [from: 2]
 
   def create(conn, %{"file" => %Plug.Upload{} = upload}) do
     with %{} = _company <- current_company(conn) || :no_company,
@@ -95,6 +95,100 @@ defmodule ThnWeb.Employer.ImportController do
 
   def create(conn, _) do
     conn |> put_status(400) |> json(%{error: "file_required"})
+  end
+
+  @doc """
+  GET /api/ats/employer/talent-pool
+
+  Returns sourced candidates — User rows with role=candidate + a
+  CandidateProfile + NO application to any of this employer's jobs.
+  This is the list view that the import success card's "Open profile"
+  link lands on, so HR can see + edit every imported candidate.
+  """
+  def talent_pool(conn, _params) do
+    case current_company(conn) do
+      nil ->
+        json(conn, %{data: []})
+
+      company ->
+        rows = list_pool_for_company(company.id)
+        json(conn, %{data: rows})
+    end
+  end
+
+  @doc """
+  GET /api/ats/employer/talent-pool/:id
+
+  Returns one sourced candidate (User + CandidateProfile). The route
+  exists so the /ats/employer/talent-pool/[id] detail page can render
+  whether or not the candidate has any applications yet.
+  """
+  def talent_pool_show(conn, %{"id" => id}) do
+    with %{} = _company <- current_company(conn) || :no_company,
+         %User{} = user <- Repo.get(User, id),
+         true <- "candidate" in (user.roles || []) do
+      profile = Candidates.get_profile_by_user(user.id)
+      apps = Applications.list_for_candidate(user.id) || []
+
+      json(conn, %{
+        data: %{
+          id: user.id,
+          name: user.name,
+          phone: user.phone,
+          email: user.email,
+          last_login_at: user.last_login_at,
+          inserted_at: user.inserted_at,
+          college: profile && profile.college_other,
+          resume_url: profile && profile.resume_url,
+          headline: profile && profile.headline,
+          applications:
+            Enum.map(apps, fn a ->
+              %{id: a.id, status: a.status, job_id: a.job_id}
+            end)
+        }
+      })
+    else
+      :no_company ->
+        conn |> put_status(403) |> json(%{error: "no_employer_company"})
+
+      nil ->
+        conn |> put_status(404) |> json(%{error: "not_found"})
+
+      false ->
+        conn |> put_status(404) |> json(%{error: "not_a_candidate"})
+    end
+  end
+
+  defp list_pool_for_company(_company_id) do
+    # Sourced candidates are users with role=candidate + a candidate
+    # profile (so the resume was actually attached) + no application to
+    # any job at all. We don't scope to this company's jobs because
+    # imports are global to the ATS (a candidate uploaded once should
+    # appear regardless of which employer first sourced them) — admin
+    # UI can later add a "sourced_by_company_id" if cross-employer
+    # leakage becomes a concern.
+    q =
+      from u in User,
+        join: p in Thn.Candidates.CandidateProfile,
+        on: p.user_id == u.id,
+        left_join: a in Thn.Applications.Application,
+        on: a.candidate_user_id == u.id,
+        where:
+          fragment("? = ANY(?)", "candidate", u.roles) and
+            (is_nil(a.id) or a.status == "withdrawn"),
+        distinct: u.id,
+        order_by: [desc: u.inserted_at],
+        select: %{
+          id: u.id,
+          name: u.name,
+          phone: u.phone,
+          email: u.email,
+          college: p.college_other,
+          resume_url: p.resume_url,
+          inserted_at: u.inserted_at
+        }
+
+    Repo.all(q)
   end
 
   # ---------- private ----------

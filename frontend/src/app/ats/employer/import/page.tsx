@@ -325,7 +325,7 @@ export default function ImportResumesPage() {
                 )}
                 {f.kind === "ok" && (
                   <Link
-                    href={`/ats/employer/applicants?candidate=${f.candidate.id}`}
+                    href={`/ats/employer/talent-pool/${f.candidate.id}`}
                     className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
                   >
                     Open profile →

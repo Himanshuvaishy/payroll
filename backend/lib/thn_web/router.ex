@@ -129,6 +129,11 @@ defmodule ThnWeb.Router do
     # User + Profile with the file attached. No application row created
     # (sits in talent pool until pushed to a job's pipeline).
     post "/applicants/import-resume", ImportController, :create
+    # Talent pool — list view + detail view of every imported candidate
+    # that hasn't been added to a job yet. The import success card
+    # links to /talent-pool/:id so HR can verify what landed.
+    get "/talent-pool", ImportController, :talent_pool
+    get "/talent-pool/:id", ImportController, :talent_pool_show
     # NOTE: more-specific routes BEFORE :id catch-all
     get "/applicants/preview-employee-code", ApplicantController, :preview_employee_code
     get "/applicants/:id", ApplicantController, :show

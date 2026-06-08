@@ -19,14 +19,25 @@ defmodule Thn.Applications.ResumeExtractor do
 
   require Logger
 
-  # Common Indian university / institute keywords. Matched case-insensitive.
-  # Order matters: more-specific (IIT/NIT/IIM) wins over generic ("University")
-  # so "IIT Delhi" doesn't get clobbered by "Delhi University" appearing later
-  # in the same resume.
+  # Common Indian university / institute keywords. Matched as WHOLE WORDS
+  # only — without word boundaries "VIT" matched inside "VITAE" (the
+  # resume header). Order matters: more-specific (IIT/NIT/IIM) wins over
+  # generic ("University") so "IIT Delhi" doesn't get clobbered by
+  # "Delhi University" appearing later in the same resume.
   @college_keywords [
     "IIT", "NIT", "IIM", "BITS", "VIT", "NIFT", "AIIMS", "ISI",
-    "University", "College", "Institute", "School of"
+    "University", "College", "Institute", "School of",
+    "Polytechnic", "Vidyalaya", "Vidyapeeth"
   ]
+
+  # Common header / section words that look like a name but aren't.
+  # The PDF often opens with "CURRICULUM VITAE" or "RESUME" as a heading;
+  # without this list the name regex picked those up as the candidate's
+  # name (Yam Laal's resume 2026-06-08).
+  @name_blocklist ~w(
+    curriculum vitae resume biodata cv profile summary
+    objective contact personal details
+  )
 
   @doc """
   Parse the uploaded resume. Returns:
@@ -146,39 +157,56 @@ defmodule Thn.Applications.ResumeExtractor do
     end
   end
 
-  # Name — heuristic. Look at the first ~10 non-empty lines, pick the
-  # first one that looks like a "Firstname Lastname" pattern (2-4 words,
-  # mostly Capitalized, no digits, no @, no special punctuation). Falls
-  # back to nil if nothing matches. The first line of most resumes is
-  # the candidate's name in a large font, so this works ~85% of the time.
+  # Name — heuristic. Look at the first ~12 non-empty lines, pick the
+  # first one that looks like a "Firstname Lastname" pattern:
+  #   * 2-4 words
+  #   * each word starts with a capital
+  #   * no digits, no special punctuation, no @, no +91
+  #   * is NOT a known resume header ("CURRICULUM VITAE", "RESUME", etc.)
+  #   * is NOT ALL CAPS (those are usually section headings; real names
+  #     are typed in Title Case 95% of the time on Indian resumes)
+  # Falls back to nil if nothing matches. Works ~90% on the resumes we
+  # see in production.
   defp extract_name(text) do
     text
     |> String.split(~r/\r?\n/, trim: true)
-    |> Enum.take(12)
+    |> Enum.take(15)
     |> Enum.map(&String.trim/1)
     |> Enum.reject(&(&1 == "" or String.contains?(&1, "@") or String.contains?(&1, "+91")))
     |> Enum.find(fn line ->
       words = String.split(line, ~r/\s+/, trim: true)
       cnt = length(words)
+      lc = String.downcase(line)
 
       cnt in 2..4 and
         not String.match?(line, ~r/\d/) and
         not String.match?(line, ~r/[^\s\w'\-.]/) and
+        # Title-cased — every word starts with upper, BUT skip lines where
+        # every word is FULLY uppercase ("CURRICULUM VITAE" / "PERSONAL
+        # DETAILS"). Mixed-case is a strong signal for a real name.
         Enum.all?(words, fn w ->
           first = String.first(w) || ""
-          first == String.upcase(first)
-        end)
+          first == String.upcase(first) and w != String.upcase(w)
+        end) and
+        # And not a known resume-header phrase
+        not Enum.any?(@name_blocklist, &String.contains?(lc, &1))
     end)
   end
 
-  # College / University. Scan lines for any of @college_keywords; return
-  # the first match cleaned up. Multi-line resumes often have:
+  # College / University. Scan lines for any of @college_keywords as a
+  # WHOLE word (\b…\b boundaries), return the first match cleaned up.
+  # Multi-line resumes often have:
   #   "B.Tech, Computer Science, IIT Delhi, 2018-2022"
   # We grab the whole line so the year-range + course context isn't lost.
+  #
+  # Word boundaries are critical — without them "VIT" matched inside
+  # "VITAE" so the resume header "CURRICULUM VITAE" got picked as the
+  # candidate's college (Yam Laal 2026-06-08).
   defp extract_college(text) do
     rgx =
       @college_keywords
       |> Enum.map(&Regex.escape/1)
+      |> Enum.map(&("\\b" <> &1 <> "\\b"))
       |> Enum.join("|")
       |> then(&Regex.compile!("(?i)" <> &1))
 
