@@ -28,6 +28,32 @@ export default function ApplicantDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [showDialog, setShowDialog] = useState(false);
 
+  // Edit / delete CRUD state. Edit mode swaps the read-only header
+  // into an inline form; delete shows a confirm dialog before
+  // soft-deleting (status="withdrawn") the application.
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editStatus, setEditStatus] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const STATUS_OPTIONS = [
+    "applied",
+    "shortlisted",
+    "interview",
+    "offered",
+    "accepted",
+    "hired",
+    "joined",
+    "rejected",
+    "no_show",
+    "withdrawn",
+  ];
+
   async function reload() {
     setLoading(true);
     try {
@@ -47,6 +73,87 @@ export default function ApplicantDetailPage() {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.id]);
+
+  // When entering edit mode, seed the form fields from the current row.
+  function openEdit() {
+    if (!applicant) return;
+    setEditName(applicant.candidate?.name || "");
+    setEditPhone(applicant.candidate?.phone || "");
+    setEditEmail(applicant.candidate?.email || "");
+    setEditStatus(applicant.status);
+    setEditNotes(applicant.notes || "");
+    setEditing(true);
+  }
+
+  // Save: parallelize candidate-patch + status-change + notes-change
+  // since they hit different endpoints. Any single failure surfaces an
+  // error and keeps edit mode open so the user can retry / fix.
+  async function saveEdit() {
+    if (!applicant) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const requests: Promise<unknown>[] = [];
+
+      // Candidate fields — patch if any changed
+      const cFieldsChanged =
+        editName !== (applicant.candidate?.name || "") ||
+        editPhone !== (applicant.candidate?.phone || "") ||
+        editEmail !== (applicant.candidate?.email || "");
+      if (cFieldsChanged && applicant.candidate?.id) {
+        requests.push(
+          api(`/ats/employer/candidates/${applicant.candidate.id}`, {
+            method: "PUT",
+            body: { name: editName, phone: editPhone, email: editEmail },
+          })
+        );
+      }
+
+      // Status change — only if it actually differs.
+      if (editStatus !== applicant.status) {
+        requests.push(
+          api(`/ats/employer/applicants/${applicant.id}/status`, {
+            method: "PUT",
+            body: { status: editStatus },
+          })
+        );
+      }
+
+      // Notes — only if changed.
+      if (editNotes !== (applicant.notes || "")) {
+        requests.push(
+          api(`/ats/employer/applicants/${applicant.id}/note`, {
+            method: "PUT",
+            body: { notes: editNotes },
+          })
+        );
+      }
+
+      await Promise.all(requests);
+      setEditing(false);
+      await reload();
+    } catch (e: unknown) {
+      const err = e as { body?: { error?: string }; message?: string };
+      setError(err?.body?.error || err?.message || "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deleteApplication() {
+    if (!applicant) return;
+    setDeleting(true);
+    try {
+      await api(`/ats/employer/applicants/${applicant.id}`, { method: "DELETE" });
+      router.push("/ats/employer/applicants");
+    } catch (e: unknown) {
+      const err = e as { body?: { error?: string }; message?: string };
+      setError(err?.body?.error || err?.message || "Delete failed");
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   if (loading && !applicant) return <div className="text-sm text-slate-500">Loading…</div>;
   if (error || !applicant) {
@@ -74,52 +181,177 @@ export default function ApplicantDetailPage() {
       </Link>
 
       <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
-        <div className="flex items-start justify-between flex-wrap gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-              {a.candidate?.name || "—"}
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              {a.candidate?.phone} · {a.candidate?.email || "no email"}
-            </p>
-            <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
-              Applied for <strong>{a.job?.title || "—"}</strong>
-              {a.inserted_at && ` on ${new Date(a.inserted_at).toLocaleDateString()}`}
-            </p>
-          </div>
-          <span
-            className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${
-              alreadyJoined
-                ? "bg-emerald-600 text-white"
-                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
-            }`}
-          >
-            {alreadyJoined ? `✓ Joined · ${a.payroll_employee_code || ""}` : a.status}
-          </span>
-        </div>
-
-        {a.cover_letter && (
-          <div className="mt-4">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Cover letter
+        {editing ? (
+          // ── Edit mode ──
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                Edit candidate
+              </h2>
+              <button
+                onClick={() => setEditing(false)}
+                disabled={saving}
+                className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 disabled:opacity-50"
+              >
+                Cancel
+              </button>
             </div>
-            <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
-              {a.cover_letter}
-            </p>
-          </div>
-        )}
-
-        {a.notes && (
-          <div className="mt-4">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Notes
+            <div className="grid gap-3 sm:grid-cols-2">
+              <EditField label="Name" value={editName} onChange={setEditName} />
+              <EditField label="Phone" value={editPhone} onChange={setEditPhone} placeholder="+91…" />
+              <EditField label="Email" value={editEmail} onChange={setEditEmail} type="email" span2 />
+              <label className="block sm:col-span-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Status
+                </span>
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                >
+                  {STATUS_OPTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Notes
+                </span>
+                <textarea
+                  rows={3}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Internal notes — interview feedback, references, etc."
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                />
+              </label>
             </div>
-            <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
-              {a.notes}
-            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={saveEdit}
+                disabled={saving}
+                className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+              >
+                {saving ? "Saving…" : "Save changes"}
+              </button>
+              <button
+                onClick={() => setEditing(false)}
+                disabled={saving}
+                className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
+        ) : (
+          // ── View mode ──
+          <>
+            <div className="flex items-start justify-between flex-wrap gap-3">
+              <div className="min-w-0">
+                <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                  {a.candidate?.name || "—"}
+                </h1>
+                <p className="mt-1 text-sm text-slate-500">
+                  {a.candidate?.phone} · {a.candidate?.email || "no email"}
+                </p>
+                <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
+                  Applied for <strong>{a.job?.title || "—"}</strong>
+                  {a.inserted_at && ` on ${new Date(a.inserted_at).toLocaleDateString()}`}
+                </p>
+              </div>
+              <div className="flex flex-col items-end gap-2">
+                <span
+                  className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${
+                    alreadyJoined
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                  }`}
+                >
+                  {alreadyJoined ? `✓ Joined · ${a.payroll_employee_code || ""}` : a.status}
+                </span>
+                <div className="flex items-center gap-2 text-xs">
+                  <button
+                    onClick={openEdit}
+                    disabled={alreadyJoined}
+                    className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+                    title={alreadyJoined ? "Onboarded — edit via /admin/employees" : undefined}
+                  >
+                    ✏️ Edit
+                  </button>
+                  <button
+                    onClick={() => setConfirmDelete(true)}
+                    disabled={alreadyJoined}
+                    className="rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-3 py-1.5 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30 disabled:opacity-50"
+                    title={alreadyJoined ? "Already joined — cannot delete" : "Remove from this job's pipeline"}
+                  >
+                    🗑 Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {a.cover_letter && (
+              <div className="mt-4">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Cover letter
+                </div>
+                <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                  {a.cover_letter}
+                </p>
+              </div>
+            )}
+
+            {a.notes && (
+              <div className="mt-4">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Notes
+                </div>
+                <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                  {a.notes}
+                </p>
+              </div>
+            )}
+          </>
         )}
       </div>
+
+      {/* Delete-confirm overlay. Soft-delete: flips status to
+          "withdrawn" so the row drops off active lists but stays
+          for audit. */}
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              Remove from pipeline?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              {a.candidate?.name || "This candidate"} will be marked{" "}
+              <strong>withdrawn</strong> for the job &quot;{a.job?.title}&quot; and
+              will disappear from active lists. The record stays for audit
+              and can be reactivated by changing status back.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                onClick={() => setConfirmDelete(false)}
+                disabled={deleting}
+                className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={deleteApplication}
+                disabled={deleting}
+                className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-60"
+              >
+                {deleting ? "Removing…" : "Remove"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* The Mark-as-Joined banner — only when status is onboard-able */}
       {canOnboard && (
@@ -428,6 +660,40 @@ function FieldSelect({
           </option>
         ))}
       </select>
+    </label>
+  );
+}
+
+// Small inline-edit text input used inside the applicant detail
+// edit panel. Matches the visual style of the OnboardDialog's Field
+// helper but stays scoped to this file so import surface is clean.
+function EditField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  type = "text",
+  span2,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  type?: string;
+  span2?: boolean;
+}) {
+  return (
+    <label className={`block ${span2 ? "sm:col-span-2" : ""}`}>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        {label}
+      </span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+      />
     </label>
   );
 }

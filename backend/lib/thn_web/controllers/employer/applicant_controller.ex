@@ -205,6 +205,36 @@ defmodule ThnWeb.Employer.ApplicantController do
     json(conn, %{data: %{employee_code: next}})
   end
 
+  @doc """
+  Remove an application from a job's pipeline. Soft-delete via
+  status="withdrawn" so the historical record stays auditable.
+  Hard-delete is too dangerous: cascades to ApplicationAnswer +
+  potentially Payroll.AtsBridge.Link, and we lose the audit trail
+  that this candidate was ever on this job.
+
+  DELETE /api/ats/employer/applicants/:id
+  """
+  def delete(conn, %{"id" => id}) do
+    user = Guardian.Plug.current_resource(conn)
+
+    case Applications.get(id) do
+      nil ->
+        conn |> put_status(404) |> json(%{error: "not_found"})
+
+      a ->
+        guard(conn, a, fn ->
+          case Applications.update_status(a, "withdrawn", user.id) do
+            {:ok, _} -> json(conn, %{data: %{id: a.id, status: "withdrawn"}})
+
+            {:error, cs} ->
+              conn
+              |> put_status(422)
+              |> json(%{error: "validation", details: errors(cs)})
+          end
+        end)
+    end
+  end
+
   defp current_company(conn) do
     user = Guardian.Plug.current_resource(conn)
     case Companies.get_employer_profile_for_user(user.id) do

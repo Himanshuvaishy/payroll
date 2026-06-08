@@ -124,6 +124,12 @@ defmodule ThnWeb.Router do
 
     get "/applicants", ApplicantController, :index
     get "/applicants/database", ApplicantController, :database
+    # Soft-delete an application — flips status to "withdrawn" so
+    # the row drops off active lists but stays for audit.
+    delete "/applicants/:id", ApplicantController, :delete
+    # Employer-side edit on a candidate User (name / phone / email).
+    put "/candidates/:id", CandidateController, :update
+    delete "/candidates/:id", CandidateController, :delete
     # Bulk resume import — Divya drops WhatsApp PDFs/DOCXs here, system
     # auto-extracts Name/Phone/Email/College and creates a candidate
     # User + Profile with the file attached. No application row created

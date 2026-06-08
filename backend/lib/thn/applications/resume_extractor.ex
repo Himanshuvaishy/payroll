@@ -31,12 +31,19 @@ defmodule Thn.Applications.ResumeExtractor do
   ]
 
   # Common header / section words that look like a name but aren't.
-  # The PDF often opens with "CURRICULUM VITAE" or "RESUME" as a heading;
-  # without this list the name regex picked those up as the candidate's
-  # name (Yam Laal's resume 2026-06-08).
+  # The PDF often opens with "CURRICULUM VITAE" or "RESUME" as a heading
+  # — without this list the name regex picked those up as the candidate's
+  # name (Yam Laal 2026-06-08). Expanded for Nisha Hussain's resume
+  # 2026-06-08 — her name was correctly all-caps ("NISHA HUSSAIN") so
+  # the previous "skip ALL-CAPS lines" rule was too aggressive. We now
+  # ALLOW all-caps names and just rely on this blocklist to reject
+  # the section labels that real resumes use.
   @name_blocklist ~w(
     curriculum vitae resume biodata cv profile summary
-    objective contact personal details
+    objective contact personal details academics academic
+    education experience internship achievements awards
+    qualification institute references languages skills
+    address nationality dob date of birth
   )
 
   @doc """
@@ -157,16 +164,18 @@ defmodule Thn.Applications.ResumeExtractor do
     end
   end
 
-  # Name — heuristic. Look at the first ~12 non-empty lines, pick the
+  # Name — heuristic. Look at the first ~15 non-empty lines, pick the
   # first one that looks like a "Firstname Lastname" pattern:
   #   * 2-4 words
-  #   * each word starts with a capital
+  #   * each word starts with a capital (Title Case OR ALL CAPS)
   #   * no digits, no special punctuation, no @, no +91
-  #   * is NOT a known resume header ("CURRICULUM VITAE", "RESUME", etc.)
-  #   * is NOT ALL CAPS (those are usually section headings; real names
-  #     are typed in Title Case 95% of the time on Indian resumes)
+  #   * none of the words appears in @name_blocklist (so section
+  #     labels like "PERSONAL DETAILS", "ACADEMICS", "EDUCATION",
+  #     "CURRICULUM VITAE" don't slip through)
   # Falls back to nil if nothing matches. Works ~90% on the resumes we
-  # see in production.
+  # see in production. Repro for the ALL-CAPS relaxation: Nisha Hussain
+  # 2026-06-08 — her resume header literally reads "NISHA HUSSAIN" so
+  # the old "must contain lowercase" rule rejected it.
   defp extract_name(text) do
     text
     |> String.split(~r/\r?\n/, trim: true)
@@ -176,20 +185,22 @@ defmodule Thn.Applications.ResumeExtractor do
     |> Enum.find(fn line ->
       words = String.split(line, ~r/\s+/, trim: true)
       cnt = length(words)
-      lc = String.downcase(line)
+      lc_words = Enum.map(words, &String.downcase/1)
 
       cnt in 2..4 and
         not String.match?(line, ~r/\d/) and
         not String.match?(line, ~r/[^\s\w'\-.]/) and
-        # Title-cased — every word starts with upper, BUT skip lines where
-        # every word is FULLY uppercase ("CURRICULUM VITAE" / "PERSONAL
-        # DETAILS"). Mixed-case is a strong signal for a real name.
+        # Each word starts with a capital letter. ALL CAPS allowed
+        # since plenty of resumes use that for the candidate's name.
         Enum.all?(words, fn w ->
           first = String.first(w) || ""
-          first == String.upcase(first) and w != String.upcase(w)
+          first == String.upcase(first) and first != String.downcase(first)
         end) and
-        # And not a known resume-header phrase
-        not Enum.any?(@name_blocklist, &String.contains?(lc, &1))
+        # None of the words is a known section header. Checked
+        # word-by-word (not substring) so "Anita Resume" wouldn't be
+        # rejected by the "resume" entry — but in practice resumes
+        # don't carry the word "resume" as part of a name.
+        not Enum.any?(lc_words, &(&1 in @name_blocklist))
     end)
   end
 
