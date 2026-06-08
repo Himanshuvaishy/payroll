@@ -14,6 +14,12 @@ defmodule Payroll.Attendance.LeaveRequest do
     # mentions this leave in a "tomorrow off" digest. Re-runs skip rows
     # where this is set, so the timer is idempotent.
     field :eve_reminder_sent_at, :utc_datetime
+    # Per-day stamp for the MORNING reminder (07:00 IST). Multi-day
+    # leaves get re-reminded each morning they're active, so this
+    # records the last date the morning cron mentioned this leave.
+    # If equal to today_ist, the cron skips; otherwise it fires +
+    # updates this column to today.
+    field :last_morning_reminder_date, :date
 
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :leave_type, Payroll.Attendance.LeaveType
@@ -35,7 +41,8 @@ defmodule Payroll.Attendance.LeaveRequest do
       :reason,
       :lop_days,
       :reminder_sent_at,
-      :eve_reminder_sent_at
+      :eve_reminder_sent_at,
+      :last_morning_reminder_date
     ])
     |> validate_required([:employee_id, :leave_type_id, :start_date, :end_date])
     |> validate_inclusion(:status, ~w(pending approved rejected cancelled))

@@ -1,0 +1,16 @@
+[Unit]
+Description=Payroll: morning digest of who is on leave today
+After=payroll-backend.service
+Requires=payroll-backend.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/payroll/backend
+EnvironmentFile=/opt/payroll/backend.env
+# Sister cron to payroll-leave-reminder. The evening one (19:00 IST)
+# announces tomorrow's leaves; this one (07:00 IST) confirms today's
+# absentees and includes multi-day leaves already in progress.
+ExecStart=/opt/payroll/backend/_build/prod/rel/payroll/bin/payroll rpc 'Payroll.LeaveReminder.notify_today_active()'
+StandardOutput=journal
+StandardError=journal

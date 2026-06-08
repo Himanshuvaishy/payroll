@@ -54,6 +54,24 @@ defmodule Payroll.LeaveReminder do
   end
 
   @doc """
+  Morning cron entry point (07:00 IST). Iterates every active company,
+  finds approved leaves where today is within `[start_date, end_date]`,
+  sends one grouped digest per company that has at least one absentee.
+  Idempotent per-day via `last_morning_reminder_date` — re-runs on the
+  same day skip already-reminded leaves.
+  """
+  def notify_today_active do
+    today = ist_today()
+    companies = Repo.all(from c in Company, where: c.active == true)
+
+    Enum.each(companies, fn company ->
+      maybe_send_morning_for_company(company, today)
+    end)
+
+    :ok
+  end
+
+  @doc """
   Build the digest message that WOULD fire for the given date (defaults
   to tomorrow IST), print it, and return the {title, body} for each
   company that has starters. Does NOT touch Notifications, Twilio, or
@@ -114,6 +132,133 @@ defmodule Payroll.LeaveReminder do
 
         :ok
     end
+  end
+
+  defp maybe_send_morning_for_company(%Company{} = company, %Date{} = today) do
+    case morning_active_for(company.id, today) do
+      [] ->
+        Logger.info(
+          "[LeaveReminder] #{company.name}: nobody on leave today (#{today})"
+        )
+
+        :skipped_empty
+
+      leaves ->
+        {title, body} = build_morning_message(today, leaves)
+
+        data = %{
+          "work_date" => to_string(today),
+          "leave_ids" => Enum.map(leaves, & &1.id),
+          "kind" => "leave_today_reminder",
+          "link" => "/admin/attendance"
+        }
+
+        Notifications.leave_eve_reminder(company.id, %{
+          title: title,
+          body: body,
+          data: data
+        })
+
+        stamp_morning(leaves, today)
+
+        Logger.info(
+          "[LeaveReminder] #{company.name}: pinged #{length(leaves)} on-leave-today (#{today})"
+        )
+
+        :ok
+    end
+  end
+
+  defp morning_active_for(company_id, %Date{} = today) do
+    from(r in LeaveRequest,
+      join: e in Payroll.HR.Employee,
+      on: r.employee_id == e.id,
+      left_join: u in Payroll.Accounts.User,
+      on: u.id == e.user_id,
+      where:
+        e.company_id == ^company_id and
+          r.status == "approved" and
+          r.start_date <= ^today and
+          r.end_date >= ^today and
+          (is_nil(r.last_morning_reminder_date) or r.last_morning_reminder_date != ^today),
+      preload: [employee: {e, user: u}, leave_type: []],
+      order_by: [
+        asc: fragment("lower(coalesce(?, ?))", u.name, e.employee_code)
+      ]
+    )
+    |> Repo.all()
+  end
+
+  defp stamp_morning(leaves, %Date{} = today) do
+    ids = Enum.map(leaves, & &1.id)
+
+    from(r in LeaveRequest, where: r.id in ^ids)
+    |> Repo.update_all(set: [last_morning_reminder_date: today])
+  end
+
+  defp build_morning_message(%Date{} = today, [single]) do
+    name = emp_name(single)
+    type = leave_type_label(single.leave_type)
+    title = "📋 On leave today: #{name}"
+
+    days_phrase =
+      cond do
+        Date.compare(single.start_date, today) == :eq and
+            Date.compare(single.start_date, single.end_date) == :eq ->
+          "1 day off"
+
+        Date.compare(single.start_date, today) == :eq ->
+          "Day 1 of #{days_label(single)}, until #{format_date_human(single.end_date)}"
+
+        true ->
+          day_num = Date.diff(today, single.start_date) + 1
+          total = Date.diff(single.end_date, single.start_date) + 1
+
+          "Day #{day_num} of #{total}, until #{format_date_human(single.end_date)}"
+      end
+
+    body =
+      "#{name} (#{single.employee && single.employee.employee_code || "—"}) is on " <>
+        "#{type} today (#{format_date_human(today)}) — #{days_phrase}." <>
+        case clean_reason(single.reason) do
+          nil -> ""
+          reason -> "\n\nReason: #{reason}"
+        end
+
+    {title, body}
+  end
+
+  defp build_morning_message(%Date{} = today, leaves) do
+    title = "📋 #{length(leaves)} on leave today · #{format_date_human(today)}"
+
+    bullets =
+      leaves
+      |> Enum.map(fn r ->
+        progress =
+          cond do
+            Date.compare(r.start_date, today) == :eq and
+                Date.compare(r.start_date, r.end_date) == :eq ->
+              ""
+
+            Date.compare(r.start_date, today) == :eq ->
+              " · day 1 of #{days_label(r)}"
+
+            true ->
+              day_num = Date.diff(today, r.start_date) + 1
+              total = Date.diff(r.end_date, r.start_date) + 1
+              " · day #{day_num} of #{total}"
+          end
+
+        head = " • #{emp_name(r)} — #{leave_type_label(r.leave_type)}#{progress}"
+
+        case clean_reason(r.reason) do
+          nil -> head
+          reason -> head <> " · " <> reason
+        end
+      end)
+      |> Enum.join("\n")
+
+    {title, bullets}
   end
 
   # ---------- Query ----------
