@@ -124,6 +124,11 @@ defmodule ThnWeb.Router do
 
     get "/applicants", ApplicantController, :index
     get "/applicants/database", ApplicantController, :database
+    # Bulk resume import — Divya drops WhatsApp PDFs/DOCXs here, system
+    # auto-extracts Name/Phone/Email/College and creates a candidate
+    # User + Profile with the file attached. No application row created
+    # (sits in talent pool until pushed to a job's pipeline).
+    post "/applicants/import-resume", ImportController, :create
     # NOTE: more-specific routes BEFORE :id catch-all
     get "/applicants/preview-employee-code", ApplicantController, :preview_employee_code
     get "/applicants/:id", ApplicantController, :show

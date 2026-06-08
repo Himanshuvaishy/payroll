@@ -42,6 +42,7 @@ export default function AtsEmployerLayout({ children }: { children: React.ReactN
     { href: "/ats/employer/applicants", label: "Applicants", icon: "👥" },
     { href: "/ats/employer/pipeline", label: "Pipeline", icon: "📋" },
     { href: "/ats/employer/interviews", label: "Interviews", icon: "🎯" },
+    { href: "/ats/employer/import", label: "Import resumes", icon: "📥" },
   ];
 
   const pageLabel =
