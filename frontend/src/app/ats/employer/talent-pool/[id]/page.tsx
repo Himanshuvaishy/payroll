@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { getAtsToken } from "@/lib/api";
 
 type Detail = {
@@ -18,13 +18,29 @@ type Detail = {
   applications: Array<{ id: string; status: string; job_id: string }>;
 };
 
+type Job = {
+  id: string;
+  title: string;
+  status: string;
+};
+
 export default function TalentPoolDetailPage() {
   const params = useParams<{ id: string }>();
   const id = params?.id;
+  const router = useRouter();
 
   const [data, setData] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  // Open jobs at this employer; dropdown source for "Add to job".
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [pickedJob, setPickedJob] = useState<string>("");
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const apiBase =
+    process.env.NEXT_PUBLIC_API_BASE?.replace(/\/api\/v1\/?$/, "/api/ats") ||
+    "/api/ats";
 
   useEffect(() => {
     if (!id) return;
@@ -32,15 +48,25 @@ export default function TalentPoolDetailPage() {
       setLoading(true);
       setErr(null);
       try {
-        const base =
-          process.env.NEXT_PUBLIC_API_BASE?.replace(/\/api\/v1\/?$/, "/api/ats") ||
-          "/api/ats";
-        const r = await fetch(`${base}/employer/talent-pool/${id}`, {
-          headers: { authorization: `Bearer ${getAtsToken() || ""}` },
-        });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const headers = { authorization: `Bearer ${getAtsToken() || ""}` };
+        // Fetch candidate + open jobs in parallel — both are needed
+        // before the page is interactive.
+        const [r, jr] = await Promise.all([
+          fetch(`${apiBase}/employer/talent-pool/${id}`, { headers }),
+          fetch(`${apiBase}/employer/jobs?status=published`, { headers }),
+        ]);
+        if (!r.ok) throw new Error(`Candidate: HTTP ${r.status}`);
         const body = (await r.json()) as { data: Detail };
         setData(body.data);
+
+        if (jr.ok) {
+          const jbody = (await jr.json()) as { data: Job[] };
+          // Only published jobs — drafts/closed aren't sensible
+          // destinations for a pool add.
+          const open = (jbody.data || []).filter((j) => j.status === "published");
+          setJobs(open);
+          if (open.length > 0) setPickedJob(open[0].id);
+        }
       } catch (e) {
         setErr((e as Error).message || "Couldn't load candidate");
       } finally {
@@ -48,7 +74,45 @@ export default function TalentPoolDetailPage() {
       }
     }
     void load();
-  }, [id]);
+  }, [id, apiBase]);
+
+  async function addToJob() {
+    if (!pickedJob || !id) return;
+    setAdding(true);
+    setAddError(null);
+    try {
+      const r = await fetch(`${apiBase}/employer/talent-pool/${id}/add-to-job`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${getAtsToken() || ""}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ job_id: pickedJob }),
+      });
+      if (!r.ok) {
+        let msg = `Couldn't add to job (HTTP ${r.status})`;
+        try {
+          const body = await r.json();
+          msg = (body.message as string) || (body.error as string) || msg;
+        } catch {
+          // fall through
+        }
+        setAddError(msg);
+        return;
+      }
+      const body = (await r.json()) as {
+        data: { application_id: string; job_id: string; candidate_id: string };
+      };
+      // Jump straight to the application detail — that's the new
+      // canonical home for this candidate now that they're a real
+      // applicant.
+      router.push(`/ats/employer/applicants/${body.data.application_id}`);
+    } catch (e) {
+      setAddError((e as Error).message || "Couldn't add to job");
+    } finally {
+      setAdding(false);
+    }
+  }
 
   if (loading) {
     return <div className="text-sm text-slate-500">Loading…</div>;
@@ -114,7 +178,61 @@ export default function TalentPoolDetailPage() {
           <Field label="Latest education" value={data.college} span2 />
         </div>
 
-        {data.applications.length > 0 ? (
+        {/* Add-to-job panel — visible only when there's at least one
+            published job at this employer. Lets the employer push this
+            sourced candidate into a real hiring pipeline in one click.
+            After success we jump to the application detail page so the
+            employer can immediately review/move the status. */}
+        <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
+          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
+            Add to a job
+          </div>
+          {jobs.length === 0 ? (
+            <div className="text-xs text-slate-500">
+              No published jobs yet.{" "}
+              <Link
+                href="/ats/employer/jobs/new"
+                className="text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Post a job
+              </Link>{" "}
+              first, then come back to push this candidate into its pipeline.
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={pickedJob}
+                onChange={(e) => setPickedJob(e.target.value)}
+                className="flex-1 min-w-[200px] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+              >
+                {jobs.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={addToJob}
+                disabled={!pickedJob || adding}
+                className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+              >
+                {adding ? "Adding…" : "➕ Add to job"}
+              </button>
+            </div>
+          )}
+          {addError && (
+            <div className="mt-2 rounded-md bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+              {addError}
+            </div>
+          )}
+          <p className="mt-2 text-[11px] text-slate-500">
+            Adding moves the candidate from the talent pool to the job&apos;s
+            pipeline. They&apos;ll start with status &quot;applied&quot; and
+            appear on the Applicants list + Dashboard counts.
+          </p>
+        </div>
+
+        {data.applications.length > 0 && (
           <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
               Existing applications ({data.applications.length})
@@ -132,19 +250,6 @@ export default function TalentPoolDetailPage() {
                 </li>
               ))}
             </ul>
-          </div>
-        ) : (
-          <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
-            <div className="text-xs text-slate-500">
-              No applications yet. Open the{" "}
-              <Link
-                href="/ats/employer/jobs"
-                className="text-indigo-600 dark:text-indigo-400 hover:underline"
-              >
-                Jobs
-              </Link>{" "}
-              page to push this candidate into a hiring pipeline.
-            </div>
           </div>
         )}
       </div>

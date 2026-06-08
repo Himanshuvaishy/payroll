@@ -134,6 +134,10 @@ defmodule ThnWeb.Router do
     # links to /talent-pool/:id so HR can verify what landed.
     get "/talent-pool", ImportController, :talent_pool
     get "/talent-pool/:id", ImportController, :talent_pool_show
+    # Promote a sourced candidate to a real applicant on a specific job.
+    # Body: %{"job_id" => "<uuid>"}. Creates the Application row,
+    # candidate drops off the talent-pool list + appears in Applicants.
+    post "/talent-pool/:id/add-to-job", ImportController, :add_to_job
     # NOTE: more-specific routes BEFORE :id catch-all
     get "/applicants/preview-employee-code", ApplicantController, :preview_employee_code
     get "/applicants/:id", ApplicantController, :show

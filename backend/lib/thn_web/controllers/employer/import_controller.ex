@@ -159,6 +159,94 @@ defmodule ThnWeb.Employer.ImportController do
     end
   end
 
+  @doc """
+  POST /api/ats/employer/talent-pool/:id/add-to-job
+  Body: { "job_id": "<uuid>" }
+
+  Promotes a sourced (pool) candidate into a real applicant by
+  creating an Application row tied to the given job. The job must
+  belong to the current employer's company. Screening-question
+  validation is intentionally bypassed — the employer is doing this
+  on the candidate's behalf and can fill in those answers later if
+  needed. Resume URL is copied from the candidate's profile into the
+  application's resume_url_snapshot so the application stays linked
+  to the file even if the candidate later re-uploads.
+
+  After this succeeds the candidate disappears from the talent pool
+  list (they now have an Application) and appears on the Applicants
+  page + counts in the Dashboard totals.
+  """
+  def add_to_job(conn, %{"id" => candidate_id, "job_id" => job_id}) do
+    with %{} = company <- current_company(conn) || :no_company,
+         %User{} = candidate <- Repo.get(User, candidate_id),
+         true <- "candidate" in (candidate.roles || []),
+         %Thn.Jobs.Job{} = job <- Thn.Jobs.get_job(job_id),
+         true <- job.company_id == company.id,
+         {:ok, app} <- do_add_to_job(candidate, job) do
+      json(conn, %{data: %{application_id: app.id, job_id: job.id, candidate_id: candidate.id}})
+    else
+      :no_company ->
+        conn |> put_status(403) |> json(%{error: "no_employer_company"})
+
+      nil ->
+        conn |> put_status(404) |> json(%{error: "not_found"})
+
+      false ->
+        # Either the user isn't a candidate, or the job belongs to a
+        # different company. Same generic forbidden either way so we
+        # don't leak which.
+        conn |> put_status(403) |> json(%{error: "forbidden"})
+
+      {:error, :already_applied} ->
+        conn
+        |> put_status(409)
+        |> json(%{
+          error: "already_applied",
+          message: "This candidate is already on that job's pipeline."
+        })
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        conn |> put_status(422) |> json(%{errors: traverse(cs)})
+
+      {:error, reason} ->
+        conn |> put_status(422) |> json(%{error: to_string(reason)})
+    end
+  end
+
+  def add_to_job(conn, _), do: conn |> put_status(400) |> json(%{error: "job_id_required"})
+
+  defp do_add_to_job(%User{} = candidate, %Thn.Jobs.Job{} = job) do
+    profile = Candidates.get_profile_by_user(candidate.id)
+    resume_snapshot = profile && profile.resume_url
+
+    attrs = %{
+      job_id: job.id,
+      candidate_user_id: candidate.id,
+      resume_url_snapshot: resume_snapshot,
+      status: "applied",
+      notes: "Added from talent pool by employer."
+    }
+
+    case %Thn.Applications.Application{}
+         |> Thn.Applications.Application.changeset(attrs)
+         |> Repo.insert() do
+      {:ok, _} = ok ->
+        ok
+
+      {:error, %Ecto.Changeset{errors: errors} = cs} ->
+        # Unique violation on (job_id, candidate_user_id) means the
+        # candidate is already on this pipeline. Surface a friendlier
+        # error code than "validation".
+        cond do
+          Enum.any?(errors, fn {_, {_, opts}} -> opts[:constraint] == :unique end) ->
+            {:error, :already_applied}
+
+          true ->
+            {:error, cs}
+        end
+    end
+  end
+
   defp list_pool_for_company(_company_id) do
     # Sourced candidates are users with role=candidate + a candidate
     # profile (so the resume was actually attached) + no application to
