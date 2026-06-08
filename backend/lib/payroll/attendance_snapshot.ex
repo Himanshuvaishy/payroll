@@ -34,7 +34,7 @@ defmodule Payroll.AttendanceSnapshot do
   alias Payroll.HR
   alias Payroll.HR.Employee
   alias Payroll.Accounts.Company
-  alias Payroll.Attendance.{AttendanceLog, Holiday}
+  alias Payroll.Attendance.{AttendanceLog, Holiday, LeaveRequest}
   alias Payroll.Notifications
   require Logger
 
@@ -96,13 +96,15 @@ defmodule Payroll.AttendanceSnapshot do
 
           :skipped_empty
         else
-          logs = todays_logs(company.id, Enum.map(employees, & &1.id), wd)
+          emp_ids = Enum.map(employees, & &1.id)
+          logs = todays_logs(company.id, emp_ids, wd)
+          leaves = leaves_on_date(emp_ids, wd)
           label_tuple = event_shift_label(shift, phase)
 
           {title, body} =
             case phase do
-              :check_in -> build_check_in_message(label_tuple, wd, employees, logs)
-              :check_out -> build_check_out_message(label_tuple, wd, employees, logs)
+              :check_in -> build_check_in_message(label_tuple, wd, employees, logs, leaves)
+              :check_out -> build_check_out_message(label_tuple, wd, employees, logs, leaves)
             end
 
           Notifications.attendance_snapshot(company.id, %{
@@ -144,15 +146,17 @@ defmodule Payroll.AttendanceSnapshot do
   def preview(shift, phase, company_id \\ 1, work_date \\ Date.utc_today()) do
     company = Repo.get!(Company, company_id)
     employees = employees_on_effective_shift(company.id, shift, work_date)
-    logs = todays_logs(company.id, Enum.map(employees, & &1.id), work_date)
+    emp_ids = Enum.map(employees, & &1.id)
+    logs = todays_logs(company.id, emp_ids, work_date)
+    leaves = leaves_on_date(emp_ids, work_date)
 
     {title, body} =
       case phase do
         :check_in ->
-          build_check_in_message(shift_label(shift, :check_in), work_date, employees, logs)
+          build_check_in_message(shift_label(shift, :check_in), work_date, employees, logs, leaves)
 
         :check_out ->
-          build_check_out_message(shift_label(shift, :check_out), work_date, employees, logs)
+          build_check_out_message(shift_label(shift, :check_out), work_date, employees, logs, leaves)
       end
 
     IO.puts("\n===== #{title} =====\n#{body}\n=================================\n")
@@ -260,15 +264,17 @@ defmodule Payroll.AttendanceSnapshot do
   # ---------- Snapshot dispatch ----------
 
   defp send_snapshot(%Company{} = company, shift, phase, work_date, employees) do
-    logs = todays_logs(company.id, Enum.map(employees, & &1.id), work_date)
+    emp_ids = Enum.map(employees, & &1.id)
+    logs = todays_logs(company.id, emp_ids, work_date)
+    leaves = leaves_on_date(emp_ids, work_date)
 
     {title, body} =
       case phase do
         :check_in ->
-          build_check_in_message(shift_label(shift, :check_in), work_date, employees, logs)
+          build_check_in_message(shift_label(shift, :check_in), work_date, employees, logs, leaves)
 
         :check_out ->
-          build_check_out_message(shift_label(shift, :check_out), work_date, employees, logs)
+          build_check_out_message(shift_label(shift, :check_out), work_date, employees, logs, leaves)
       end
 
     Notifications.attendance_snapshot(company.id, %{
@@ -296,45 +302,83 @@ defmodule Payroll.AttendanceSnapshot do
     |> Map.new(fn l -> {l.employee_id, l} end)
   end
 
+  # Approved leaves covering `work_date` for any of the given employee ids,
+  # preloaded with leave_type so we can render the type name in the digest.
+  # Returned as a map %{employee_id => leave_request} — if an employee has
+  # multiple overlapping approved leaves on the same day (rare but legal,
+  # e.g. compensatory + casual), the longer one wins.
+  #
+  # Used by build_check_in_message / build_check_out_message to bucket
+  # leave-takers into a dedicated "🌴 On leave" section instead of
+  # mis-labeling them as "Not in yet" or "Absent". Repro: Om 2026-06-08
+  # — approved Other leave for the day, snapshot still rendered him as
+  # "Not in yet (1)" at the 10:00 IST Ops/HR check-in slot.
+  defp leaves_on_date([], _), do: %{}
+
+  defp leaves_on_date(employee_ids, %Date{} = work_date) do
+    from(r in LeaveRequest,
+      where:
+        r.employee_id in ^employee_ids and r.status == "approved" and
+          r.start_date <= ^work_date and r.end_date >= ^work_date,
+      preload: [:leave_type],
+      order_by: [desc: r.days]
+    )
+    |> Repo.all()
+    # Reduce so the first (highest-days) leave per employee wins; the
+    # order_by handles the rest.
+    |> Enum.reduce(%{}, fn r, acc -> Map.put_new(acc, r.employee_id, r) end)
+  end
+
   # ---------- Message formatting ----------
 
   # First arg is the {emoji, label} tuple for the snapshot header.
   # Recurring-shift callers resolve it via shift_label/2; event-shift
   # callers pass {shift.emoji, "🎉 #{shift.name} · Check-in"} directly.
-  defp build_check_in_message({emoji, label}, work_date, employees, logs_by_emp) do
+  defp build_check_in_message({emoji, label}, work_date, employees, logs_by_emp, leaves_by_emp) do
     date_line = format_date_human(work_date)
 
-    {on_time, late, admin_marked, absent, not_in} =
-      Enum.reduce(employees, {[], [], [], [], []}, fn emp, {ok, lt, am, ab, nx} ->
-        case Map.get(logs_by_emp, emp.id) do
-          nil ->
-            {ok, lt, am, ab, [emp | nx]}
+    {on_time, late, admin_marked, absent, not_in, on_leave} =
+      Enum.reduce(employees, {[], [], [], [], [], []}, fn emp,
+                                                          {ok, lt, am, ab, nx, lv} ->
+        leave = Map.get(leaves_by_emp, emp.id)
+        log = Map.get(logs_by_emp, emp.id)
 
-          log ->
-            cond do
-              # Admin-marked absent (synthetic 04:00 UTC = 9:30 IST
-              # marker). Without this branch the row was rendered as
-              # "On time — 9:30 AM" which misled the SMS recipient
-              # into thinking the employee had checked in.
-              log.review_status == "absent" ->
-                {ok, lt, am, [emp | ab], nx}
+        cond do
+          # Approved full-day leave covering today → "On leave" bucket
+          # wins over every other classification (no check-in row, no
+          # pending, etc.). Half-day leaves DON'T win here because the
+          # employee is still expected to tap in for the working half;
+          # they fall through to the normal pending/on-time path so the
+          # admin sees the actual check-in time.
+          full_day_leave?(leave) ->
+            {ok, lt, am, ab, nx, [{emp, leave} | lv]}
 
-              # Admin-marked present / half (synthetic row with NO
-              # check-in selfie). Nandani 2026-06-03 case: admin
-              # marked her half-day at 3:23 PM for the evening shift,
-              # but the morning snapshot rendered her as
-              # "On time — 9:30 AM" alongside real selfie-backed
-              # check-ins. Real check-ins always carry a selfie path;
-              # admin marks don't. Bucket separately.
-              admin_marked_log?(log) ->
-                {ok, lt, [{emp, log} | am], ab, nx}
+          # No attendance row AND not on leave → genuine "not in yet"
+          is_nil(log) ->
+            {ok, lt, am, ab, [emp | nx], lv}
 
-              log.review_status == "pending" or has_late_reason?(log) ->
-                {ok, [{emp, log} | lt], am, ab, nx}
+          # Admin-marked absent (synthetic 04:00 UTC = 9:30 IST
+          # marker). Without this branch the row was rendered as
+          # "On time — 9:30 AM" which misled the SMS recipient
+          # into thinking the employee had checked in.
+          log.review_status == "absent" ->
+            {ok, lt, am, [emp | ab], nx, lv}
 
-              true ->
-                {[{emp, log} | ok], lt, am, ab, nx}
-            end
+          # Admin-marked present / half (synthetic row with NO
+          # check-in selfie). Nandani 2026-06-03 case: admin
+          # marked her half-day at 3:23 PM for the evening shift,
+          # but the morning snapshot rendered her as
+          # "On time — 9:30 AM" alongside real selfie-backed
+          # check-ins. Real check-ins always carry a selfie path;
+          # admin marks don't. Bucket separately.
+          admin_marked_log?(log) ->
+            {ok, lt, [{emp, log} | am], ab, nx, lv}
+
+          log.review_status == "pending" or has_late_reason?(log) ->
+            {ok, [{emp, log} | lt], am, ab, nx, lv}
+
+          true ->
+            {[{emp, log} | ok], lt, am, ab, nx, lv}
         end
       end)
 
@@ -343,6 +387,12 @@ defmodule Payroll.AttendanceSnapshot do
     admin_marked = Enum.reverse(admin_marked)
     absent = Enum.reverse(absent)
     not_in = Enum.reverse(not_in)
+    on_leave = Enum.reverse(on_leave)
+    # Count of people we expected on-shift today (total minus on-leave).
+    # Drives the "0/0 on time" wording when everyone is out — without
+    # this the summary said "0/1 on time" with Om on leave, implying
+    # someone failed to show up.
+    expected = max(length(employees) - length(on_leave), 0)
 
     title = "#{emoji} #{label} · #{date_line}"
 
@@ -404,10 +454,29 @@ defmodule Payroll.AttendanceSnapshot do
         sections
       end
 
+    # On leave today — render LAST so the operational sections (who's
+    # in, who's late) lead the message. Suffix with the leave type so
+    # the admin doesn't have to click into the leave queue.
+    sections =
+      if on_leave != [] do
+        leave_lines =
+          Enum.map(on_leave, fn {emp, r} ->
+            " • #{emp_name(emp)} — #{leave_type_label(r.leave_type)}"
+          end)
+
+        sections ++
+          ["🌴 On leave (#{length(on_leave)}):\n" <> Enum.join(leave_lines, "\n")]
+      else
+        sections
+      end
+
+    leave_phrase =
+      if on_leave == [], do: "", else: " · #{length(on_leave)} on leave"
+
     summary =
-      "#{length(on_time)}/#{length(employees)} on time · " <>
+      "#{length(on_time)}/#{expected} on time · " <>
         "#{length(not_in)} pending · #{length(admin_marked)} admin-marked · " <>
-        "#{length(absent)} absent"
+        "#{length(absent)} absent" <> leave_phrase
     # "View: …/admin/attendance" link removed 2026-05-27 per Shashank —
     # the snapshot is just names + times now.
     sections = sections ++ [summary]
@@ -416,7 +485,7 @@ defmodule Payroll.AttendanceSnapshot do
     {title, body}
   end
 
-  defp build_check_out_message({emoji, label}, work_date, employees, logs_by_emp) do
+  defp build_check_out_message({emoji, label}, work_date, employees, logs_by_emp, leaves_by_emp) do
     date_line = format_date_human(work_date)
 
     # ── Assumed ~6:00–6:15 PM check-out: TEMPORARILY DISABLED ──────────
@@ -432,42 +501,51 @@ defmodule Payroll.AttendanceSnapshot do
     # restoring:  assume_checkout? = shift in [:tech, :ops]
     assume_checkout? = false
 
-    {worked, forgot, absent} =
-      Enum.reduce(employees, {[], [], []}, fn emp, {w, f, a} ->
-        case Map.get(logs_by_emp, emp.id) do
-          nil ->
-            {w, f, [emp | a]}
+    {worked, forgot, absent, on_leave} =
+      Enum.reduce(employees, {[], [], [], []}, fn emp, {w, f, a, lv} ->
+        leave = Map.get(leaves_by_emp, emp.id)
+        log = Map.get(logs_by_emp, emp.id)
 
-          log ->
-            cond do
-              log.review_status == "absent" ->
-                {w, f, [emp | a]}
+        cond do
+          # Approved full-day leave → "On leave" bucket. Same precedence
+          # as the check-in path: a leave-taker is NEVER "absent" even
+          # if no attendance row exists, because the leave IS the reason
+          # they're missing.
+          full_day_leave?(leave) ->
+            {w, f, a, [{emp, leave} | lv]}
 
-              # Desk teams: ONLY a genuine selfie tap-out is "worked"
-              # with its real time. An auto-closed 18:00 stamp (no
-              # selfie) or no check-out at all lands in `forgot`, which
-              # renders the natural ~6:0X PM assumed time below.
-              assume_checkout? ->
-                if real_tap_out?(log),
-                  do: {[{emp, log} | w], f, a},
-                  else: {w, [{emp, log} | f], a}
+          is_nil(log) ->
+            {w, f, [emp | a], lv}
 
-              # Kitchen (unchanged): any valid check-out — including an
-              # auto-closed one — counts as worked. valid_checkout? also
-              # guards against a backwards time (check_out <= check_in)
-              # from a stale override, which falls through to "Still in".
-              valid_checkout?(log) ->
-                {[{emp, log} | w], f, a}
+          log.review_status == "absent" ->
+            {w, f, [emp | a], lv}
 
-              true ->
-                {w, [{emp, log} | f], a}
-            end
+          # Desk teams: ONLY a genuine selfie tap-out is "worked"
+          # with its real time. An auto-closed 18:00 stamp (no
+          # selfie) or no check-out at all lands in `forgot`, which
+          # renders the natural ~6:0X PM assumed time below.
+          assume_checkout? ->
+            if real_tap_out?(log),
+              do: {[{emp, log} | w], f, a, lv},
+              else: {w, [{emp, log} | f], a, lv}
+
+          # Kitchen (unchanged): any valid check-out — including an
+          # auto-closed one — counts as worked. valid_checkout? also
+          # guards against a backwards time (check_out <= check_in)
+          # from a stale override, which falls through to "Still in".
+          valid_checkout?(log) ->
+            {[{emp, log} | w], f, a, lv}
+
+          true ->
+            {w, [{emp, log} | f], a, lv}
         end
       end)
 
     worked = Enum.reverse(worked)
     forgot = Enum.reverse(forgot)
     absent = Enum.reverse(absent)
+    on_leave = Enum.reverse(on_leave)
+    expected = max(length(employees) - length(on_leave), 0)
 
     title = "#{emoji} #{label} · #{date_line}"
 
@@ -532,9 +610,28 @@ defmodule Payroll.AttendanceSnapshot do
         sections
       end
 
+    # On leave today — render at the bottom so the operational sections
+    # (worked, forgot to tap, absent) lead. Same shape as the check-in
+    # snapshot for consistency.
+    sections =
+      if on_leave != [] do
+        leave_lines =
+          Enum.map(on_leave, fn {emp, r} ->
+            " • #{emp_name(emp)} — #{leave_type_label(r.leave_type)}"
+          end)
+
+        sections ++
+          ["🌴 On leave (#{length(on_leave)}):\n" <> Enum.join(leave_lines, "\n")]
+      else
+        sections
+      end
+
+    leave_phrase =
+      if on_leave == [], do: "", else: " · #{length(on_leave)} on leave"
+
     summary =
-      "#{length(worked) + length(forgot)}/#{length(employees)} present · " <>
-        "#{length(absent)} absent"
+      "#{length(worked) + length(forgot)}/#{expected} present · " <>
+        "#{length(absent)} absent" <> leave_phrase
 
     sections = sections ++ [summary]
 
@@ -591,6 +688,31 @@ defmodule Payroll.AttendanceSnapshot do
   defp admin_marked_log?(%AttendanceLog{check_in_selfie_path: nil}), do: true
   defp admin_marked_log?(%AttendanceLog{check_in_selfie_path: ""}), do: true
   defp admin_marked_log?(_), do: false
+
+  # True iff this leave covers a FULL working day (not a half-day).
+  # Half-day leaves don't win the on-leave bucket because the employee
+  # still works the other half — the snapshot should show their normal
+  # check-in / check-out time so the admin can verify they tapped in
+  # for the working session.
+  #
+  # Treats nil/zero days defensively as "full day" since old rows may
+  # not have a days value but covered the full range.
+  defp full_day_leave?(%LeaveRequest{days: %Decimal{} = d}) do
+    Decimal.compare(d, Decimal.new("0.5")) != :eq
+  end
+
+  defp full_day_leave?(%LeaveRequest{}), do: true
+  defp full_day_leave?(_), do: false
+
+  # "Casual Leave" / "Other Leave" / fallback "Leave". Same shape as
+  # Payroll.LeaveReminder.leave_type_label/1 — kept local so the
+  # snapshot module doesn't depend on the reminder module for trivia.
+  defp leave_type_label(%{name: name}) when is_binary(name) and name != "" do
+    if String.ends_with?(String.downcase(name), "leave"), do: name, else: name <> " Leave"
+  end
+
+  defp leave_type_label(%{code: code}) when is_binary(code) and code != "", do: code
+  defp leave_type_label(_), do: "Leave"
 
   # True iff check_out_at is set AND strictly after check_in_at.
   # Anything else (nil, equal, before) is treated as "no valid
