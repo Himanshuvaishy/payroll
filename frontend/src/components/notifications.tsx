@@ -15,6 +15,13 @@ type Notif = {
   inserted_at: string;
 };
 
+// Stash the user's original document title so we can restore it when
+// the unread count drops to zero. The title-prefix logic (e.g.
+// "(3) • Amigo PayRoll · Dashboard") is the cheapest possible "hey,
+// look at me" signal for an admin who keeps the payroll tab open
+// behind other windows.
+let ORIGINAL_TITLE: string | null = null;
+
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notif[]>([]);
@@ -30,12 +37,21 @@ export function NotificationBell() {
       setItems(r.data);
       setUnread(r.unread_count);
 
-      // Toast for any newly arrived unread notifications
+      // For each genuinely new (unseen) unread, fire BOTH a styled
+      // toast (visible when the tab is active) AND a Browser
+      // Notification (chimes + lock-screen when the tab is in the
+      // background). Belt-and-suspenders so a web-only admin like
+      // Divya — who keeps the dashboard open in a pinned tab while
+      // working in WhatsApp / Excel — actually sees the alert without
+      // depending on her glancing at the bell badge.
       if (!isFirstLoad.current) {
         const newOnes = r.data.filter(
           (n) => !n.read_at && !seenIds.current.has(n.id)
         );
-        for (const n of newOnes) toastNotification(n);
+        for (const n of newOnes) {
+          toastNotification(n);
+          browserNotify(n);
+        }
       }
       r.data.forEach((n) => seenIds.current.add(n.id));
       isFirstLoad.current = false;
@@ -46,9 +62,25 @@ export function NotificationBell() {
 
   useEffect(() => {
     void load();
+    // Ask for OS notification permission once on mount. Browsers
+    // require the prompt to be triggered by a user gesture in many
+    // contexts, but this implicit grant works in most modern desktops
+    // when the user has already authenticated into the app.
+    if (typeof window !== "undefined" && "Notification" in window) {
+      if (Notification.permission === "default") {
+        // Don't await — non-blocking. The user can grant or deny;
+        // we don't gate the bell on it.
+        Notification.requestPermission().catch(() => {});
+      }
+    }
+
+    // Poll every 20s (down from 30s) when tab is visible. Web users
+    // expect near-real-time updates and 20s keeps a clean balance
+    // between server load and latency. Tab-hidden stays unchanged
+    // because document.hidden short-circuits the call.
     const id = window.setInterval(() => {
       if (!document.hidden) void load();
-    }, 30_000);
+    }, 20_000);
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
     return () => {
@@ -56,6 +88,25 @@ export function NotificationBell() {
       window.removeEventListener("focus", onFocus);
     };
   }, []);
+
+  // Reflect the unread count in the browser tab title so an admin
+  // working in another tab/window glances at their tab strip and
+  // sees "(3) • …" immediately. Restored to the original title when
+  // unread drops to zero.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (ORIGINAL_TITLE === null) ORIGINAL_TITLE = document.title.replace(/^\(\d+\)\s+•\s+/, "");
+
+    if (unread > 0) {
+      const prefix = `(${unread > 99 ? "99+" : unread}) • `;
+      const base = (ORIGINAL_TITLE || document.title).replace(/^\(\d+\)\s+•\s+/, "");
+      if (!document.title.startsWith(prefix)) {
+        document.title = prefix + base;
+      }
+    } else if (ORIGINAL_TITLE) {
+      document.title = ORIGINAL_TITLE;
+    }
+  }, [unread]);
 
   // close dropdown when clicking outside
   useEffect(() => {
@@ -261,6 +312,55 @@ function escapeHtml(s: string) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+// Fire a native OS notification when the browser supports it AND the
+// user has granted permission. No-op when the tab is currently
+// focused (we already show the inline toast in that case — double
+// notifications are annoying). Best-effort: caught + ignored if any
+// browser/OS combination throws (Safari's PWA constraints, for
+// example).
+function browserNotify(n: Notif) {
+  if (typeof window === "undefined" || !("Notification" in window)) return;
+  if (Notification.permission !== "granted") return;
+  // When the tab is focused the toast handles it. Native notif only
+  // when the tab is hidden/background so the admin actually sees it.
+  if (typeof document !== "undefined" && !document.hidden) return;
+
+  try {
+    const notif = new Notification(n.title || "Amigo PayRoll", {
+      body: (n.body || "").slice(0, 200),
+      // /favicon.ico is served at the root by Next public/. Using the
+      // app icon makes the desktop notification recognizable as
+      // Amigo PayRoll at a glance.
+      icon: "/favicon.ico",
+      // Coalesce repeated alerts of the same type — without a tag,
+      // back-to-back leave applications would stack. With it, the new
+      // one replaces the prior visible toast.
+      tag: `amigo-${n.type}-${n.id}`,
+      // Default: requireInteraction false → auto-dismiss. Good. Don't
+      // turn it on; we don't want stuck notifications cluttering the
+      // desktop.
+    });
+
+    // Clicking the OS notification brings the tab to focus + jumps to
+    // the relevant page (same logic as the bell-dropdown row click).
+    notif.onclick = () => {
+      try {
+        window.focus();
+        const link =
+          (n.data && (n.data as Record<string, string>).link) ||
+          (n.data?.employee_id ? `/admin/employees/${n.data.employee_id}` : "/dashboard");
+        if (typeof window !== "undefined") window.location.href = link;
+      } catch {
+        // ignore
+      }
+    };
+  } catch {
+    // Some browsers throw inside Notification constructor (private
+    // mode, restrictive site permissions). Silent fallback — the
+    // toast still fires when the tab is focused.
+  }
 }
 
 function timeAgo(iso: string) {
