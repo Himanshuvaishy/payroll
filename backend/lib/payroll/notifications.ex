@@ -1029,11 +1029,44 @@ defmodule Payroll.Notifications do
 
   defp deliver_to_user(user_id, body) do
     case Repo.get(User, user_id) do
-      %User{phone: phone} when is_binary(phone) and phone != "" ->
-        deliver(phone, body)
+      %User{phone: phone} = user when is_binary(phone) and phone != "" ->
+        if employee_inactive?(user_id) do
+          # Resigned / inactive employees should not receive
+          # personalised SMS (leave decisions, attendance marks,
+          # checkout reminders, document deletions, etc.). They can't
+          # log in anyway — sending to a phone they've already moved
+          # on from is noise. Owner-only users (no employee row) fall
+          # through to deliver — their notifications still ship.
+          # Added 2026-06-08 per Himanshu.
+          Logger.info(
+            "[Notifications] Skip SMS to inactive user_id=#{user_id} (#{user.name}) — employee is resigned/inactive"
+          )
+
+          :skipped_inactive
+
+        else
+          deliver(phone, body)
+        end
 
       _ ->
         :ok
+    end
+  end
+
+  # True iff the user has at least one employee row AND none of them is
+  # status="active". Owner-only users (no employee row at all) return
+  # false so notifications keep flowing for them.
+  defp employee_inactive?(user_id) do
+    has_emp? =
+      Repo.exists?(from e in Payroll.HR.Employee, where: e.user_id == ^user_id)
+
+    if has_emp? do
+      not Repo.exists?(
+        from e in Payroll.HR.Employee,
+          where: e.user_id == ^user_id and e.status == "active"
+      )
+    else
+      false
     end
   end
 
@@ -1045,6 +1078,20 @@ defmodule Payroll.Notifications do
   # Title is what shows in the OS heads-up; data is a string-keyed map
   # passed verbatim (FCM rejects nested types so caller pre-serializes).
   defp push_to_user(user_id, type, title, body, data) when is_integer(user_id) do
+    # Same active-employee gate as deliver_to_user — even if a dead
+    # device token survived the resignation flow (auto-signout drops
+    # tokens but rare race conditions could leave one behind), don't
+    # buzz a phone the resigned employee may no longer own.
+    if employee_inactive?(user_id) do
+      :skipped_inactive
+    else
+      do_push_to_user(user_id, type, title, body, data)
+    end
+  end
+
+  defp push_to_user(_, _, _, _, _), do: :ok
+
+  defp do_push_to_user(user_id, type, title, body, data) do
     tokens =
       from(d in DeviceToken,
         where: d.user_id == ^user_id,
@@ -1097,8 +1144,6 @@ defmodule Payroll.Notifications do
         :ok
     end
   end
-
-  defp push_to_user(_, _, _, _, _), do: :ok
 
   # FCM data payload must be strings. Coerce gracefully: binaries pass
   # through, atoms/numbers convert directly, anything compound (lists,
