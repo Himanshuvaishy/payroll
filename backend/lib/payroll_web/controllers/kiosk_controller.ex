@@ -142,8 +142,8 @@ defmodule PayrollWeb.KioskController do
           hours_worked: Float.round(hw, 2),
           required_hours: rh,
           message:
-            "Only #{:erlang.float_to_binary(hw, decimals: 1)} hours worked. " <>
-              "Please add a reason for leaving before #{rh} hours."
+            "Worked #{:erlang.float_to_binary(hw, decimals: 1)} hours today. " <>
+              "Please add a reason for leaving early."
         })
 
       {:error, reason} when is_atom(reason) ->

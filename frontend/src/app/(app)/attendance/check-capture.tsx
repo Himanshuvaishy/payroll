@@ -373,17 +373,16 @@ export function CheckCaptureModal({
                 <>
                   <div className="text-sm font-semibold text-amber-700 dark:text-amber-300">🕓 Leaving early</div>
                   <p className="mt-1 text-xs text-amber-800/70">
-                    {typeof earlyCheckoutHours === "number" &&
-                    typeof earlyCheckoutRequired === "number" ? (
+                    {typeof earlyCheckoutHours === "number" ? (
                       <>
-                        You&apos;ve worked <strong>{earlyCheckoutHours.toFixed(1)}h</strong> so
-                        far — the minimum is <strong>{earlyCheckoutRequired}h</strong>. Please
-                        tell us why you&apos;re leaving early. Your manager will be notified.
+                        You&apos;ve worked <strong>{earlyCheckoutHours.toFixed(1)} hours</strong>{" "}
+                        today. Please tell us why you&apos;re leaving early — your manager
+                        will be notified.
                       </>
                     ) : (
                       <>
-                        You haven&apos;t completed the minimum 8 hours yet. Please tell us why
-                        you&apos;re leaving early — your manager will be notified.
+                        Please tell us why you&apos;re leaving early — your manager will
+                        be notified.
                       </>
                     )}
                   </p>

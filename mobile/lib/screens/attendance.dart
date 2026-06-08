@@ -892,11 +892,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           final canSubmit = selected != null && !otherEmpty;
           final title = isEarlyOut ? 'Leaving early' : 'Late check-in';
           final intro = isEarlyOut
-              ? (hoursWorked != null && requiredHours != null
-                  ? "You've worked ${hoursWorked.toStringAsFixed(1)}h — minimum is ${requiredHours}h. "
-                      'Tell us why you\'re leaving early. Your manager will be notified.'
-                  : "You haven't completed the minimum 8 hours. "
-                      'Tell us why you\'re leaving early. Your manager will be notified.')
+              ? (hoursWorked != null
+                  ? "You've worked ${hoursWorked.toStringAsFixed(1)} hours today. "
+                      'Tell us why you\'re leaving early — your manager will be notified.'
+                  : "Tell us why you're leaving early — your manager will be notified.")
               : "You're past your shift window. Add a reason — admin will review.";
           return AlertDialog(
             backgroundColor: context.pBg,

@@ -271,6 +271,9 @@ defmodule PayrollWeb.AttendanceController do
         # Tell the client to collect a reason and re-submit. UI shows a
         # mandatory dialog "Why are you leaving early?" then re-fires
         # the same check-out with early_checkout_reason populated.
+        # Message intentionally omits the required-hours threshold per
+        # Himanshu 2026-06-08 — the employee only needs to know their
+        # own hours-worked + that a reason is mandatory.
         conn
         |> put_status(:unprocessable_entity)
         |> json(%{
@@ -278,8 +281,8 @@ defmodule PayrollWeb.AttendanceController do
           hours_worked: Float.round(hw, 2),
           required_hours: rh,
           message:
-            "You've only worked #{:erlang.float_to_binary(hw, decimals: 1)} hours. " <>
-              "Please add a reason for leaving before #{rh} hours — your manager will be notified."
+            "You've worked #{:erlang.float_to_binary(hw, decimals: 1)} hours today. " <>
+              "Please add a reason for leaving early — your manager will be notified."
         })
 
       {:error, :weekly_off} ->

@@ -640,11 +640,10 @@ class _KioskScreenState extends State<KioskScreen> {
         ? 'Leaving early — ${emp.displayName}'
         : 'Late check-in — ${emp.displayName}';
     final dialogIntro = isEarlyOut
-        ? (hoursWorked != null && requiredHours != null
-            ? "${emp.displayName} has worked ${hoursWorked.toStringAsFixed(1)}h — minimum is ${requiredHours}h. "
+        ? (hoursWorked != null
+            ? "${emp.displayName} has worked ${hoursWorked.toStringAsFixed(1)} hours today. "
                 "Pick a reason — owner will be notified."
-            : "${emp.displayName} hasn't completed the minimum 8 hours. "
-                "Pick a reason — owner will be notified.")
+            : "Pick a reason for leaving early — owner will be notified.")
         : "Past the shift cutoff. Pick a reason — admin will review.";
     return showDialog<String>(
       context: context,

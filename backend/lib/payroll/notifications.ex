@@ -580,9 +580,14 @@ defmodule Payroll.Notifications do
     ist = DateTime.add(checkout_at, 5 * 3600 + 30 * 60, :second)
     time_str = format_hhmm(ist.hour, ist.minute)
     hours_str = :erlang.float_to_binary(hours, decimals: 1)
+    _ = required
 
+    # SMS / in-app body intentionally omits the "minimum is Xh" line.
+    # Owner only cares about WHO + WHEN + HOW LONG + WHY — the gate
+    # threshold itself is an implementation detail of the policy, not
+    # context the owner needs in every alert. Himanshu 2026-06-08.
     body =
-      "#{name} checked out at #{time_str} after #{hours_str}h (minimum is #{required}h). " <>
+      "#{name} checked out at #{time_str} after working #{hours_str} hours. " <>
         "Reason: #{reason}"
 
     data = %{
