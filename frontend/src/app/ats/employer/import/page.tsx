@@ -19,12 +19,17 @@ type FileState =
       candidate: {
         id: string;
         name: string | null;
-        phone: string;
+        // Phone is null when the resume had no parseable mobile —
+        // the backend synthesized a placeholder so the User row
+        // exists, but we surface nil to the UI to prompt HR for a
+        // real number. `phone_synthesized` flag carries that signal.
+        phone: string | null;
         email: string | null;
         college: string | null;
         resume_url: string | null;
       };
       existing: boolean;
+      phone_synthesized: boolean;
     }
   | { kind: "error"; file: File; error: string; code?: string };
 
@@ -105,12 +110,16 @@ export default function ImportResumesPage() {
       }
 
       const body = (await res.json()) as {
-        candidate: FileState extends infer S
-          ? S extends { kind: "ok"; candidate: infer C }
-            ? C
-            : never
-          : never;
+        candidate: {
+          id: string;
+          name: string | null;
+          phone: string | null;
+          email: string | null;
+          college: string | null;
+          resume_url: string | null;
+        };
         existing: boolean;
+        phone_synthesized?: boolean;
       };
 
       setFiles((prev) =>
@@ -121,6 +130,7 @@ export default function ImportResumesPage() {
                 file,
                 candidate: body.candidate,
                 existing: body.existing,
+                phone_synthesized: !!body.phone_synthesized,
               }
             : f
         )
@@ -291,6 +301,13 @@ export default function ImportResumesPage() {
                       >
                         📎 View attached resume
                       </a>
+                    )}
+                    {f.phone_synthesized && (
+                      <div className="col-span-full rounded-md bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                        ⚠ No phone number in this resume. The candidate was added
+                        with a placeholder — open their profile to fill in the real
+                        number when you have it.
+                      </div>
                     )}
                     {f.existing && (
                       <div className="col-span-full text-[11px] text-amber-700 dark:text-amber-400">

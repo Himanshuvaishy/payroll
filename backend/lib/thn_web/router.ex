@@ -150,6 +150,12 @@ defmodule ThnWeb.Router do
     post "/institutes/import", InstituteController, :import_bulk
     post "/institutes/:id/merge", InstituteController, :merge_into
 
+    # Employer-create on catalog tables — admin still owns the rest of
+    # the CRUD. Lets HR add a missing city/department inline from the
+    # job form without waiting for a platform admin.
+    post "/cities", CatalogController, :create_city
+    post "/departments", CatalogController, :create_department
+
     resources "/members", MemberController, only: [:index, :create, :update, :delete]
     resources "/wa-templates", WaTemplateController, only: [:index, :create, :update, :delete]
 

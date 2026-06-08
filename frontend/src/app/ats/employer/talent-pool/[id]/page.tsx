@@ -37,6 +37,13 @@ export default function TalentPoolDetailPage() {
   const [pickedJob, setPickedJob] = useState<string>("");
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  // Inline "+ Create new job" flow — when the picker sentinel is
+  // chosen, show a title input + Create button. The new job is
+  // POSTed as a draft, then the candidate is auto-added to it.
+  const [creatingJob, setCreatingJob] = useState(false);
+  const [newJobTitle, setNewJobTitle] = useState("");
+  const [savingNewJob, setSavingNewJob] = useState(false);
+  const [newJobError, setNewJobError] = useState<string | null>(null);
 
   const apiBase =
     process.env.NEXT_PUBLIC_API_BASE?.replace(/\/api\/v1\/?$/, "/api/ats") ||
@@ -50,10 +57,14 @@ export default function TalentPoolDetailPage() {
       try {
         const headers = { authorization: `Bearer ${getAtsToken() || ""}` };
         // Fetch candidate + open jobs in parallel — both are needed
-        // before the page is interactive.
+        // before the page is interactive. Pull ALL jobs and let the
+        // client filter, since the employer's job list is small and
+        // the status=published filter previously dropped jobs that
+        // were still in draft (HR sometimes adds candidates while
+        // the JD is still being finalised).
         const [r, jr] = await Promise.all([
           fetch(`${apiBase}/employer/talent-pool/${id}`, { headers }),
-          fetch(`${apiBase}/employer/jobs?status=published`, { headers }),
+          fetch(`${apiBase}/employer/jobs`, { headers }),
         ]);
         if (!r.ok) throw new Error(`Candidate: HTTP ${r.status}`);
         const body = (await r.json()) as { data: Detail };
@@ -61,9 +72,11 @@ export default function TalentPoolDetailPage() {
 
         if (jr.ok) {
           const jbody = (await jr.json()) as { data: Job[] };
-          // Only published jobs — drafts/closed aren't sensible
-          // destinations for a pool add.
-          const open = (jbody.data || []).filter((j) => j.status === "published");
+          // Show published + draft; hide closed/archived which aren't
+          // sensible destinations.
+          const open = (jbody.data || []).filter(
+            (j) => j.status === "published" || j.status === "draft"
+          );
           setJobs(open);
           if (open.length > 0) setPickedJob(open[0].id);
         }
@@ -111,6 +124,70 @@ export default function TalentPoolDetailPage() {
       setAddError((e as Error).message || "Couldn't add to job");
     } finally {
       setAdding(false);
+    }
+  }
+
+  // Create a new job inline + immediately add this candidate to it.
+  // The job is created as a draft (employer can promote to published
+  // later from the Jobs page). After both calls succeed we jump to
+  // the new application's detail page, same as the regular add flow.
+  async function createJobAndAdd() {
+    const title = newJobTitle.trim();
+    if (!title || !id) return;
+    setSavingNewJob(true);
+    setNewJobError(null);
+    try {
+      const headers = {
+        authorization: `Bearer ${getAtsToken() || ""}`,
+        "content-type": "application/json",
+      };
+
+      // 1) Create the job — status defaults to "draft" on the server.
+      const jr = await fetch(`${apiBase}/employer/jobs`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ title, status: "draft" }),
+      });
+      if (!jr.ok) {
+        let msg = `Couldn't create job (HTTP ${jr.status})`;
+        try {
+          const body = await jr.json();
+          msg = (body.message as string) || (body.error as string) || msg;
+        } catch {
+          /* keep generic */
+        }
+        setNewJobError(msg);
+        return;
+      }
+      const jbody = (await jr.json()) as { data: { id: string; title: string } };
+
+      // 2) Add candidate to the brand-new job.
+      const ar = await fetch(`${apiBase}/employer/talent-pool/${id}/add-to-job`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ job_id: jbody.data.id }),
+      });
+      if (!ar.ok) {
+        let msg = `Couldn't add candidate (HTTP ${ar.status})`;
+        try {
+          const body = await ar.json();
+          msg = (body.message as string) || (body.error as string) || msg;
+        } catch {
+          /* keep generic */
+        }
+        setNewJobError(msg);
+        return;
+      }
+      const abody = (await ar.json()) as {
+        data: { application_id: string; job_id: string; candidate_id: string };
+      };
+
+      // 3) Jump straight to the new application detail.
+      router.push(`/ats/employer/applicants/${abody.data.application_id}`);
+    } catch (e) {
+      setNewJobError((e as Error).message || "Couldn't create job");
+    } finally {
+      setSavingNewJob(false);
     }
   }
 
@@ -187,37 +264,89 @@ export default function TalentPoolDetailPage() {
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
             Add to a job
           </div>
-          {jobs.length === 0 ? (
-            <div className="text-xs text-slate-500">
-              No published jobs yet.{" "}
-              <Link
-                href="/ats/employer/jobs/new"
-                className="text-indigo-600 dark:text-indigo-400 hover:underline"
-              >
-                Post a job
-              </Link>{" "}
-              first, then come back to push this candidate into its pipeline.
+          {/* Inline "create new job" mode — title input + Create
+              button. Submitting creates the job as a draft AND adds
+              the candidate in a single user gesture. */}
+          {creatingJob ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  autoFocus
+                  type="text"
+                  value={newJobTitle}
+                  onChange={(e) => setNewJobTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void createJobAndAdd();
+                    }
+                    if (e.key === "Escape") {
+                      setCreatingJob(false);
+                      setNewJobError(null);
+                    }
+                  }}
+                  placeholder="New job title (e.g. Kitchen Helper)"
+                  className="flex-1 min-w-[200px] rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                />
+                <button
+                  onClick={createJobAndAdd}
+                  disabled={!newJobTitle.trim() || savingNewJob}
+                  className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+                >
+                  {savingNewJob ? "Creating…" : "Create job & add"}
+                </button>
+                <button
+                  onClick={() => {
+                    setCreatingJob(false);
+                    setNewJobTitle("");
+                    setNewJobError(null);
+                  }}
+                  className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                >
+                  Cancel
+                </button>
+              </div>
+              {newJobError && (
+                <div className="rounded-md bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                  {newJobError}
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500">
+                Job is created as a draft — you can flesh out the description and
+                publish it later from the Jobs page.
+              </p>
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={pickedJob}
-                onChange={(e) => setPickedJob(e.target.value)}
+                onChange={(e) => {
+                  if (e.target.value === "__create_new__") {
+                    setCreatingJob(true);
+                    return;
+                  }
+                  setPickedJob(e.target.value);
+                }}
                 className="flex-1 min-w-[200px] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
               >
+                {jobs.length === 0 && <option value="">Pick a job</option>}
                 {jobs.map((j) => (
                   <option key={j.id} value={j.id}>
                     {j.title}
+                    {j.status === "draft" ? " (draft)" : ""}
                   </option>
                 ))}
+                <option value="__create_new__">➕ Create new job…</option>
               </select>
-              <button
-                onClick={addToJob}
-                disabled={!pickedJob || adding}
-                className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
-              >
-                {adding ? "Adding…" : "➕ Add to job"}
-              </button>
+              {jobs.length > 0 && (
+                <button
+                  onClick={addToJob}
+                  disabled={!pickedJob || adding}
+                  className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+                >
+                  {adding ? "Adding…" : "➕ Add to job"}
+                </button>
+              )}
             </div>
           )}
           {addError && (

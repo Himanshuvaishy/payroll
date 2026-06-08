@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
-type City = { id: number; name: string; slug?: string; state?: string };
-type Department = { id: number; name: string; slug?: string };
+type City = { id: string; name: string; slug?: string; state?: string };
+type Department = { id: string; name: string; slug?: string };
 
 type JobPayload = {
   title: string;
@@ -25,8 +25,8 @@ type JobPayload = {
   openings?: number;
   application_deadline?: string | null;
   status?: string;
-  department_id?: number | null;
-  city_id?: number | null;
+  department_id?: string | null;
+  city_id?: string | null;
 };
 
 const ROLE_TYPES = [
@@ -96,8 +96,11 @@ export default function NewJobPage() {
       experience_text: experienceText || undefined,
       openings: toInt(openings) ?? 1,
       application_deadline: deadline || null,
-      department_id: departmentId ? parseInt(departmentId, 10) : null,
-      city_id: cityId ? parseInt(cityId, 10) : null,
+      // Both ids are UUIDs (Thn catalog uses binary_id PKs) — send as
+      // strings, not parsed ints. Earlier code parseInt'd them, which
+      // silently nuked the value and the new job ended up unscoped.
+      department_id: departmentId || null,
+      city_id: cityId || null,
       status: "draft",
     };
   }
@@ -206,23 +209,42 @@ export default function NewJobPage() {
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <FieldSelect
+          <PickerWithCustom
             label="City"
             value={cityId}
             onChange={setCityId}
-            options={[
-              { value: "", label: "—" },
-              ...cities.map((c) => ({ value: String(c.id), label: c.name })),
-            ]}
+            options={cities.map((c) => ({
+              value: c.id,
+              label: c.state ? `${c.name}, ${c.state}` : c.name,
+            }))}
+            placeholder="Pick a city"
+            createPath="/ats/employer/cities"
+            createPayload={(name) => ({ name })}
+            onCreated={(created) => {
+              // Append the new row + auto-select it so the user
+              // doesn't have to re-pick after creating.
+              setCities((prev) => [
+                ...prev,
+                { id: created.id, name: created.name, slug: created.slug },
+              ]);
+              setCityId(created.id);
+            }}
           />
-          <FieldSelect
+          <PickerWithCustom
             label="Department"
             value={departmentId}
             onChange={setDepartmentId}
-            options={[
-              { value: "", label: "—" },
-              ...departments.map((d) => ({ value: String(d.id), label: d.name })),
-            ]}
+            options={departments.map((d) => ({ value: d.id, label: d.name }))}
+            placeholder="Pick a department"
+            createPath="/ats/employer/departments"
+            createPayload={(name) => ({ name })}
+            onCreated={(created) => {
+              setDepartments((prev) => [
+                ...prev,
+                { id: created.id, name: created.name, slug: created.slug },
+              ]);
+              setDepartmentId(created.id);
+            }}
           />
         </div>
 
@@ -392,6 +414,134 @@ function FieldDate({
         onChange={(e) => onChange(e.target.value)}
         className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
       />
+    </label>
+  );
+}
+
+/**
+ * Dropdown with an "Other / Add new…" sentinel option that opens an
+ * inline text input + Save button. Submitting POSTs to the given
+ * createPath (e.g. /ats/employer/cities) with the typed name; on
+ * success the parent's onCreated callback gets the new row so it
+ * can splice it into the options array + auto-select it.
+ *
+ * Used on the job form for City + Department so HR isn't blocked
+ * waiting for a platform admin to add a missing entry. Slug-based
+ * dedupe on the backend means typing the same name twice returns
+ * the same row instead of inserting a duplicate.
+ */
+function PickerWithCustom({
+  label,
+  value,
+  onChange,
+  options,
+  placeholder,
+  createPath,
+  createPayload,
+  onCreated,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: Array<{ value: string; label: string }>;
+  placeholder?: string;
+  createPath: string;
+  createPayload: (name: string) => Record<string, unknown>;
+  onCreated: (created: { id: string; name: string; slug?: string }) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const SENTINEL = "__add_new__";
+
+  async function save() {
+    const name = newName.trim();
+    if (!name) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      const r = await api<{ data: { id: string; name: string; slug?: string } }>(
+        createPath,
+        { method: "POST", body: createPayload(name) }
+      );
+      onCreated(r.data);
+      setNewName("");
+      setAdding(false);
+    } catch (e) {
+      const er = e as { body?: { error?: string }; message?: string };
+      setErr(er?.body?.error || er?.message || "Couldn't add");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <label className="block">
+      <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        {label}
+      </span>
+      {adding ? (
+        <div className="mt-1 flex flex-col gap-1">
+          <div className="flex gap-2">
+            <input
+              autoFocus
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void save();
+                }
+                if (e.key === "Escape") setAdding(false);
+              }}
+              placeholder={`New ${label.toLowerCase()} name`}
+              className="flex-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={save}
+              disabled={!newName.trim() || saving}
+              className="rounded-lg bg-indigo-500 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+            >
+              {saving ? "Saving…" : "Add"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAdding(false);
+                setNewName("");
+                setErr(null);
+              }}
+              className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+            >
+              Cancel
+            </button>
+          </div>
+          {err && <div className="text-[11px] text-rose-600">{err}</div>}
+        </div>
+      ) : (
+        <select
+          value={value}
+          onChange={(e) => {
+            if (e.target.value === SENTINEL) {
+              setAdding(true);
+              return;
+            }
+            onChange(e.target.value);
+          }}
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+        >
+          <option value="">{placeholder || "—"}</option>
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+          <option value={SENTINEL}>➕ Add new {label.toLowerCase()}…</option>
+        </select>
+      )}
     </label>
   );
 }

@@ -69,12 +69,24 @@ function TalentPoolInner() {
   const [err, setErr] = useState<string | null>(null);
 
   // Resolve the active preset into concrete ISO dates. "custom" reads
-  // the from/to inputs; everything else computes against today's UTC
-  // calendar date (good enough for IST users — see backend comment).
+  // the from/to inputs; everything else computes against today's
+  // LOCAL calendar date — toISOString() would convert to UTC, which
+  // in IST (UTC+5:30) means a click at 2pm local on Jun 8 produces
+  // "Jun 7" because IST-midnight = UTC 18:30 prior day. Repro:
+  // Himanshu 2026-06-08 — clicked "Today", chip looked active but
+  // the list went empty because the request sent from=2026-06-07.
   const range = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const iso = (d: Date) => d.toISOString().slice(0, 10);
+
+    // Local-tz YYYY-MM-DD (NOT UTC). Use the getter family so the
+    // returned string matches the user's wall-clock day.
+    const iso = (d: Date) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
 
     switch (preset) {
       case "today":

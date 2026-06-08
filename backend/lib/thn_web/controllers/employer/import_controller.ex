@@ -37,7 +37,7 @@ defmodule ThnWeb.Employer.ImportController do
   def create(conn, %{"file" => %Plug.Upload{} = upload}) do
     with %{} = _company <- current_company(conn) || :no_company,
          {:ok, extracted} <- ResumeExtractor.extract(upload),
-         {:ok, phone_e164} <- require_phone(extracted),
+         {phone_e164, synthesized?} <- resolve_phone(extracted),
          {:ok, %{user: user, existing?: existing?}} <-
            find_or_create_candidate(extracted, phone_e164),
          {:ok, resume_url} <- Uploads.save_resume(upload, user.id),
@@ -46,12 +46,18 @@ defmodule ThnWeb.Employer.ImportController do
         candidate: %{
           id: user.id,
           name: user.name,
-          phone: user.phone,
+          # When we synthesized the phone (resume had none), surface
+          # nil to the client so the UI shows a "Add phone" prompt
+          # instead of confusing the user with a fake number that
+          # looks like a real one. The synthetic value still lives on
+          # the User row so DB constraints are satisfied.
+          phone: if(synthesized?, do: nil, else: user.phone),
           email: user.email,
           college: profile.college_other,
           resume_url: profile.resume_url
         },
-        existing: existing?
+        existing: existing?,
+        phone_synthesized: synthesized?
       })
     else
       :no_company ->
@@ -68,15 +74,6 @@ defmodule ThnWeb.Employer.ImportController do
         |> put_status(422)
         |> json(%{error: "extraction_failed",
                   message: "Couldn't read text from this file — try saving as PDF or DOCX again."})
-
-      {:error, :missing_phone} ->
-        conn
-        |> put_status(422)
-        |> json(%{
-          error: "missing_phone",
-          message:
-            "No mobile number found in the resume. Add the candidate manually from the Applicants page."
-        })
 
       {:error, :file_too_large} ->
         conn |> put_status(422) |> json(%{error: "file_too_large"})
@@ -380,8 +377,28 @@ defmodule ThnWeb.Employer.ImportController do
 
   # ---------- private ----------
 
-  defp require_phone(%{phone: p}) when is_binary(p) and p != "", do: {:ok, p}
-  defp require_phone(_), do: {:error, :missing_phone}
+  # Returns {phone_e164, synthesized?} where synthesized? is true
+  # iff the resume had no parseable phone and we minted a placeholder.
+  # Per Himanshu 2026-06-08: many WhatsApp resumes are images / scans
+  # / have the phone embedded in a logo; rejecting those left HR
+  # blocked. Now we accept them with a clearly synthetic phone
+  # ("+910…" — Indian mobiles start 6-9 so "0" is obviously fake)
+  # and the talent-pool detail page surfaces a "needs phone" flag
+  # so HR can fill it in manually after the candidate is created.
+  defp resolve_phone(%{phone: p}) when is_binary(p) and p != "", do: {p, false}
+
+  defp resolve_phone(_) do
+    # 9-digit zero-padded unique counter → +910 followed by 9 digits.
+    # System.unique_integer is per-VM-monotonic; combined with the "0"
+    # prefix this can't collide with a real Indian mobile.
+    seq =
+      System.unique_integer([:positive])
+      |> rem(999_999_999)
+      |> Integer.to_string()
+      |> String.pad_leading(9, "0")
+
+    {"+910" <> seq, true}
+  end
 
   # Look up by phone first (E.164 normalized by the extractor).
   # If found → reuse the User row and update name/email if either was
