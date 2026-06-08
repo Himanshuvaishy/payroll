@@ -8,7 +8,7 @@ defmodule Payroll.Notifications do
   require Logger
 
   alias Payroll.Repo
-  alias Payroll.Notifications.Notification
+  alias Payroll.Notifications.{Notification, DeviceToken, FCM}
   alias Payroll.Accounts.{Membership, User}
 
   # ----- Public helpers -----
@@ -858,6 +858,15 @@ defmodule Payroll.Notifications do
         if user.phone do
           deliver(user.phone, "#{title}: #{body} #{sms_url}")
         end
+
+        # FCM push to every device this admin has registered. Belt-and-
+        # suspenders for the SMS rail: India long-code SMS lands in
+        # Truecaller/Jio spam folders ~20-40% of the time, and admins
+        # who installed the mobile app expect a notification chime, not
+        # to discover events on the next dashboard refresh.
+        # Repro: Divya 2026-06-07 leave-eve reminder — SMS was carrier-
+        # ACK'd as delivered but invisible to her on the phone.
+        push_to_user(user.id, type, title, body, Map.merge(data, %{"link" => link || "/dashboard"}))
       end
     end)
 
@@ -865,10 +874,55 @@ defmodule Payroll.Notifications do
   end
 
   defp create_notification(attrs) do
-    %Notification{}
-    |> Notification.changeset(attrs)
-    |> Repo.insert()
+    result =
+      %Notification{}
+      |> Notification.changeset(attrs)
+      |> Repo.insert()
+
+    # Fire FCM push alongside every successful insertion so the in-app
+    # bell + the OS-level notification stay in lockstep. Skipped for
+    # admin rows because notify_admins/7 handles those itself (the user
+    # struct is already in scope there, no second User lookup needed).
+    # Failures here are intentionally swallowed: push is best-effort,
+    # the in-app row must NOT roll back if FCM is misbehaving.
+    case result do
+      {:ok, %Notification{user_id: uid, type: type, title: title, body: body, data: data}}
+      when is_integer(uid) ->
+        # notify_admins/7 already pushes — skip these to avoid
+        # double-push. Identified by type starting with the admin
+        # broadcast prefix or matching the admin types list.
+        unless admin_broadcast_type?(type) do
+          push_to_user(uid, type, title || "Amigo PayRoll", body || "", data || %{})
+        end
+
+      _ ->
+        :ok
+    end
+
+    result
   end
+
+  # Notification types that fan out through notify_admins/7 (the path
+  # which already calls push_to_user for every admin). Listing them
+  # explicitly so create_notification skips firing a SECOND push and
+  # the admin device doesn't buzz twice for the same event.
+  #
+  # Keep this list in lockstep with the literal type strings in
+  # notify_admins/7 call sites (see leave_applied, late_check_in,
+  # attendance_snapshot, leave_eve_reminder, etc.).
+  defp admin_broadcast_type?(t) when is_binary(t) do
+    t in [
+      "leave_request_created",
+      "emergency_leave_applied",
+      "reimbursement_submitted",
+      "late_check_in",
+      "late_check_in_needs_attention",
+      "attendance_snapshot",
+      "leave_eve_reminder"
+    ]
+  end
+
+  defp admin_broadcast_type?(_), do: false
 
   # True when this admin already has an unread notification of the
   # given type within the lookback window. Used by notify_admins/7
@@ -896,6 +950,75 @@ defmodule Payroll.Notifications do
 
       _ ->
         :ok
+    end
+  end
+
+  # Push the same alert to every FCM device the user has registered.
+  # Best-effort: failures are logged + the dead tokens are pruned, but
+  # nothing in the caller depends on the result. Safe to call even when
+  # the user has no app installed (returns :no_tokens silently).
+  #
+  # Title is what shows in the OS heads-up; data is a string-keyed map
+  # passed verbatim (FCM rejects nested types so caller pre-serializes).
+  defp push_to_user(user_id, type, title, body, data) when is_integer(user_id) do
+    tokens =
+      from(d in DeviceToken,
+        where: d.user_id == ^user_id,
+        order_by: [desc: d.last_seen_at]
+      )
+      |> Repo.all()
+
+    case tokens do
+      [] ->
+        :no_tokens
+
+      _ ->
+        # Stringify the data map up-front so FCM doesn't reject (it
+        # rejects nested maps + non-string scalars in the data field).
+        # `to_string` on a list of ints returns a garbled charlist —
+        # use Jason for anything that isn't already a binary/atom/number.
+        string_data =
+          data
+          |> Map.put("type", to_string(type))
+          |> Map.new(fn {k, v} -> {to_string(k), stringify_value(v)} end)
+
+        Enum.each(tokens, fn t ->
+          case FCM.send(t.fcm_token, title, body, string_data) do
+            {:ok, :sent} ->
+              Logger.info("[Push] sent user=#{user_id} type=#{type} token=#{String.slice(t.fcm_token, 0, 12)}…")
+
+            {:error, :unregistered} ->
+              Repo.delete(t)
+              Logger.info("[Push] pruned dead token user=#{user_id}")
+
+            {:error, :unconfigured} ->
+              # FCM creds aren't set on this deployment — skip silently.
+              :skip
+
+            {:error, reason} ->
+              Logger.warning("[Push] user=#{user_id} type=#{type} failed: #{inspect(reason)}")
+          end
+        end)
+
+        :ok
+    end
+  end
+
+  defp push_to_user(_, _, _, _, _), do: :ok
+
+  # FCM data payload must be strings. Coerce gracefully: binaries pass
+  # through, atoms/numbers convert directly, anything compound (lists,
+  # tuples, nested maps) goes through Jason so the client app can
+  # JSON.parse it back. Falling back to inspect/2 keeps the call infallible
+  # for weird shapes — push must NOT crash the calling pipeline.
+  defp stringify_value(v) when is_binary(v), do: v
+  defp stringify_value(v) when is_atom(v), do: Atom.to_string(v)
+  defp stringify_value(v) when is_number(v), do: to_string(v)
+
+  defp stringify_value(v) do
+    case Jason.encode(v) do
+      {:ok, json} -> json
+      {:error, _} -> inspect(v)
     end
   end
 

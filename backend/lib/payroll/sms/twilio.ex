@@ -73,6 +73,16 @@ defmodule Payroll.SMS.Twilio do
            auth: {:basic, "#{sid}:#{token}"}
          ) do
       {:ok, %{status: status, body: resp}} when status in 200..299 ->
+        # Log every successful send so journalctl shows the Twilio SID +
+        # who it went to. Without this the rail is silent on success,
+        # which makes "did the cron actually fire?" debugging painful.
+        # Repro: 2026-06-07 leave-eve reminder — Twilio API showed
+        # delivered, but no backend log line existed for the send, so
+        # we couldn't confirm whether the cron path even called Twilio.
+        Logger.info(
+          "[SMS] Twilio accepted #{to} (sid=#{Map.get(resp, "sid", "?")}, status=#{Map.get(resp, "status", "?")})"
+        )
+
         {:ok, resp}
 
       {:ok, %{status: status, body: resp}} ->
