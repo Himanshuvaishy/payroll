@@ -32,7 +32,7 @@ defmodule ThnWeb.Employer.ImportController do
   alias Thn.Applications.ResumeExtractor
 
   require Logger
-  import Ecto.Query, only: [from: 2]
+  import Ecto.Query
 
   def create(conn, %{"file" => %Plug.Upload{} = upload}) do
     with %{} = _company <- current_company(conn) || :no_company,
@@ -105,16 +105,35 @@ defmodule ThnWeb.Employer.ImportController do
   This is the list view that the import success card's "Open profile"
   link lands on, so HR can see + edit every imported candidate.
   """
-  def talent_pool(conn, _params) do
+  def talent_pool(conn, params) do
     case current_company(conn) do
       nil ->
         json(conn, %{data: []})
 
       company ->
-        rows = list_pool_for_company(company.id)
+        rows =
+          list_pool_for_company(company.id,
+            from: parse_date(params["from"]),
+            to: parse_date(params["to"])
+          )
+
         json(conn, %{data: rows})
     end
   end
+
+  # YYYY-MM-DD only — the frontend chip filters all pass ISO dates,
+  # custom range uses an HTML date input which is the same format.
+  defp parse_date(nil), do: nil
+  defp parse_date(""), do: nil
+
+  defp parse_date(s) when is_binary(s) do
+    case Date.from_iso8601(s) do
+      {:ok, d} -> d
+      _ -> nil
+    end
+  end
+
+  defp parse_date(_), do: nil
 
   @doc """
   GET /api/ats/employer/talent-pool/:id
@@ -247,32 +266,72 @@ defmodule ThnWeb.Employer.ImportController do
     end
   end
 
-  defp list_pool_for_company(_company_id) do
+  defp list_pool_for_company(_company_id, opts \\ []) do
     # Talent pool = every imported candidate (User with role=candidate
     # AND a CandidateProfile, since profile is what proves the resume
-    # was attached). We surface ALL of them regardless of whether
-    # they're already on a job's pipeline — Himanshu 2026-06-08 was
-    # confused when re-uploading his own resume showed "merged into
-    # profile" but the talent pool stayed empty (he had an existing
-    # Backend Engineer application, which the old query used to filter
-    # them out). The pool is the canonical "people I've sourced" view;
-    # whether they're also an active applicant on some job is just
-    # extra metadata.
+    # was attached). The pool is the canonical "people I've sourced"
+    # view; whether they're also an active applicant on some job is
+    # extra metadata surfaced as the LATEST application's status +
+    # job title.
     #
-    # subquery counts each user's non-withdrawn applications so the UI
-    # can render an "in pipeline" chip without a second round-trip.
+    # Two subqueries:
+    #   apps_subq    — count of non-withdrawn applications (drives the
+    #                  "N in pipeline" badge)
+    #   latest_subq  — most-recent application's status + job title so
+    #                  the row can render a status pill ("interview",
+    #                  "hired", etc.) and tell Divya at a glance how
+    #                  far along this candidate is.
     apps_subq =
       from a in Thn.Applications.Application,
         where: a.status != "withdrawn",
         group_by: a.candidate_user_id,
         select: %{user_id: a.candidate_user_id, n: count(a.id)}
 
-    q =
+    # ROW_NUMBER over candidate_user_id ordered by status_updated_at
+    # desc — pick the freshest application row per candidate. Using a
+    # subquery + window is cheaper than DISTINCT ON in Postgres and
+    # plays nice with the outer join.
+    latest_inner =
+      from a in Thn.Applications.Application,
+        join: j in Thn.Jobs.Job,
+        on: j.id == a.job_id,
+        select: %{
+          user_id: a.candidate_user_id,
+          status: a.status,
+          status_updated_at: coalesce(a.status_updated_at, a.inserted_at),
+          job_title: j.title,
+          job_id: j.id,
+          rn:
+            fragment(
+              "ROW_NUMBER() OVER (PARTITION BY ? ORDER BY COALESCE(?, ?) DESC)",
+              a.candidate_user_id,
+              a.status_updated_at,
+              a.inserted_at
+            )
+        }
+
+    latest_subq =
+      from row in subquery(latest_inner),
+        where: row.rn == 1,
+        select: %{
+          user_id: row.user_id,
+          status: row.status,
+          status_updated_at: row.status_updated_at,
+          job_title: row.job_title,
+          job_id: row.job_id
+        }
+
+    from_date = Keyword.get(opts, :from)
+    to_date = Keyword.get(opts, :to)
+
+    base =
       from u in User,
         join: p in Thn.Candidates.CandidateProfile,
         on: p.user_id == u.id,
         left_join: ac in subquery(apps_subq),
         on: ac.user_id == u.id,
+        left_join: lt in subquery(latest_subq),
+        on: lt.user_id == u.id,
         where: fragment("? = ANY(?)", "candidate", u.roles),
         order_by: [desc: u.inserted_at],
         select: %{
@@ -283,10 +342,40 @@ defmodule ThnWeb.Employer.ImportController do
           college: p.college_other,
           resume_url: p.resume_url,
           inserted_at: u.inserted_at,
-          active_applications: coalesce(ac.n, 0)
+          active_applications: coalesce(ac.n, 0),
+          latest_status: lt.status,
+          latest_job_title: lt.job_title,
+          latest_job_id: lt.job_id,
+          latest_status_at: lt.status_updated_at
         }
 
-    Repo.all(q)
+    base
+    |> maybe_filter_from(from_date)
+    |> maybe_filter_to(to_date)
+    |> Repo.all()
+  end
+
+  defp maybe_filter_from(q, nil), do: q
+
+  defp maybe_filter_from(q, %Date{} = d) do
+    # Compare against inserted_at >= start of day in UTC. Talent pool
+    # imports always stamp inserted_at at UTC, so we don't need to
+    # normalize to IST — Divya picking "today" in Bangalore means
+    # "anything inserted after 00:00 IST today" which we approximate
+    # by 00:00 UTC of that date. Close enough at the day-resolution
+    # filters we expose; we don't ship sub-day buckets.
+    start_dt = DateTime.new!(d, ~T[00:00:00], "Etc/UTC")
+    from r in q, where: r.inserted_at >= ^start_dt
+  end
+
+  defp maybe_filter_to(q, nil), do: q
+
+  defp maybe_filter_to(q, %Date{} = d) do
+    # End of day = 00:00 of the NEXT day, strict less-than. Cleaner
+    # than 23:59:59 because it includes any sub-second precision.
+    next_day = Date.add(d, 1)
+    end_dt = DateTime.new!(next_day, ~T[00:00:00], "Etc/UTC")
+    from r in q, where: r.inserted_at < ^end_dt
   end
 
   # ---------- private ----------
