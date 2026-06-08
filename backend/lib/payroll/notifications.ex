@@ -856,7 +856,16 @@ defmodule Payroll.Notifications do
         })
 
         if user.phone do
-          deliver(user.phone, "#{title}: #{body} #{sms_url}")
+          # Branded prefix on every admin SMS so the recipient can
+          # recognize it among the noise + whitelist the sender easily.
+          # Indian phones often file SMS from US long codes (+1 510 in
+          # our case) into a "promotional" / spam folder; a clear,
+          # uppercase brand string in the first 20 characters helps the
+          # recipient spot a real ops message in a Truecaller / Jio
+          # default-app folder. Added 2026-06-08 per Himanshu — Divya
+          # had been missing leave-related SMS because the US sender
+          # ID looked spammy and there was no obvious brand on the body.
+          deliver(user.phone, "AMIGO PAYROLL — #{title}: #{body} #{sms_url}")
         end
 
         # FCM push to every device this admin has registered. Belt-and-
@@ -992,8 +1001,18 @@ defmodule Payroll.Notifications do
               Logger.info("[Push] pruned dead token user=#{user_id}")
 
             {:error, :unconfigured} ->
-              # FCM creds aren't set on this deployment — skip silently.
-              :skip
+              # FCM creds aren't set on this deployment. Log a warning
+              # so this state is visible in journalctl — until task #38
+              # (upload firebase-service-account.json to /opt/payroll)
+              # is completed, every push silently fails. We discovered
+              # this gap 2026-06-08 when Divya was supposed to be
+              # getting push notifications but Firebase was never
+              # configured in prod.
+              Logger.warning(
+                "[Push] FCM is unconfigured (firebase-service-account.json missing) — " <>
+                  "skipping push for user=#{user_id} type=#{type}. " <>
+                  "Complete Firebase setup to unblock push delivery."
+              )
 
             {:error, reason} ->
               Logger.warning("[Push] user=#{user_id} type=#{type} failed: #{inspect(reason)}")
