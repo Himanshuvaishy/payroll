@@ -551,6 +551,75 @@ defmodule Payroll.Notifications do
   end
 
   @doc """
+  Notify owner + admins when an employee checks out before the 8-hour
+  minimum. Fired from `Payroll.Attendance.check_out` once the row is
+  persisted, so the in-app row + SMS only go out after the check-out
+  has actually succeeded. Includes the employee-supplied reason so
+  Divya can spot patterns of short days without opening the row.
+
+  Args map:
+    * `:employee_id`        — integer
+    * `:employee_name`      — display name for the message body
+    * `:attendance_log_id`  — for the dashboard deep-link
+    * `:hours_worked`       — float (e.g. 6.42)
+    * `:required_hours`     — int (currently 8)
+    * `:reason`             — non-empty string the employee supplied
+    * `:check_out_at`       — UTC DateTime
+  """
+  def early_checkout(company_id, %{
+        employee_id: employee_id,
+        employee_name: name,
+        attendance_log_id: log_id,
+        hours_worked: hours,
+        required_hours: required,
+        reason: reason,
+        check_out_at: %DateTime{} = checkout_at
+      }) do
+    title = "🕓 Early checkout — #{name}"
+
+    ist = DateTime.add(checkout_at, 5 * 3600 + 30 * 60, :second)
+    time_str = format_hhmm(ist.hour, ist.minute)
+    hours_str = :erlang.float_to_binary(hours, decimals: 1)
+
+    body =
+      "#{name} checked out at #{time_str} after #{hours_str}h (minimum is #{required}h). " <>
+        "Reason: #{reason}"
+
+    data = %{
+      "employee_id" => to_string(employee_id),
+      "attendance_log_id" => to_string(log_id),
+      "hours_worked" => hours_str,
+      "required_hours" => to_string(required),
+      "reason" => reason,
+      "kind" => "early_checkout",
+      "link" => "/admin/employees/#{employee_id}"
+    }
+
+    notify_admins(
+      company_id,
+      "early_checkout",
+      title,
+      body,
+      data,
+      "/admin/employees/#{employee_id}"
+    )
+  end
+
+  def early_checkout(_, _), do: :ok
+
+  defp format_hhmm(hour, minute) do
+    {h12, period} =
+      cond do
+        hour == 0 -> {12, "AM"}
+        hour < 12 -> {hour, "AM"}
+        hour == 12 -> {12, "PM"}
+        true -> {hour - 12, "PM"}
+      end
+
+    "#{h12}:#{String.pad_leading(Integer.to_string(minute), 2, "0")} #{period}"
+  end
+
+  @doc """
   Notify the employee when an admin marks their day Present / Absent /
   Half-day from the daily-attendance grid (covers the no-late-check-in
   case — late check-ins go through `late_review_decided/4` instead).
@@ -927,7 +996,8 @@ defmodule Payroll.Notifications do
       "late_check_in",
       "late_check_in_needs_attention",
       "attendance_snapshot",
-      "leave_eve_reminder"
+      "leave_eve_reminder",
+      "early_checkout"
     ]
   end
 

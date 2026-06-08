@@ -213,7 +213,16 @@ defmodule Payroll.Kiosk do
   def check_out_via_kiosk(%Token{} = kiosk_token, employee_id, attrs) do
     with {:ok, _} <- guard_employee_in_kiosk_company(kiosk_token, employee_id),
          :ok <- verify_pin(employee_id, attrs["pin"] || attrs[:pin]) do
-      attrs_without_pin = Map.drop(stringify(attrs), ["pin"])
+      # The 8h early-checkout gate IS enforced via the kiosk path too —
+      # kitchen staff who try to walk out early get the same reason
+      # prompt as the personal app. Set enforce_early_checkout_gate
+      # explicitly so the intent is documented at the boundary.
+      attrs_without_pin =
+        attrs
+        |> stringify()
+        |> Map.drop(["pin"])
+        |> Map.put_new("enforce_early_checkout_gate", true)
+
       Payroll.Attendance.check_out(employee_id, attrs_without_pin)
     end
   end

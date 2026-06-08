@@ -130,6 +130,22 @@ defmodule PayrollWeb.KioskController do
       {:error, :employee_not_in_kiosk_company} ->
         conn |> put_status(:forbidden) |> json(%{error: "employee_not_in_kiosk_company"})
 
+      # Kitchen kiosk also enforces the 8-hour minimum. The shared-
+      # phone client (Flutter KioskScreen) handles the prompt by
+      # popping the same reason dialog as the personal app, then re-
+      # submits the check-out with `early_checkout_reason` filled in.
+      {:error, {:early_checkout_reason_required, %{hours_worked: hw, required_hours: rh}}} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "early_checkout_reason_required",
+          hours_worked: Float.round(hw, 2),
+          required_hours: rh,
+          message:
+            "Only #{:erlang.float_to_binary(hw, decimals: 1)} hours worked. " <>
+              "Please add a reason for leaving before #{rh} hours."
+        })
+
       {:error, reason} when is_atom(reason) ->
         conn |> put_status(:unprocessable_entity) |> json(%{error: Atom.to_string(reason)})
 

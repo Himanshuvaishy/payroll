@@ -96,6 +96,13 @@ export default function AttendancePage() {
   const [checkMode, setCheckMode] = useState<CheckMode>(null);
   const [checkErr, setCheckErr] = useState<string | null>(null);
   const [needsReason, setNeedsReason] = useState(false);
+  // Set when backend trips the 8-hour early-checkout gate. Carries the
+  // exact hours-worked + required-hours numbers so the dialog can show
+  // "You've worked 6.4h, minimum is 8h" instead of generic copy.
+  const [earlyCheckoutInfo, setEarlyCheckoutInfo] = useState<{
+    hours: number | null;
+    required: number;
+  } | null>(null);
   const [summary, setSummary] = useState<MySummary | null>(null);
   // Late check-in that needs admin review. Greeting (kind + name)
   // is carried through so the modal can render the friendly hello
@@ -182,7 +189,7 @@ export default function AttendancePage() {
     kind: "in" | "out",
     selfie: Blob,
     coords: GeolocationCoordinates,
-    lateReason?: string
+    reason?: string
   ) {
     setBusy(true);
     setCheckErr(null);
@@ -194,8 +201,21 @@ export default function AttendancePage() {
       if (typeof coords.accuracy === "number") {
         fd.append("accuracy", String(coords.accuracy));
       }
-      if (lateReason) {
-        fd.append("late_reason", lateReason);
+      // Two different reason fields on the wire because the backend
+      // treats them as semantically different:
+      //   late_reason            — used at check-IN when the window
+      //                             closed; admin reviews/approves later.
+      //   early_checkout_reason  — used at check-OUT when 8h not yet
+      //                             complete; logged + admin SMS, no
+      //                             approval step (already happened).
+      // The dialog collects a free-form string either way — the field
+      // name is set here.
+      if (reason) {
+        if (kind === "in") {
+          fd.append("late_reason", reason);
+        } else {
+          fd.append("early_checkout_reason", reason);
+        }
       }
       const path = kind === "in" ? "/attendance/check-in" : "/attendance/check-out";
       const res = await api<{
@@ -206,6 +226,7 @@ export default function AttendancePage() {
       }>(path, { method: "POST", body: fd });
       setCheckMode(null);
       setNeedsReason(false);
+      setEarlyCheckoutInfo(null);
 
       // Greeting visibility — rewritten 2026-05-25 after Divya
       // again missed her "Good morning" on a late check-in (mobile
@@ -229,9 +250,22 @@ export default function AttendancePage() {
       await load();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
-      // Backend signals (window_closed / needs_reason) all mention "reason" or
-      // "review" in their human message — switch to the reason step on those.
-      if (/reason|review|window/i.test(msg) && !lateReason) {
+      // Early-checkout gate: parse the structured body so we can pass
+      // hours_worked + required_hours into the reason dialog as context.
+      // ApiError stores the parsed body on .body; fall back to message
+      // pattern-matching when older clients hit this branch.
+      const apiErr = err as { body?: Record<string, unknown> } | undefined;
+      const body = apiErr?.body && typeof apiErr.body === "object" ? apiErr.body : null;
+      const errCode = body && typeof body.error === "string" ? (body.error as string) : "";
+
+      if (kind === "out" && errCode === "early_checkout_reason_required" && !reason) {
+        setEarlyCheckoutInfo({
+          hours: typeof body?.hours_worked === "number" ? (body.hours_worked as number) : null,
+          required: typeof body?.required_hours === "number" ? (body.required_hours as number) : 8,
+        });
+        setNeedsReason(true);
+        setCheckErr(null);
+      } else if (/reason|review|window/i.test(msg) && !reason) {
         setNeedsReason(true);
         setCheckErr(null);
       } else {
@@ -274,10 +308,13 @@ export default function AttendancePage() {
           busy={busy}
           submitError={checkErr}
           needsReason={needsReason}
+          earlyCheckoutHours={earlyCheckoutInfo?.hours ?? null}
+          earlyCheckoutRequired={earlyCheckoutInfo?.required ?? null}
           onCancel={() => {
             setCheckMode(null);
             setCheckErr(null);
             setNeedsReason(false);
+            setEarlyCheckoutInfo(null);
           }}
           onSubmit={(blob, coords, reason) => submitCheck(checkMode, blob, coords, reason)}
         />

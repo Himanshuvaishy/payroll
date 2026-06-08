@@ -45,6 +45,10 @@ type AttendanceLog = {
   check_in_longitude?: number | null;
   late_reason?: string | null;
   review_status?: string | null;
+  // Mandatory reason captured when the employee tries to check out
+  // before completing the 8-hour minimum. Null on on-time checkouts.
+  early_checkout_reason?: string | null;
+  early_checkout_hours?: number | null;
   // Wall-clock time admin clicked "Mark Present". For real selfie
   // check-ins this is ~equal to check_in_at; for admin-marked rows
   // (no selfie) this is the only honest time — check_in_at is a
@@ -2768,12 +2772,24 @@ function RecentAttendanceCard({
                     )}
                   </td>
                   <td className="py-2 pr-2 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                    {l.check_out_at
-                      ? new Date(l.check_out_at).toLocaleTimeString([], {
+                    {l.check_out_at ? (
+                      <>
+                        {new Date(l.check_out_at).toLocaleTimeString([], {
                           hour: "2-digit",
                           minute: "2-digit",
-                        })
-                      : "—"}
+                        })}
+                        {l.early_checkout_reason && (
+                          <span
+                            className="ml-1 inline-flex rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                            title={`Early checkout: ${l.early_checkout_reason}${typeof l.early_checkout_hours === "number" ? ` (worked ${l.early_checkout_hours.toFixed(1)}h)` : ""}`}
+                          >
+                            🕓 early
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      "—"
+                    )}
                   </td>
                   <td className="py-2 pr-2 text-right tabular-nums">{fmtDuration(l.hours)}</td>
                   <td className="py-2 pr-2">
@@ -2792,17 +2808,38 @@ function RecentAttendanceCard({
                     )}
                   </td>
                   <td className="py-2 text-xs text-slate-600 dark:text-slate-400">
-                    {l.late_reason ? (
-                      <span title={l.late_reason}>
-                        {l.review_status === "pending" && (
-                          <span className="mr-1 rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                            review
+                    {/* Surface both the late check-in reason AND the
+                        early-checkout reason in the same cell, stacked,
+                        so the admin sees the full why-the-day-was-off
+                        story in one column without expanding rows. */}
+                    {l.late_reason || l.early_checkout_reason ? (
+                      <div className="flex flex-col gap-1">
+                        {l.late_reason && (
+                          <span title={l.late_reason}>
+                            {l.review_status === "pending" && (
+                              <span className="mr-1 rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                                review
+                              </span>
+                            )}
+                            {l.late_reason.length > 30
+                              ? l.late_reason.slice(0, 30) + "…"
+                              : l.late_reason}
                           </span>
                         )}
-                        {l.late_reason.length > 30
-                          ? l.late_reason.slice(0, 30) + "…"
-                          : l.late_reason}
-                      </span>
+                        {l.early_checkout_reason && (
+                          <span
+                            title={`Early checkout: ${l.early_checkout_reason}${typeof l.early_checkout_hours === "number" ? ` (worked ${l.early_checkout_hours.toFixed(1)}h)` : ""}`}
+                            className="text-amber-700 dark:text-amber-400"
+                          >
+                            <span className="mr-1 rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider">
+                              early out
+                            </span>
+                            {l.early_checkout_reason.length > 30
+                              ? l.early_checkout_reason.slice(0, 30) + "…"
+                              : l.early_checkout_reason}
+                          </span>
+                        )}
+                      </div>
                     ) : (
                       <span className="text-slate-400 dark:text-slate-500">—</span>
                     )}

@@ -10,10 +10,15 @@ const String _kToken = 'payroll_token';
 const String _kCompany = 'payroll_company_slug';
 
 class ApiException implements Exception {
-  ApiException(this.message, {this.status, this.code});
+  ApiException(this.message, {this.status, this.code, this.body});
   final String message;
   final int? status;
   final String? code;
+  // Full parsed JSON body when the backend responded with structured
+  // data. Callers that need fields beyond `error` + `message` (e.g.
+  // `hours_worked` + `required_hours` on the early-checkout gate)
+  // read them from here instead of regex-matching the message.
+  final Map<String, dynamic>? body;
   @override
   String toString() => message;
 }
@@ -208,6 +213,11 @@ class Api {
       }
     }
 
-    throw ApiException(msg, status: r.statusCode, code: code);
+    // Preserve the parsed body when it's a JSON object so callers can
+    // read structured fields (e.g. early_checkout: hours_worked,
+    // required_hours). Non-JSON / list responses skip — callers can
+    // still rely on code + message for those.
+    final bodyMap = body is Map<String, dynamic> ? body : null;
+    throw ApiException(msg, status: r.statusCode, code: code, body: bodyMap);
   }
 }

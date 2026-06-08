@@ -352,7 +352,33 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           await _load();
           return;
         }
-        if (e.code == 'window_closed' || e.code == 'needs_reason' ||
+        if (kind == 'out' && e.code == 'early_checkout_reason_required') {
+          // Backend trips the 8-hour gate. ApiException carries the
+          // structured body so we can surface "worked 6.4h of 8h" in
+          // the reason dialog. The retry sends `early_checkout_reason`
+          // (different field name from late_reason) so the row stamps
+          // the right column + the admin SMS fires.
+          if (!mounted) return;
+          final body = e.body;
+          final hoursWorked = (body?['hours_worked'] as num?)?.toDouble();
+          final required = (body?['required_hours'] as num?)?.toInt() ?? 8;
+
+          final reason = await _askReason(
+            mode: 'early_out',
+            hoursWorked: hoursWorked,
+            requiredHours: required,
+          );
+          if (reason == null) {
+            setState(() => _busy = false);
+            return;
+          }
+          resp = await Api.instance.upload(
+            '/attendance/check-out',
+            file: File(shot.path),
+            fileField: 'selfie',
+            fields: {...fields, 'early_checkout_reason': reason},
+          );
+        } else if (e.code == 'window_closed' || e.code == 'needs_reason' ||
             (e.message.toLowerCase().contains('reason') ||
                 e.message.toLowerCase().contains('window'))) {
           if (!mounted) return;
@@ -811,20 +837,39 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     );
   }
 
-  Future<String?> _askReason() async {
+  // mode = 'late_in' (default): reason for late check-in (admin reviews).
+  // mode = 'early_out': mandatory reason for leaving before the 8h minimum.
+  //   hoursWorked + requiredHours are surfaced in the dialog body so the
+  //   employee sees exactly why they're being asked. Same chip+text UX —
+  //   only the title / context paragraph / chip list / submit-label differ.
+  Future<String?> _askReason({
+    String mode = 'late_in',
+    double? hoursWorked,
+    int? requiredHours,
+  }) async {
+    final isEarlyOut = mode == 'early_out';
     // Listed first because the manager said this is the most common
     // late-check-in reason in the kitchen team (2026-05-26): people
     // show up on time but forget to tap check-in until 15-30 min in.
     // Admins can use this signal to differentiate "actually late" from
     // "punctual but forgot the app".
-    const chips = [
-      'Came on time, forgot to mark attendance',
-      'Traffic / vehicle issue',
-      'Public transport delay',
-      'Family emergency',
-      'Health / unwell',
-      'Other',
-    ];
+    final chips = isEarlyOut
+        ? const [
+            'Half-day approved by manager',
+            'Family emergency',
+            'Health / feeling unwell',
+            'Personal errand',
+            'Travel / commute issue',
+            'Other',
+          ]
+        : const [
+            'Came on time, forgot to mark attendance',
+            'Traffic / vehicle issue',
+            'Public transport delay',
+            'Family emergency',
+            'Health / unwell',
+            'Other',
+          ];
     // Pre-select the most common reason so Submit works on first tap
     // (Om kept losing attempts on 2026-06-03 because the dialog
     // silently did nothing when Submit was tapped without a chip
@@ -845,14 +890,21 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           final otherEmpty =
               selected == 'Other' && ctrl.text.trim().isEmpty;
           final canSubmit = selected != null && !otherEmpty;
+          final title = isEarlyOut ? 'Leaving early' : 'Late check-in';
+          final intro = isEarlyOut
+              ? (hoursWorked != null && requiredHours != null
+                  ? "You've worked ${hoursWorked.toStringAsFixed(1)}h — minimum is ${requiredHours}h. "
+                      'Tell us why you\'re leaving early. Your manager will be notified.'
+                  : "You haven't completed the minimum 8 hours. "
+                      'Tell us why you\'re leaving early. Your manager will be notified.')
+              : "You're past your shift window. Add a reason — admin will review.";
           return AlertDialog(
             backgroundColor: context.pBg,
-            title: const Text('Late check-in', style: TextStyle(color: kAmber)),
+            title: Text(title, style: const TextStyle(color: kAmber)),
             content: SizedBox(
               width: 360,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(
-                    "You're past your shift window. Add a reason — admin will review.",
+                Text(intro,
                     style: TextStyle(color: context.pSubText, fontSize: 12)),
                 const SizedBox(height: 12),
                 Wrap(

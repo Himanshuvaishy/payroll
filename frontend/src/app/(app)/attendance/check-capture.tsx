@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 // show up on time but forget to tap check-in until 15-30 min in.
 // Admins can use this signal to differentiate "actually late" from
 // "punctual but forgot the app". Same chip on mobile (attendance.dart).
-const REASON_CHIPS = [
+const LATE_REASON_CHIPS = [
   "Came on time, forgot to mark attendance",
   "Traffic / vehicle issue",
   "Public transport delay",
@@ -16,11 +16,25 @@ const REASON_CHIPS = [
   "Other",
 ];
 
+// Early-checkout reasons — used when an employee tries to tap out
+// before completing 8 hours. Same chip shape as the late-check-in
+// list so the dialog UX stays consistent; only the wording differs.
+const EARLY_OUT_REASON_CHIPS = [
+  "Half-day approved by manager",
+  "Family emergency",
+  "Health / feeling unwell",
+  "Personal errand",
+  "Travel / commute issue",
+  "Other",
+];
+
 export function CheckCaptureModal({
   mode,
   busy,
   submitError,
   needsReason,
+  earlyCheckoutHours,
+  earlyCheckoutRequired,
   onCancel,
   onSubmit,
 }: {
@@ -28,9 +42,22 @@ export function CheckCaptureModal({
   busy: boolean;
   submitError?: string | null;
   needsReason?: boolean;
+  // When the backend trips the 8h gate it sends back the hours worked
+  // and the required minimum so we can render the heads-up panel
+  // ("You've only worked 6.4h of 8h"). Both optional — the reason step
+  // also gets used for the late check-in flow, which doesn't have them.
+  earlyCheckoutHours?: number | null;
+  earlyCheckoutRequired?: number | null;
   onCancel: () => void;
-  onSubmit: (selfie: Blob, coords: GeolocationCoordinates, lateReason?: string) => void;
+  onSubmit: (selfie: Blob, coords: GeolocationCoordinates, reason?: string) => void;
 }) {
+  // Whether this `needsReason` ask is for a late check-in or an early
+  // check-out is driven by mode + the flag. Reason chips, header copy,
+  // and the submit-button label all swap based on this. The on-the-wire
+  // payload field name is set on the parent page (early_checkout_reason
+  // vs late_reason), so this component stays purely presentational.
+  const isEarlyCheckout = mode === "out" && !!needsReason;
+  const REASON_CHIPS = isEarlyCheckout ? EARLY_OUT_REASON_CHIPS : LATE_REASON_CHIPS;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -342,11 +369,34 @@ export function CheckCaptureModal({
         {step === "reason" && (
           <>
             <div className="rounded-xl border border-amber-300 bg-amber-900/20 p-4">
-              <div className="text-sm font-semibold text-amber-700 dark:text-amber-300">⚠ Late check-in</div>
-              <p className="mt-1 text-xs text-amber-800/70">
-                You&apos;re past your shift window. You can still mark attendance — pick a
-                reason and your admin will review it.
-              </p>
+              {isEarlyCheckout ? (
+                <>
+                  <div className="text-sm font-semibold text-amber-700 dark:text-amber-300">🕓 Leaving early</div>
+                  <p className="mt-1 text-xs text-amber-800/70">
+                    {typeof earlyCheckoutHours === "number" &&
+                    typeof earlyCheckoutRequired === "number" ? (
+                      <>
+                        You&apos;ve worked <strong>{earlyCheckoutHours.toFixed(1)}h</strong> so
+                        far — the minimum is <strong>{earlyCheckoutRequired}h</strong>. Please
+                        tell us why you&apos;re leaving early. Your manager will be notified.
+                      </>
+                    ) : (
+                      <>
+                        You haven&apos;t completed the minimum 8 hours yet. Please tell us why
+                        you&apos;re leaving early — your manager will be notified.
+                      </>
+                    )}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="text-sm font-semibold text-amber-700 dark:text-amber-300">⚠ Late check-in</div>
+                  <p className="mt-1 text-xs text-amber-800/70">
+                    You&apos;re past your shift window. You can still mark attendance — pick a
+                    reason and your admin will review it.
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="mt-4">
@@ -408,7 +458,11 @@ export function CheckCaptureModal({
                 }
                 className="flex-1 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-400 disabled:opacity-60"
               >
-                {busy ? "Sending…" : "Submit for review"}
+                {busy
+                  ? "Sending…"
+                  : isEarlyCheckout
+                    ? "Confirm early checkout"
+                    : "Submit for review"}
               </button>
             </div>
           </>

@@ -49,6 +49,17 @@ defmodule Payroll.Attendance.AttendanceLog do
     # via the fallback in Dashboard.late?/2.
     field :late_after_at_check_in, :string
 
+    # Mandatory reason collected when the employee tries to check OUT
+    # before completing the 8-hour minimum work day. Without one the
+    # check-out is rejected with {:error, :early_checkout_reason_required}
+    # and the client must re-submit with `early_checkout_reason`.
+    # Surfaced verbatim on the attendance history row + the admin SMS
+    # so the owner can spot patterns of short days. early_checkout_hours
+    # freezes how long they'd worked at the moment of check-out
+    # (minute precision) so we can show "left after 6.5h" in admin views.
+    field :early_checkout_reason, :string
+    field :early_checkout_hours, :decimal
+
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :reviewed_by, Payroll.Accounts.User, foreign_key: :reviewed_by_user_id
 
@@ -75,7 +86,9 @@ defmodule Payroll.Attendance.AttendanceLog do
     :check_out_selfie_path,
     :check_out_latitude,
     :check_out_longitude,
-    :check_out_location_accuracy
+    :check_out_location_accuracy,
+    :early_checkout_reason,
+    :early_checkout_hours
   ]
 
   def check_in_changeset(log, attrs) do

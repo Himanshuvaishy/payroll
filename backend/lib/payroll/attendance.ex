@@ -1587,6 +1587,14 @@ defmodule Payroll.Attendance do
 
   defp minutes_after_shift_start(_), do: 0
 
+  # Minimum hours an employee must work before they're allowed to
+  # check out without justifying themselves. Everyone is on a 9-hour
+  # shift; the 1-hour buffer covers the lunch break + minor early
+  # departures without nagging. Sub-8-hour checkouts require a
+  # mandatory free-text reason that's stored on the log AND surfaced
+  # to admins via SMS + push.
+  @min_work_hours 8
+
   def check_out(employee_id, attrs \\ %{}) do
     case active_log(employee_id) do
       nil ->
@@ -1603,17 +1611,128 @@ defmodule Payroll.Attendance do
 
       %AttendanceLog{} = log ->
         now = DateTime.utc_now() |> DateTime.truncate(:second)
+        attrs_str = stringify(attrs)
+        enforce_gate? = Map.get(attrs_str, "enforce_early_checkout_gate", true) == true
+        hours_worked = hours_between(log.check_in_at, now)
+        supplied_reason = trimmed_reason(attrs_str["early_checkout_reason"])
 
-        full_attrs =
-          attrs
-          |> stringify()
-          |> Map.put("check_out_at", now)
+        cond do
+          # Admin-on-behalf or cron path explicitly opts out of the
+          # gate. Skip straight to the changeset (no reason required).
+          not enforce_gate? ->
+            do_check_out(log, attrs_str, now, hours_worked)
 
-        log
-        |> AttendanceLog.check_out_changeset(full_attrs)
-        |> Repo.update()
+          # Worked at least the minimum — normal checkout, no reason
+          # needed even if the client sent one (we still persist it
+          # if so, to keep the value source-of-truth on the row).
+          hours_worked >= @min_work_hours ->
+            do_check_out(log, attrs_str, now, hours_worked)
+
+          # Sub-minimum AND no reason supplied → tell the client to
+          # collect one. The client will re-submit the same check-out
+          # with early_checkout_reason filled in.
+          is_nil(supplied_reason) ->
+            {:error, {:early_checkout_reason_required,
+              %{hours_worked: hours_worked, required_hours: @min_work_hours}}}
+
+          # Sub-minimum WITH a reason → checkout proceeds. Reason is
+          # persisted on the row + an admin notification fires from
+          # the caller (see do_check_out's post-write hook).
+          true ->
+            do_check_out(log, attrs_str, now, hours_worked)
+        end
     end
   end
+
+  # Single-source the actual UPDATE so the three branches above don't
+  # diverge. Strips the gate-control key, stamps check_out_at + the
+  # frozen hours-worked decimal, then fires the admin alert if this is
+  # an early checkout that's persisting.
+  defp do_check_out(%AttendanceLog{} = log, attrs_str, %DateTime{} = now, hours_worked) do
+    full_attrs =
+      attrs_str
+      |> Map.delete("enforce_early_checkout_gate")
+      |> Map.put("check_out_at", now)
+      |> maybe_stamp_early_hours(hours_worked)
+
+    case log |> AttendanceLog.check_out_changeset(full_attrs) |> Repo.update() do
+      {:ok, updated} = ok ->
+        maybe_notify_admins_of_early_checkout(updated, hours_worked)
+        ok
+
+      err ->
+        err
+    end
+  end
+
+  # Only stamp early_checkout_hours when this IS an early checkout AND
+  # the caller supplied a reason. We don't want to set the column on
+  # a normal 8.5h checkout — keeping it nil for the on-time path makes
+  # SQL queries that filter "WHERE early_checkout_hours IS NOT NULL"
+  # do the right thing without false positives.
+  defp maybe_stamp_early_hours(attrs, hours_worked) when hours_worked < @min_work_hours do
+    case trimmed_reason(attrs["early_checkout_reason"]) do
+      nil ->
+        attrs
+
+      _reason ->
+        Map.put(attrs, "early_checkout_hours", Decimal.from_float(Float.round(hours_worked, 2)))
+    end
+  end
+
+  defp maybe_stamp_early_hours(attrs, _hours), do: attrs
+
+  # Fan out a notification when an early checkout actually persists.
+  # In-app + branded SMS to all owner/admin via the existing
+  # Payroll.Notifications.early_checkout fan-out. Best-effort: any
+  # exception inside the Task is swallowed so a flaky Twilio doesn't
+  # roll back the check-out the employee just performed.
+  defp maybe_notify_admins_of_early_checkout(%AttendanceLog{} = log, hours_worked)
+       when hours_worked < @min_work_hours do
+    if is_binary(log.early_checkout_reason) and String.trim(log.early_checkout_reason) != "" do
+      Task.start(fn ->
+        try do
+          employee = Repo.get(Payroll.HR.Employee, log.employee_id) |> Repo.preload(:user)
+
+          name =
+            (employee && employee.user && employee.user.name) ||
+              (employee && employee.employee_code) ||
+              "An employee"
+
+          Payroll.Notifications.early_checkout(employee.company_id, %{
+            employee_id: log.employee_id,
+            employee_name: name,
+            attendance_log_id: log.id,
+            hours_worked: hours_worked,
+            required_hours: @min_work_hours,
+            reason: log.early_checkout_reason,
+            check_out_at: log.check_out_at
+          })
+        rescue
+          _ -> :ok
+        end
+      end)
+    end
+
+    :ok
+  end
+
+  defp maybe_notify_admins_of_early_checkout(_, _), do: :ok
+
+  # Hours (fractional) between two UTC datetimes. Returns 0.0 when
+  # either side is nil/non-datetime so the caller never has to guard.
+  defp hours_between(%DateTime{} = from, %DateTime{} = to) do
+    DateTime.diff(to, from, :second) / 3600.0
+  end
+
+  defp hours_between(_, _), do: 0.0
+
+  defp trimmed_reason(s) when is_binary(s) do
+    t = String.trim(s)
+    if String.length(t) >= 3, do: t, else: nil
+  end
+
+  defp trimmed_reason(_), do: nil
 
   # Lightweight day-only guard (no shift-window) for check_out where we
   # only care that today isn't a weekly off / company holiday.

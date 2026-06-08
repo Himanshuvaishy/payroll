@@ -473,7 +473,34 @@ class _KioskScreenState extends State<KioskScreen> {
           await _load(hard: false);
           return;
         }
-        if (e.code == 'window_closed' ||
+        if (kind == 'out' && e.code == 'early_checkout_reason_required') {
+          // Kitchen kiosk-mode employee tapping their own check-out
+          // before the 8h minimum. Backend trips the gate; we prompt
+          // exactly like the per-user app's flow.
+          if (mounted) Navigator.of(context, rootNavigator: true).pop();
+          if (!mounted) return;
+          final hoursWorked = (e.body?['hours_worked'] as num?)?.toDouble();
+          final required = (e.body?['required_hours'] as num?)?.toInt() ?? 8;
+          final reason = await _askReason(
+            emp,
+            mode: 'early_out',
+            hoursWorked: hoursWorked,
+            requiredHours: required,
+          );
+          if (reason == null) return;
+          if (!mounted) return;
+          showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => _busyDialog('Submitting early checkout…'),
+          );
+          resp = await Api.instance.upload(
+            endpoint,
+            file: File(shot.path),
+            fileField: 'selfie',
+            fields: {...fields, 'early_checkout_reason': reason},
+          );
+        } else if (e.code == 'window_closed' ||
             e.code == 'needs_reason' ||
             e.message.toLowerCase().contains('reason') ||
             e.message.toLowerCase().contains('window')) {
@@ -578,22 +605,47 @@ class _KioskScreenState extends State<KioskScreen> {
     );
   }
 
-  Future<String?> _askReason(_Employee emp) async {
+  Future<String?> _askReason(
+    _Employee emp, {
+    String mode = 'late_in',
+    double? hoursWorked,
+    int? requiredHours,
+  }) async {
+    final isEarlyOut = mode == 'early_out';
     // Reason chips — identical wording to the per-user app's _askReason.
     // "Came on time, forgot to mark attendance" was listed first per
     // Divya's 2026-05-26 feedback (most common kitchen scenario). For
     // the kiosk that's even more relevant — the team-leader is marking
     // someone who probably DID show up on time but forgot to tap.
-    const chips = [
-      'Came on time, forgot to mark attendance',
-      'Traffic / vehicle issue',
-      'Public transport delay',
-      'Family emergency',
-      'Health / unwell',
-      'Other',
-    ];
+    final chips = isEarlyOut
+        ? const [
+            'Half-day approved by manager',
+            'Family emergency',
+            'Health / feeling unwell',
+            'Personal errand',
+            'Travel / commute issue',
+            'Other',
+          ]
+        : const [
+            'Came on time, forgot to mark attendance',
+            'Traffic / vehicle issue',
+            'Public transport delay',
+            'Family emergency',
+            'Health / unwell',
+            'Other',
+          ];
     String? selected;
     final ctrl = TextEditingController();
+    final dialogTitle = isEarlyOut
+        ? 'Leaving early — ${emp.displayName}'
+        : 'Late check-in — ${emp.displayName}';
+    final dialogIntro = isEarlyOut
+        ? (hoursWorked != null && requiredHours != null
+            ? "${emp.displayName} has worked ${hoursWorked.toStringAsFixed(1)}h — minimum is ${requiredHours}h. "
+                "Pick a reason — owner will be notified."
+            : "${emp.displayName} hasn't completed the minimum 8 hours. "
+                "Pick a reason — owner will be notified.")
+        : "Past the shift cutoff. Pick a reason — admin will review.";
     return showDialog<String>(
       context: context,
       builder: (ctx) {
@@ -601,12 +653,12 @@ class _KioskScreenState extends State<KioskScreen> {
           return AlertDialog(
             backgroundColor: context.pBg,
             title: Text(
-              'Late check-in — ${emp.displayName}',
+              dialogTitle,
               style: const TextStyle(color: kAmber, fontSize: 14),
             ),
             content: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(
-                "Past the shift cutoff. Pick a reason — admin will review.",
+                dialogIntro,
                 style: TextStyle(color: context.pSubText, fontSize: 12),
               ),
               const SizedBox(height: 12),

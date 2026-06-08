@@ -254,12 +254,33 @@ defmodule PayrollWeb.AttendanceController do
   end
 
   defp do_personal_check_out(conn, emp, params) do
+    # Forward an early_checkout_reason if the client supplied one
+    # (mandatory when the employee is trying to check out before the
+    # 8h minimum). Both `early_checkout_reason` and the legacy snake_
+    # case `early_checkout` keys are accepted to soften client rollout.
+    extra_attrs = early_checkout_attrs(params)
+
     with {:ok, attrs} <- attendance_attrs(params, emp.id, :out),
-         {:ok, log} <- Attendance.check_out(emp.id, attrs) do
+         {:ok, log} <- Attendance.check_out(emp.id, Map.merge(attrs, extra_attrs)) do
       json(conn, %{data: render_log(log)})
     else
       {:error, :not_checked_in} ->
         conn |> put_status(:unprocessable_entity) |> json(%{error: "not_checked_in"})
+
+      {:error, {:early_checkout_reason_required, %{hours_worked: hw, required_hours: rh}}} ->
+        # Tell the client to collect a reason and re-submit. UI shows a
+        # mandatory dialog "Why are you leaving early?" then re-fires
+        # the same check-out with early_checkout_reason populated.
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "early_checkout_reason_required",
+          hours_worked: Float.round(hw, 2),
+          required_hours: rh,
+          message:
+            "You've only worked #{:erlang.float_to_binary(hw, decimals: 1)} hours. " <>
+              "Please add a reason for leaving before #{rh} hours — your manager will be notified."
+        })
 
       {:error, :weekly_off} ->
         conn
@@ -282,6 +303,20 @@ defmodule PayrollWeb.AttendanceController do
 
       {:error, cs} ->
         conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+    end
+  end
+
+  # Pull the early_checkout_reason out of the incoming JSON / multipart
+  # body. Accepts both camelCase and snake_case to match what the web
+  # and mobile clients send. Nil-skips so we don't shove "" into the
+  # attrs map (the changeset would then validate length against an
+  # empty string and reject).
+  defp early_checkout_attrs(params) do
+    reason = params["early_checkout_reason"] || params["earlyCheckoutReason"]
+
+    case reason do
+      r when is_binary(r) and r != "" -> %{"early_checkout_reason" => r}
+      _ -> %{}
     end
   end
 
@@ -357,10 +392,27 @@ defmodule PayrollWeb.AttendanceController do
                 if(is_binary(existing) and existing != "", do: " " <> existing, else: "")
             end)
 
+          # Kitchen kiosk-mode device users are NOT real admins. They're
+          # the shared phone left at the entrance where each kitchen
+          # employee taps to mark THEIR OWN attendance. So when an
+          # employee tries to check themselves out via the kiosk before
+          # the 8h minimum, the gate must still trip and the reason
+          # dialog must show. Only true admin/owner roles bypass the
+          # gate (they're exercising override authority on a different
+          # employee's behalf).
+          is_real_admin? =
+            Scope.admin?(scope) and not (scope.user && Map.get(scope.user, :kiosk_mode) == true)
+
           result =
             case kind do
-              :in -> Payroll.Attendance.check_in(target_id, attrs)
-              :out -> Payroll.Attendance.check_out(target_id, attrs)
+              :in ->
+                Payroll.Attendance.check_in(target_id, attrs)
+
+              :out ->
+                Payroll.Attendance.check_out(
+                  target_id,
+                  Map.put(attrs, "enforce_early_checkout_gate", not is_real_admin?)
+                )
             end
 
           case result do
@@ -1728,6 +1780,15 @@ defmodule PayrollWeb.AttendanceController do
           do: Float.round(DateTime.diff(l.check_out_at, l.check_in_at) / 3600.0, 2),
           else: nil
         ),
+      # Surfaced so the attendance-history table can render
+      # "Early: <reason>" alongside the check-out time + so the mobile
+      # client can show a "you left early — reason logged" toast.
+      early_checkout_reason: l.early_checkout_reason,
+      early_checkout_hours:
+        case l.early_checkout_hours do
+          %Decimal{} = d -> Decimal.to_float(d)
+          _ -> nil
+        end,
       employee:
         if(Ecto.assoc_loaded?(l.employee) and l.employee,
           do: %{id: l.employee.id, employee_code: l.employee.employee_code}
