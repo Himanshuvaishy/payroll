@@ -248,23 +248,32 @@ defmodule ThnWeb.Employer.ImportController do
   end
 
   defp list_pool_for_company(_company_id) do
-    # Sourced candidates are users with role=candidate + a candidate
-    # profile (so the resume was actually attached) + no application to
-    # any job at all. We don't scope to this company's jobs because
-    # imports are global to the ATS (a candidate uploaded once should
-    # appear regardless of which employer first sourced them) — admin
-    # UI can later add a "sourced_by_company_id" if cross-employer
-    # leakage becomes a concern.
+    # Talent pool = every imported candidate (User with role=candidate
+    # AND a CandidateProfile, since profile is what proves the resume
+    # was attached). We surface ALL of them regardless of whether
+    # they're already on a job's pipeline — Himanshu 2026-06-08 was
+    # confused when re-uploading his own resume showed "merged into
+    # profile" but the talent pool stayed empty (he had an existing
+    # Backend Engineer application, which the old query used to filter
+    # them out). The pool is the canonical "people I've sourced" view;
+    # whether they're also an active applicant on some job is just
+    # extra metadata.
+    #
+    # subquery counts each user's non-withdrawn applications so the UI
+    # can render an "in pipeline" chip without a second round-trip.
+    apps_subq =
+      from a in Thn.Applications.Application,
+        where: a.status != "withdrawn",
+        group_by: a.candidate_user_id,
+        select: %{user_id: a.candidate_user_id, n: count(a.id)}
+
     q =
       from u in User,
         join: p in Thn.Candidates.CandidateProfile,
         on: p.user_id == u.id,
-        left_join: a in Thn.Applications.Application,
-        on: a.candidate_user_id == u.id,
-        where:
-          fragment("? = ANY(?)", "candidate", u.roles) and
-            (is_nil(a.id) or a.status == "withdrawn"),
-        distinct: u.id,
+        left_join: ac in subquery(apps_subq),
+        on: ac.user_id == u.id,
+        where: fragment("? = ANY(?)", "candidate", u.roles),
         order_by: [desc: u.inserted_at],
         select: %{
           id: u.id,
@@ -273,7 +282,8 @@ defmodule ThnWeb.Employer.ImportController do
           email: u.email,
           college: p.college_other,
           resume_url: p.resume_url,
-          inserted_at: u.inserted_at
+          inserted_at: u.inserted_at,
+          active_applications: coalesce(ac.n, 0)
         }
 
     Repo.all(q)

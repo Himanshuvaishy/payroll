@@ -14,6 +14,11 @@ type Candidate = {
   college: string | null;
   resume_url: string | null;
   inserted_at: string;
+  // Number of non-withdrawn applications this candidate already has.
+  // Drives the "in pipeline" chip on the list row — sourced candidates
+  // without any application yet show no chip; already-applied
+  // candidates get a chip so HR can tell them apart at a glance.
+  active_applications: number;
 };
 
 /**
@@ -125,7 +130,21 @@ function TalentPoolInner() {
                   }`}
                 >
                   <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
-                    {r.name || <span className="italic text-slate-400">(no name)</span>}
+                    <div className="flex items-center gap-2">
+                      <span>
+                        {r.name || (
+                          <span className="italic text-slate-400">(no name)</span>
+                        )}
+                      </span>
+                      {r.active_applications > 0 && (
+                        <span
+                          className="inline-flex rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                          title="Already on at least one job's pipeline"
+                        >
+                          in pipeline · {r.active_applications}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
                     {r.phone}
