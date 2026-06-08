@@ -329,7 +329,7 @@ defmodule ThnWeb.Employer.ImportController do
         on: ac.user_id == u.id,
         left_join: lt in subquery(latest_subq),
         on: lt.user_id == u.id,
-        where: fragment("? = ANY(?)", "candidate", u.roles),
+        where: fragment("? = ANY(?)", "candidate", u.roles) and u.active == true,
         order_by: [desc: u.inserted_at],
         select: %{
           id: u.id,

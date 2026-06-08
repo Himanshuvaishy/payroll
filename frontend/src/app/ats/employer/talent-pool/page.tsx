@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { getAtsToken } from "@/lib/api";
+import { api, getAtsToken } from "@/lib/api";
 
 type Candidate = {
   id: string;
@@ -67,6 +67,12 @@ function TalentPoolInner() {
   const [rows, setRows] = useState<Candidate[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+
+  // Inline edit / delete modals. Holding the whole candidate (not
+  // just id) so the modals can pre-fill fields without a second
+  // round-trip.
+  const [editTarget, setEditTarget] = useState<Candidate | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Candidate | null>(null);
 
   // Resolve the active preset into concrete ISO dates. "custom" reads
   // the from/to inputs; everything else computes against today's
@@ -332,12 +338,28 @@ function TalentPoolInner() {
                     })}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <Link
-                      href={`/ats/employer/talent-pool/${r.id}`}
-                      className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
-                    >
-                      Open →
-                    </Link>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        onClick={() => setEditTarget(r)}
+                        className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-[11px] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                        title="Edit name, phone, email"
+                      >
+                        ✏️ Edit
+                      </button>
+                      <button
+                        onClick={() => setDeleteTarget(r)}
+                        className="rounded-md border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-2 py-1 text-[11px] text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30"
+                        title="Remove from talent pool"
+                      >
+                        🗑
+                      </button>
+                      <Link
+                        href={`/ats/employer/talent-pool/${r.id}`}
+                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap pl-1"
+                      >
+                        Open →
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -345,7 +367,212 @@ function TalentPoolInner() {
           </table>
         </div>
       )}
+
+      {/* Inline edit modal — same name/phone/email PUT as the
+          applicant detail page uses; reload the list on success so
+          the row reflects the new values. */}
+      {editTarget && (
+        <EditCandidateModal
+          candidate={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={(updated) => {
+            setRows((prev) =>
+              prev.map((r) =>
+                r.id === updated.id
+                  ? { ...r, name: updated.name, phone: updated.phone, email: updated.email }
+                  : r
+              )
+            );
+            setEditTarget(null);
+          }}
+        />
+      )}
+
+      {/* Delete confirm — soft-delete (User.active=false). Pool query
+          filters on active=true so the row drops out of the list
+          after success. */}
+      {deleteTarget && (
+        <DeleteCandidateModal
+          candidate={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={(id) => {
+            setRows((prev) => prev.filter((r) => r.id !== id));
+            setDeleteTarget(null);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function EditCandidateModal({
+  candidate,
+  onClose,
+  onSaved,
+}: {
+  candidate: Candidate;
+  onClose: () => void;
+  onSaved: (c: { id: string; name: string | null; phone: string; email: string | null }) => void;
+}) {
+  const [name, setName] = useState(candidate.name || "");
+  const [phone, setPhone] = useState(candidate.phone || "");
+  const [email, setEmail] = useState(candidate.email || "");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setErr(null);
+    try {
+      const r = await api<{
+        data: { id: string; name: string | null; phone: string; email: string | null };
+      }>(`/ats/employer/candidates/${candidate.id}`, {
+        method: "PUT",
+        body: { name: name.trim(), phone: phone.trim(), email: email.trim() || null },
+      });
+      onSaved(r.data);
+    } catch (e: unknown) {
+      const er = e as { body?: { error?: string }; message?: string };
+      setErr(er?.body?.error || er?.message || "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
+        <div>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            Edit candidate
+          </h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Name, phone, and email are shared across all of this candidate&apos;s
+            applications.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <ModalField label="Name" value={name} onChange={setName} />
+          <ModalField label="Phone" value={phone} onChange={setPhone} placeholder="+91…" />
+          <ModalField label="Email" value={email} onChange={setEmail} type="email" />
+        </div>
+        {err && (
+          <div className="rounded-md bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+            {err}
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            disabled={saving}
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={save}
+            disabled={saving || (!name.trim() && !phone.trim() && !email.trim())}
+            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DeleteCandidateModal({
+  candidate,
+  onClose,
+  onDeleted,
+}: {
+  candidate: Candidate;
+  onClose: () => void;
+  onDeleted: (id: string) => void;
+}) {
+  const [deleting, setDeleting] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function confirm() {
+    setDeleting(true);
+    setErr(null);
+    try {
+      await api(`/ats/employer/candidates/${candidate.id}`, { method: "DELETE" });
+      onDeleted(candidate.id);
+    } catch (e: unknown) {
+      const er = e as { body?: { error?: string }; message?: string };
+      setErr(er?.body?.error || er?.message || "Delete failed");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const label = candidate.name || candidate.phone || "this candidate";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
+        <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+          Remove from talent pool?
+        </h3>
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          <strong>{label}</strong> will be hidden from the talent pool.
+          Existing applications + resume stay on file for audit. You can
+          ask a platform admin to reactivate the candidate if needed.
+        </p>
+        {err && (
+          <div className="rounded-md bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+            {err}
+          </div>
+        )}
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            onClick={onClose}
+            disabled={deleting}
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={confirm}
+            disabled={deleting}
+            className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-60"
+          >
+            {deleting ? "Removing…" : "Remove"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ModalField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  type = "text",
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  type?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        {label}
+      </span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+      />
+    </label>
   );
 }
 

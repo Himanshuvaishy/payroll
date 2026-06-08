@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { getAtsToken } from "@/lib/api";
+import { api, getAtsToken } from "@/lib/api";
 
 type Detail = {
   id: string;
@@ -44,6 +44,83 @@ export default function TalentPoolDetailPage() {
   const [newJobTitle, setNewJobTitle] = useState("");
   const [savingNewJob, setSavingNewJob] = useState(false);
   const [newJobError, setNewJobError] = useState<string | null>(null);
+
+  // Inline edit + delete on the candidate row itself. Mirrors the
+  // applicant-detail CRUD so HR has a consistent surface across
+  // both pages.
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editCollege, setEditCollege] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editErr, setEditErr] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  function openEdit() {
+    if (!data) return;
+    setEditName(data.name || "");
+    setEditPhone(data.phone || "");
+    setEditEmail(data.email || "");
+    setEditCollege(data.college || "");
+    setEditErr(null);
+    setEditing(true);
+  }
+
+  async function saveEdit() {
+    if (!data) return;
+    setSavingEdit(true);
+    setEditErr(null);
+    try {
+      // Candidate fields (name/phone/email) go to the candidate
+      // endpoint. College lives on CandidateProfile — needs a
+      // separate endpoint when we add one; for v1 we only patch
+      // the User fields, college edits happen via the import flow
+      // re-running on a new resume.
+      await api(`/ats/employer/candidates/${data.id}`, {
+        method: "PUT",
+        body: {
+          name: editName.trim(),
+          phone: editPhone.trim(),
+          email: editEmail.trim() || null,
+        },
+      });
+      // Reload to reflect server state (including any synthesized
+      // phone updates) without trusting our local payload.
+      const base =
+        process.env.NEXT_PUBLIC_API_BASE?.replace(/\/api\/v1\/?$/, "/api/ats") ||
+        "/api/ats";
+      const r = await fetch(`${base}/employer/talent-pool/${data.id}`, {
+        headers: { authorization: `Bearer ${getAtsToken() || ""}` },
+      });
+      if (r.ok) {
+        const body = (await r.json()) as { data: Detail };
+        setData(body.data);
+      }
+      setEditing(false);
+    } catch (e) {
+      const er = e as { body?: { error?: string }; message?: string };
+      setEditErr(er?.body?.error || er?.message || "Save failed");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function deleteCandidate() {
+    if (!data) return;
+    setDeleting(true);
+    try {
+      await api(`/ats/employer/candidates/${data.id}`, { method: "DELETE" });
+      router.push("/ats/employer/talent-pool");
+    } catch (e) {
+      const er = e as { body?: { error?: string }; message?: string };
+      setErr(er?.body?.error || er?.message || "Delete failed");
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const apiBase =
     process.env.NEXT_PUBLIC_API_BASE?.replace(/\/api\/v1\/?$/, "/api/ats") ||
@@ -223,37 +300,107 @@ export default function TalentPoolDetailPage() {
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              {data.name || "(no name)"}
-            </h1>
-            {data.headline && (
-              <div className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                {data.headline}
+        {editing ? (
+          // ── Edit mode ──
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                Edit candidate
+              </h2>
+              <button
+                onClick={() => setEditing(false)}
+                disabled={savingEdit}
+                className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <DetailEditField label="Name" value={editName} onChange={setEditName} />
+              <DetailEditField label="Phone" value={editPhone} onChange={setEditPhone} placeholder="+91…" />
+              <DetailEditField label="Email" value={editEmail} onChange={setEditEmail} type="email" span2 />
+              <DetailEditField
+                label="Latest education"
+                value={editCollege}
+                onChange={setEditCollege}
+                placeholder="(read-only — update via a fresh resume import)"
+                span2
+                disabled
+              />
+            </div>
+            {editErr && (
+              <div className="rounded-md bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                {editErr}
               </div>
             )}
-            <div className="mt-1 text-xs text-slate-500">
-              Imported {new Date(data.inserted_at).toLocaleString("en-IN")}
+            <div className="flex gap-2">
+              <button
+                onClick={saveEdit}
+                disabled={savingEdit}
+                className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+              >
+                {savingEdit ? "Saving…" : "Save changes"}
+              </button>
+              <button
+                onClick={() => setEditing(false)}
+                disabled={savingEdit}
+                className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
             </div>
           </div>
-          {data.resume_url && (
-            <a
-              href={data.resume_url}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
-            >
-              📎 Open resume
-            </a>
-          )}
-        </div>
+        ) : (
+          <>
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                  {data.name || "(no name)"}
+                </h1>
+                {data.headline && (
+                  <div className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                    {data.headline}
+                  </div>
+                )}
+                <div className="mt-1 text-xs text-slate-500">
+                  Imported {new Date(data.inserted_at).toLocaleString("en-IN")}
+                </div>
+              </div>
+              <div className="flex flex-col items-end gap-2 shrink-0">
+                {data.resume_url && (
+                  <a
+                    href={data.resume_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                  >
+                    📎 Open resume
+                  </a>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={openEdit}
+                    className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                  >
+                    ✏️ Edit
+                  </button>
+                  <button
+                    onClick={() => setConfirmDelete(true)}
+                    className="rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-3 py-1.5 text-xs text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30"
+                  >
+                    🗑 Delete
+                  </button>
+                </div>
+              </div>
+            </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Phone" value={data.phone} mono />
-          <Field label="Email" value={data.email} mono />
-          <Field label="Latest education" value={data.college} span2 />
-        </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Phone" value={data.phone} mono />
+              <Field label="Email" value={data.email} mono />
+              <Field label="Latest education" value={data.college} span2 />
+            </div>
+          </>
+        )}
 
         {/* Add-to-job panel — visible only when there's at least one
             published job at this employer. Lets the employer push this
@@ -361,6 +508,7 @@ export default function TalentPoolDetailPage() {
           </p>
         </div>
 
+        {/* placeholder removed */}
         {data.applications.length > 0 && (
           <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
@@ -382,6 +530,41 @@ export default function TalentPoolDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Delete-confirm modal — soft-delete via User.active=false.
+          Candidate disappears from the talent pool but applications
+          + resume stay on file for audit. */}
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              Remove from talent pool?
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              <strong>{data.name || "This candidate"}</strong> will be hidden
+              from the talent pool. Their existing applications and the
+              uploaded resume stay on file for audit. A platform admin can
+              reactivate the candidate later if needed.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                onClick={() => setConfirmDelete(false)}
+                disabled={deleting}
+                className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={deleteCandidate}
+                disabled={deleting}
+                className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-60"
+              >
+                {deleting ? "Removing…" : "Remove"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -408,5 +591,39 @@ function Field({
         {value || "—"}
       </div>
     </div>
+  );
+}
+
+function DetailEditField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  type = "text",
+  span2,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  type?: string;
+  span2?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <label className={`block ${span2 ? "sm:col-span-2" : ""}`}>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        {label}
+      </span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        disabled={disabled}
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+      />
+    </label>
   );
 }
