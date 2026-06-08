@@ -26,7 +26,8 @@ defmodule ThnWeb.Employer.ImportController do
   """
   use Phoenix.Controller, formats: [:json]
 
-  alias Thn.{Applications, Candidates, Companies, Repo, Uploads}
+  alias Thn.{Applications, Candidates, Companies, Uploads}
+  alias Payroll.Repo
   alias Thn.Accounts.User
   alias Thn.Applications.ResumeExtractor
 
