@@ -1727,6 +1727,78 @@ defmodule Payroll.Attendance do
 
   defp hours_between(_, _), do: 0.0
 
+  @doc """
+  Admin-forced checkout. Stamps check_out_at on the open log for the
+  given employee_id + work_date (defaults to IST today). Used when
+  the employee forgot to tap out on their own and the owner wants
+  to close their attendance retroactively from /admin/attendance.
+
+  Bypasses every personal-checkout guard:
+    * No selfie required (this isn't the employee on their phone)
+    * No GPS required
+    * No 8-hour minimum gate (admin authority)
+
+  Returns:
+    * {:ok, %AttendanceLog{}} — checked out successfully
+    * {:error, :not_checked_in} — no open log on this date
+    * {:error, :already_checked_out} — log already has check_out_at
+    * {:error, changeset} — schema validation failure
+
+  Per Divya 2026-06-08 — Ravi finished his kitchen shift but forgot
+  to tap out on the shared phone; without this, the only options
+  were (a) wait for the auto-checkout cron at 6pm, or (b) edit the
+  DB directly. Neither is acceptable.
+  """
+  def emergency_checkout(employee_id, opts \\ []) do
+    date = Keyword.get(opts, :work_date) || ist_today()
+
+    checkout_at =
+      Keyword.get(opts, :check_out_at) ||
+        DateTime.utc_now() |> DateTime.truncate(:second)
+
+    reason =
+      case Keyword.get(opts, :reason) do
+        s when is_binary(s) and s != "" -> s
+        _ -> "Admin marked checkout — employee forgot to tap out"
+      end
+
+    log =
+      from(l in AttendanceLog,
+        where: l.employee_id == ^employee_id and l.work_date == ^date,
+        order_by: [desc: l.check_in_at],
+        limit: 1
+      )
+      |> Repo.one()
+
+    cond do
+      is_nil(log) ->
+        {:error, :not_checked_in}
+
+      not is_nil(log.check_out_at) ->
+        {:error, :already_checked_out}
+
+      is_nil(log.check_in_at) ->
+        # Admin-marked-absent placeholder rows have no check_in_at —
+        # can't "check out" something that never started.
+        {:error, :not_checked_in}
+
+      true ->
+        # Direct schema change so we skip the public
+        # check_out_changeset's selfie/GPS required-fields validation.
+        # Append the audit note onto whatever the existing note had.
+        attrs = %{
+          check_out_at: checkout_at,
+          note: append_note(log.note, "🆘 Emergency checkout by admin · #{reason}")
+        }
+
+        log |> Ecto.Changeset.change(attrs) |> Repo.update()
+    end
+  end
+
+  defp append_note(nil, addition), do: addition
+  defp append_note("", addition), do: addition
+  defp append_note(existing, addition) when is_binary(existing), do: existing <> " | " <> addition
+
   defp trimmed_reason(s) when is_binary(s) do
     t = String.trim(s)
     if String.length(t) >= 3, do: t, else: nil

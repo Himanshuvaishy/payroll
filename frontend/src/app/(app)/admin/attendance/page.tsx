@@ -472,6 +472,39 @@ export default function DailyAttendancePage() {
     });
   }
 
+  // Emergency check-out — admin/owner stamps check_out_at on the
+  // open log when the employee forgot to tap out themselves. Per
+  // Divya 2026-06-08 (Ravi finished his kitchen shift without
+  // tapping out). Backend bypasses selfie/GPS/8h-gate guards.
+  async function emergencyCheckout(empId: number, displayName: string) {
+    const ok = window.confirm(
+      `Mark ${displayName} as checked out now? (You can adjust the time later from their attendance history.)`
+    );
+    if (!ok) return;
+    setSavingOne(empId);
+    setErr(null);
+    setInfo(null);
+    try {
+      await api("/admin/attendance/emergency-checkout", {
+        method: "POST",
+        body: {
+          employee_id: empId,
+          date,
+          reason: "Forgot to tap out — closed by admin",
+        },
+      });
+      setInfo(`✓ ${displayName} checked out`);
+      void load(date);
+    } catch (err) {
+      // Backend codes (not_checked_in / already_checked_out) come
+      // back with a friendly `message` we can surface verbatim.
+      const e = err as { body?: { error?: string; message?: string }; message?: string };
+      setErr(e?.body?.message || e?.body?.error || e?.message || "Couldn't close attendance");
+    } finally {
+      setSavingOne(null);
+    }
+  }
+
   function markAllPresent() {
     setEdits((prev) => {
       const next = { ...prev };
@@ -982,6 +1015,7 @@ export default function DailyAttendancePage() {
                   onStatus={setStatus}
                   onReason={setReason}
                   onSaveOne={saveOne}
+                  onEmergencyCheckout={emergencyCheckout}
                   onChangeShift={changeShift}
                   onClearShiftOverride={clearShiftOverride}
                   savingId={savingOne}
@@ -1005,6 +1039,7 @@ export default function DailyAttendancePage() {
                 onStatus={setStatus}
                 onReason={setReason}
                 onSaveOne={saveOne}
+                onEmergencyCheckout={emergencyCheckout}
                 onChangeShift={changeShift}
                 onClearShiftOverride={clearShiftOverride}
                 savingId={savingOne}
@@ -1060,6 +1095,9 @@ function ShiftColumn(props: {
   onStatus: (empId: number, status: Status) => void;
   onReason: (empId: number, reason: string) => void;
   onSaveOne: (empId: number) => void;
+  // Force-checkout when an employee tapped IN but didn't tap OUT.
+  // Optional — HR / read-only view passes undefined.
+  onEmergencyCheckout?: (empId: number, displayName: string) => void;
   onChangeShift: (
     empId: number,
     newShift: string,
@@ -1180,6 +1218,7 @@ function RowList({
   onStatus,
   onReason,
   onSaveOne,
+  onEmergencyCheckout,
   onChangeShift,
   onClearShiftOverride,
   savingId,
@@ -1193,6 +1232,10 @@ function RowList({
   onStatus: (empId: number, status: Status) => void;
   onReason: (empId: number, reason: string) => void;
   onSaveOne: (empId: number) => void;
+  // Optional: when provided, rows where the employee tapped IN but
+  // didn't tap OUT show a "🆘 Force checkout" button. HR view is
+  // read-only and passes undefined.
+  onEmergencyCheckout?: (empId: number, displayName: string) => void;
   onChangeShift: (
     empId: number,
     newShift: string,
@@ -1396,6 +1439,31 @@ function RowList({
                 </div>
               )}
 
+              {/* Emergency check-out — only when the employee tapped
+                  IN but didn't tap OUT yet. Owner can close their
+                  attendance retroactively. Hidden for HR / when no
+                  open log exists. Per Divya 2026-06-08 (Ravi forgot
+                  to tap out after his kitchen shift). */}
+              {!readOnly &&
+                onEmergencyCheckout &&
+                e.check_in_at &&
+                !e.check_out_at && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onEmergencyCheckout(
+                        e.employee_id,
+                        e.name || e.employee_code || "this employee"
+                      )
+                    }
+                    disabled={savingId === e.employee_id}
+                    className="mt-1.5 w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-60"
+                    title="Stamp check-out now (employee forgot to tap out)"
+                  >
+                    🆘 Force check-out (forgot to tap out)
+                  </button>
+                )}
+
               {/* Reason field appears only after admin picks Absent or Half.
                   Auto-save fired on the status click — the input is here
                   so admin can optionally annotate after the fact, and
@@ -1436,6 +1504,7 @@ function ShiftSection({
   onStatus,
   onReason,
   onSaveOne,
+  onEmergencyCheckout,
   savingId,
   touched,
   readOnly,
@@ -1449,6 +1518,10 @@ function ShiftSection({
   onStatus: (empId: number, status: Status) => void;
   onReason: (empId: number, reason: string) => void;
   onSaveOne: (empId: number) => void;
+  // Force-checkout for an employee who tapped IN but didn't tap OUT.
+  // Receives empId + display name so the confirm prompt can refer to
+  // them by name. Optional — HR view doesn't render the button.
+  onEmergencyCheckout?: (empId: number, displayName: string) => void;
   savingId: number | null;
   touched: Set<number>;
   // HR view-only — hides action buttons / inputs / per-row Save.

@@ -1521,6 +1521,143 @@ defmodule PayrollWeb.AttendanceController do
   def mark_daily(conn, _),
     do: conn |> put_status(:bad_request) |> json(%{error: "date and entries required"})
 
+  @doc """
+  Emergency check-out — admin/owner stamps check_out_at on an
+  employee's open log when the employee forgot to tap out
+  themselves. Bypasses the personal-checkout guards (selfie / GPS /
+  8h gate) since the admin is exercising override authority.
+
+  POST /api/v1/admin/attendance/emergency-checkout
+  Body:
+    employee_id  — int, required
+    date         — ISO date (YYYY-MM-DD), optional. Defaults to IST today.
+    check_out_at — ISO datetime (UTC), optional. Defaults to now.
+    reason       — free text, optional. Defaults to a generic note.
+
+  Returns 200 with the updated log on success, 422 with a code on
+  failure (`not_checked_in` / `already_checked_out`).
+
+  Per Divya 2026-06-08 — Ravi finished his kitchen shift but
+  forgot to tap out on the shared phone, so attendance reports
+  showed him as "didn't check out" all evening. This gives the
+  owner a one-tap fix.
+  """
+  def emergency_checkout(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      emp_id = parse_int(params["employee_id"])
+
+      cond do
+        is_nil(emp_id) ->
+          conn
+          |> put_status(:bad_request)
+          |> json(%{error: "employee_id required"})
+
+        not employee_in_company?(emp_id, Scope.company_id(scope)) ->
+          conn
+          |> put_status(:forbidden)
+          |> json(%{error: "employee_not_in_your_company"})
+
+        true ->
+          opts =
+            [
+              work_date: parse_date(params["date"]),
+              check_out_at: parse_dt(params["check_out_at"]),
+              reason: params["reason"]
+            ]
+            |> Enum.reject(fn {_, v} -> is_nil(v) end)
+
+          case Attendance.emergency_checkout(emp_id, opts) do
+            {:ok, log} ->
+              # Same ping as the daily-mark path. In-app bell + SMS
+              # so the employee learns their day was closed without
+              # discovering it on the next pay run.
+              spawn_admin_emergency_checkout_ping(scope, emp_id, log, user.id)
+              json(conn, %{ok: true, data: render_log(log)})
+
+            {:error, :not_checked_in} ->
+              conn
+              |> put_status(:unprocessable_entity)
+              |> json(%{error: "not_checked_in",
+                        message: "Employee hasn't checked in today — nothing to close."})
+
+            {:error, :already_checked_out} ->
+              conn
+              |> put_status(:unprocessable_entity)
+              |> json(%{error: "already_checked_out",
+                        message: "Employee already has a check-out time recorded."})
+
+            {:error, %Ecto.Changeset{} = cs} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+          end
+      end
+    end
+  end
+
+  defp parse_date(nil), do: nil
+
+  defp parse_date(s) when is_binary(s) do
+    case Date.from_iso8601(s) do
+      {:ok, d} -> d
+      _ -> nil
+    end
+  end
+
+  defp parse_dt(nil), do: nil
+
+  defp parse_dt(s) when is_binary(s) do
+    case DateTime.from_iso8601(s) do
+      {:ok, dt, _} -> DateTime.truncate(dt, :second)
+      _ -> nil
+    end
+  end
+
+  # Fire-and-forget notification to the employee. Mirrors
+  # spawn_admin_mark_ping but for the emergency-checkout path so the
+  # in-app bell + branded SMS land on the employee's phone right after
+  # admin clicks the button.
+  defp spawn_admin_emergency_checkout_ping(scope, employee_id, log, _admin_user_id) do
+    Task.start(fn ->
+      try do
+        company_id = Scope.company_id(scope)
+        emp = Repo.get(Payroll.HR.Employee, employee_id) |> Repo.preload(:user)
+
+        if emp && emp.user && emp.user.id do
+          name = emp.user.name || emp.employee_code || "you"
+          time = format_ist_time_short(log.check_out_at)
+
+          Payroll.Notifications.admin_marked_attendance(emp.user.id, company_id, "present", %{
+            employee_name: name,
+            work_date: Date.to_string(log.work_date),
+            reason:
+              "Admin closed your attendance at #{time} (you forgot to tap Check Out). " <>
+                "Please check the dashboard if this looks wrong."
+          })
+        end
+      rescue
+        _ -> :ok
+      end
+    end)
+  end
+
+  defp format_ist_time_short(%DateTime{} = utc) do
+    ist = DateTime.add(utc, 19_800, :second)
+    hour = ist.hour
+    minute = ist.minute
+    {h12, period} =
+      cond do
+        hour == 0 -> {12, "AM"}
+        hour < 12 -> {hour, "AM"}
+        hour == 12 -> {12, "PM"}
+        true -> {hour - 12, "PM"}
+      end
+
+    "#{h12}:#{String.pad_leading(Integer.to_string(minute), 2, "0")} #{period}"
+  end
+
+  defp format_ist_time_short(_), do: "—"
+
   defp parse_int(n) when is_integer(n), do: n
 
   defp parse_int(s) when is_binary(s) do

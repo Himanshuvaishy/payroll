@@ -249,6 +249,13 @@ defmodule PayrollWeb.Router do
     get "/admin/attendance/summary.csv", AttendanceController, :summary_csv
     get "/admin/attendance/report.html", AttendanceController, :report_html
     post "/admin/attendance/mark", AttendanceController, :mark_daily
+    # Admin/owner force-checkout for an employee who forgot to tap
+    # out. Stamps check_out_at on the open log without requiring a
+    # selfie or GPS. Per Divya 2026-06-08 — Ravi finished his shift
+    # but forgot to mark on the shared kiosk.
+    post "/admin/attendance/emergency-checkout",
+      AttendanceController,
+      :emergency_checkout
     get "/admin/attendance/pending-reviews", AttendanceController, :pending_reviews
     post "/admin/attendance/logs/:id/review", AttendanceController, :review
 
