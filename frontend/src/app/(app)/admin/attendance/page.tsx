@@ -202,6 +202,13 @@ export default function DailyAttendancePage() {
   const [pending, setPending] = useState<PendingReview[]>([]);
   const [reviewing, setReviewing] = useState<number | null>(null);
   const [savingOne, setSavingOne] = useState<number | null>(null);
+  // Emergency-checkout modal target. Set when admin clicks the
+  // "🆘 Emergency checkout" button on a row; cleared on submit or
+  // cancel. Holding the employee id + display name so the modal
+  // can prompt by name.
+  const [emergencyTarget, setEmergencyTarget] = useState<
+    { empId: number; displayName: string } | null
+  >(null);
   // Rows the admin has explicitly interacted with (clicked a status button
   // or typed in the reason field). Only these get the per-row Save button.
   const [touched, setTouched] = useState<Set<number>>(new Set());
@@ -476,28 +483,32 @@ export default function DailyAttendancePage() {
   // open log when the employee forgot to tap out themselves. Per
   // Divya 2026-06-08 (Ravi finished his kitchen shift without
   // tapping out). Backend bypasses selfie/GPS/8h-gate guards.
-  async function emergencyCheckout(empId: number, displayName: string) {
-    const ok = window.confirm(
-      `Mark ${displayName} as checked out now? (You can adjust the time later from their attendance history.)`
-    );
-    if (!ok) return;
+  //
+  // The modal flow lives below; this function only opens it. The
+  // actual API call runs from submitEmergencyCheckout once the user
+  // picks a reason. We keep them separate so the reason is mandatory
+  // (no implicit "Forgot to tap out" default that buries the actual
+  // context in audit logs).
+  function emergencyCheckout(empId: number, displayName: string) {
+    setEmergencyTarget({ empId, displayName });
+  }
+
+  async function submitEmergencyCheckout(reason: string, dayStatus: "full" | "half" | "absent") {
+    if (!emergencyTarget) return;
+    const { empId, displayName } = emergencyTarget;
     setSavingOne(empId);
     setErr(null);
     setInfo(null);
     try {
       await api("/admin/attendance/emergency-checkout", {
         method: "POST",
-        body: {
-          employee_id: empId,
-          date,
-          reason: "Forgot to tap out — closed by admin",
-        },
+        body: { employee_id: empId, date, reason, day_status: dayStatus },
       });
-      setInfo(`✓ ${displayName} checked out`);
+      const label = dayStatus === "full" ? "full day" : dayStatus === "half" ? "half day" : "absent";
+      setInfo(`✓ ${displayName} closed as ${label} (${reason})`);
+      setEmergencyTarget(null);
       void load(date);
     } catch (err) {
-      // Backend codes (not_checked_in / already_checked_out) come
-      // back with a friendly `message` we can surface verbatim.
       const e = err as { body?: { error?: string; message?: string }; message?: string };
       setErr(e?.body?.message || e?.body?.error || e?.message || "Couldn't close attendance");
     } finally {
@@ -1052,7 +1063,229 @@ export default function DailyAttendancePage() {
         </>
       )}
 
+      {/* Emergency checkout reason modal — shown when admin clicks
+          the "🆘 Emergency checkout" button on a row. Mandatory reason
+          (chips + free text). The reason is stored in
+          attendance_logs.emergency_checkout_reason so the employee's
+          attendance history table can render a "🆘 admin closed"
+          chip with the reason as a tooltip. */}
+      {emergencyTarget && (
+        <EmergencyCheckoutModal
+          displayName={emergencyTarget.displayName}
+          submitting={savingOne === emergencyTarget.empId}
+          onCancel={() => setEmergencyTarget(null)}
+          onSubmit={submitEmergencyCheckout}
+        />
+      )}
+
     </div>
+  );
+}
+
+function EmergencyCheckoutModal({
+  displayName,
+  submitting,
+  onCancel,
+  onSubmit,
+}: {
+  displayName: string;
+  submitting: boolean;
+  onCancel: () => void;
+  onSubmit: (reason: string, dayStatus: "full" | "half" | "absent") => void;
+}) {
+  // Pre-set chips cover the 90% of real-world "why was this closed
+  // by admin" cases. "Other" reveals a free-text input. Owner has
+  // to pick a reason to submit (no implicit default) — that's the
+  // whole point per Divya 2026-06-08.
+  // Trimmed 2026-06-08 to the three categories that actually matter
+  // for payroll triage. "Left without tapping" / "Phone issue" /
+  // "Shift ended early" all collapse into "Emergency issue" — the
+  // day_status picker below decides how the day counts, the reason
+  // is just the audit trail.
+  const CHIPS = ["Forgot to tap out", "Emergency issue", "Other"];
+  const [chip, setChip] = useState<string>(CHIPS[0]);
+  const [other, setOther] = useState("");
+  // How this row should count for payroll. Default = "full" (most
+  // common: employee worked, just forgot the tap). Per Himanshu
+  // 2026-06-08 — admin needs explicit control over the day's value
+  // since "forgot to tap" sometimes hides "left after 2 hours and
+  // never came back".
+  const [dayStatus, setDayStatus] = useState<"full" | "half" | "absent">("full");
+
+  const reason =
+    chip === "Other"
+      ? other.trim()
+      : chip + (other.trim() ? ` — ${other.trim()}` : "");
+  const canSubmit = chip !== "Other" || other.trim().length > 0;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
+        <div>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            🆘 Emergency checkout
+          </h3>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Closing {displayName}&apos;s attendance now. Pick a reason + how
+            this day should count for payroll. Both get stored on the row
+            and shown in their attendance history.
+          </p>
+        </div>
+
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+            Why
+          </div>
+          {/* Uniform 3-col grid — three reason categories in one tidy
+              row. Trimmed from 5 chips on 2026-06-08; "emergency issue"
+              now covers the three middle cases that used to be
+              separate (left without tapping / phone or kiosk issue /
+              shift ended early). */}
+          <div className="grid grid-cols-3 gap-1.5">
+            {CHIPS.map((c) => {
+              const active = chip === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setChip(c)}
+                  className={`rounded-lg border px-3 py-2 text-xs text-center transition ${
+                    active
+                      ? "border-amber-400 bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 font-medium"
+                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {c}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <label className="block">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            {chip === "Other" ? (
+              <>
+                Tell us more <span className="text-rose-500">*required</span>
+              </>
+            ) : (
+              "Add a note (optional)"
+            )}
+          </span>
+          <input
+            type="text"
+            autoFocus
+            value={other}
+            onChange={(e) => setOther(e.target.value)}
+            placeholder={
+              chip === "Other"
+                ? "What happened? (required)"
+                : "Anything else admin should know"
+            }
+            className={`mt-1 w-full rounded-lg border bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none ${
+              chip === "Other" && other.trim().length === 0
+                ? "border-rose-400 focus:border-rose-500"
+                : "border-slate-300 dark:border-slate-700 focus:border-amber-500"
+            }`}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && canSubmit && !submitting) onSubmit(reason, dayStatus);
+            }}
+          />
+        </label>
+
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+            How should this day count?
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            <DayStatusBtn
+              label="Full day"
+              hint="Paid in full"
+              color="emerald"
+              active={dayStatus === "full"}
+              onClick={() => setDayStatus("full")}
+            />
+            <DayStatusBtn
+              label="Half day"
+              hint="Half-credit"
+              color="amber"
+              active={dayStatus === "half"}
+              onClick={() => setDayStatus("half")}
+            />
+            <DayStatusBtn
+              label="Absent"
+              hint="Don&apos;t count"
+              color="rose"
+              active={dayStatus === "absent"}
+              onClick={() => setDayStatus("absent")}
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={onCancel}
+            disabled={submitting}
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => onSubmit(reason, dayStatus)}
+            disabled={!canSubmit || submitting}
+            className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white hover:bg-amber-400 disabled:opacity-60"
+          >
+            {submitting ? "Closing…" : "🆘 Close attendance"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DayStatusBtn({
+  label,
+  hint,
+  color,
+  active,
+  onClick,
+}: {
+  label: string;
+  hint: string;
+  color: "emerald" | "amber" | "rose";
+  active: boolean;
+  onClick: () => void;
+}) {
+  const palette: Record<string, { active: string; idle: string }> = {
+    emerald: {
+      active:
+        "border-emerald-400 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200",
+      idle:
+        "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40",
+    },
+    amber: {
+      active:
+        "border-amber-400 bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200",
+      idle:
+        "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-amber-950/40",
+    },
+    rose: {
+      active:
+        "border-rose-400 bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-200",
+      idle:
+        "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/40",
+    },
+  };
+  const cls = active ? palette[color].active : palette[color].idle;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-lg border px-2 py-2 text-xs font-medium transition ${cls}`}
+    >
+      <div>{label}</div>
+      <div className="mt-0.5 text-[10px] opacity-70">{hint}</div>
+    </button>
   );
 }
 
@@ -1439,15 +1672,26 @@ function RowList({
                 </div>
               )}
 
-              {/* Emergency check-out — only when the employee tapped
-                  IN but didn't tap OUT yet. Owner can close their
-                  attendance retroactively. Hidden for HR / when no
-                  open log exists. Per Divya 2026-06-08 (Ravi forgot
-                  to tap out after his kitchen shift). */}
+              {/* Emergency check-out — only when the employee REALLY
+                  tapped IN (selfie present) but didn't tap OUT yet.
+                  Owner can close their attendance retroactively.
+                  Hidden for:
+                    • HR (readOnly)
+                    • Leave rows (source=leave → no check_in_at)
+                    • No-record rows (source=none → no check_in_at)
+                    • Already-closed rows (check_out_at present)
+                    • Absent rows (admin voided the day)
+                    • Admin-marked Present (no real tap → no selfie)
+                  Per Himanshu 2026-06-08 — no point showing it when
+                  there's nothing to close. */}
               {!readOnly &&
                 onEmergencyCheckout &&
+                e.source === "log" &&
                 e.check_in_at &&
-                !e.check_out_at && (
+                !e.check_out_at &&
+                e.check_in_selfie_url &&
+                e.status !== "absent" &&
+                !e.leave_request_id && (
                   <button
                     type="button"
                     onClick={() =>
@@ -1458,9 +1702,9 @@ function RowList({
                     }
                     disabled={savingId === e.employee_id}
                     className="mt-1.5 w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-60"
-                    title="Stamp check-out now (employee forgot to tap out)"
+                    title="Close attendance now (employee forgot to tap out)"
                   >
-                    🆘 Force check-out (forgot to tap out)
+                    🆘 Emergency checkout
                   </button>
                 )}
 

@@ -1564,7 +1564,12 @@ defmodule PayrollWeb.AttendanceController do
             [
               work_date: parse_date(params["date"]),
               check_out_at: parse_dt(params["check_out_at"]),
-              reason: params["reason"]
+              reason: params["reason"],
+              # Admin-supplied day_status decides how this row counts
+              # for payroll: full / half / absent. Defaults to full
+              # if missing (the most common case — employee worked,
+              # just forgot to tap).
+              day_status: params["day_status"]
             ]
             |> Enum.reject(fn {_, v} -> is_nil(v) end)
 
@@ -1627,12 +1632,23 @@ defmodule PayrollWeb.AttendanceController do
           name = emp.user.name || emp.employee_code || "you"
           time = format_ist_time_short(log.check_out_at)
 
-          Payroll.Notifications.admin_marked_attendance(emp.user.id, company_id, "present", %{
+          # review_status was set by Attendance.emergency_checkout/2
+          # based on the admin's day_status pick: approved → full work
+          # day, half_day → half, absent → void. Decode it back into
+          # the short tag the employee notification uses.
+          day_status =
+            case log.review_status do
+              "half_day" -> "half"
+              "absent" -> "absent"
+              _ -> "full"
+            end
+
+          Payroll.Notifications.admin_emergency_checkout(emp.user.id, company_id, %{
             employee_name: name,
             work_date: Date.to_string(log.work_date),
-            reason:
-              "Admin closed your attendance at #{time} (you forgot to tap Check Out). " <>
-                "Please check the dashboard if this looks wrong."
+            checkout_time: time,
+            reason: log.emergency_checkout_reason,
+            day_status: day_status
           })
         end
       rescue
@@ -1929,6 +1945,10 @@ defmodule PayrollWeb.AttendanceController do
           %Decimal{} = d -> Decimal.to_float(d)
           _ -> nil
         end,
+      # Admin-supplied reason when the row was force-closed via the
+      # /admin/attendance "🆘 Emergency checkout" button. Drives a
+      # dedicated chip + tooltip on the attendance history table.
+      emergency_checkout_reason: l.emergency_checkout_reason,
       employee:
         if(Ecto.assoc_loaded?(l.employee) and l.employee,
           do: %{id: l.employee.id, employee_code: l.employee.employee_code}

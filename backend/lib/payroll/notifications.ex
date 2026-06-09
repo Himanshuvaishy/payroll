@@ -687,6 +687,75 @@ defmodule Payroll.Notifications do
 
   def admin_marked_attendance(_, _, _, _), do: :ok
 
+  @doc """
+  Notify the employee when an admin force-closes their attendance via
+  the /admin/attendance "🆘 Emergency checkout" button (Divya 2026-06-08
+  case — employee finished shift but forgot to tap out on the shared
+  kiosk).
+
+  Distinct from `admin_marked_attendance/4` because the action is
+  closing-an-open-row, not marking-a-day. Wording needs to match:
+  "Admin marked you Present" makes no sense when the employee was
+  already checked in — they need to know an admin closed their
+  check-out and what the day will count as for payroll.
+
+  day_status: "full" | "half" | "absent" (defaults to "full" if nil).
+  Drives the "Counts as: …" suffix so the employee knows immediately
+  whether this day will be paid in full, half, or voided.
+  """
+  def admin_emergency_checkout(employee_user_id, company_id, %{
+        employee_name: name,
+        work_date: work_date,
+        checkout_time: checkout_time,
+        reason: reason,
+        day_status: day_status
+      })
+      when is_integer(employee_user_id) do
+    counts_as =
+      case day_status do
+        "half" -> "Counts as a half day."
+        "absent" -> "Won't count (marked absent)."
+        _ -> "Counts as a full work day."
+      end
+
+    reason_line =
+      case reason do
+        s when is_binary(s) and s != "" -> " Reason: #{s}."
+        _ -> ""
+      end
+
+    title = "🆘 Admin closed your attendance"
+
+    body =
+      "Admin checked you out at #{checkout_time} for #{work_date}." <>
+        reason_line <> " " <> counts_as
+
+    create_notification(%{
+      "user_id" => employee_user_id,
+      "company_id" => company_id,
+      "type" => "admin_emergency_checkout",
+      "title" => title,
+      "body" => body,
+      "data" => %{
+        "work_date" => to_string(work_date),
+        "checkout_time" => checkout_time,
+        "reason" => reason || "",
+        "day_status" => day_status || "full",
+        "link" => "/attendance"
+      }
+    })
+
+    deliver_to_user(
+      employee_user_id,
+      "Hi #{name || "there"}, admin closed your attendance at " <>
+        "#{checkout_time} for #{work_date}.#{reason_line} #{counts_as}"
+    )
+
+    :ok
+  end
+
+  def admin_emergency_checkout(_, _, _), do: :ok
+
   def late_check_in_needs_attention(company_id, %{
         log_id: log_id,
         employee_id: employee_id,

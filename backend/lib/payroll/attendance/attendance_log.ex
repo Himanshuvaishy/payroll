@@ -60,6 +60,13 @@ defmodule Payroll.Attendance.AttendanceLog do
     field :early_checkout_reason, :string
     field :early_checkout_hours, :decimal
 
+    # Admin-supplied reason when an owner/admin force-closes an
+    # attendance row because the employee forgot to tap out themselves.
+    # Distinct from early_checkout_reason (employee-supplied for
+    # sub-8h self-checkouts). Repro: Divya 2026-06-08 — Ravi finished
+    # his kitchen shift and forgot to mark on the shared kiosk.
+    field :emergency_checkout_reason, :string
+
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :reviewed_by, Payroll.Accounts.User, foreign_key: :reviewed_by_user_id
 
@@ -88,7 +95,8 @@ defmodule Payroll.Attendance.AttendanceLog do
     :check_out_longitude,
     :check_out_location_accuracy,
     :early_checkout_reason,
-    :early_checkout_hours
+    :early_checkout_hours,
+    :emergency_checkout_reason
   ]
 
   def check_in_changeset(log, attrs) do

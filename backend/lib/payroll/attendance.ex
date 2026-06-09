@@ -1785,9 +1785,30 @@ defmodule Payroll.Attendance do
       true ->
         # Direct schema change so we skip the public
         # check_out_changeset's selfie/GPS required-fields validation.
-        # Append the audit note onto whatever the existing note had.
+        # Append the audit note onto whatever the existing note had
+        # AND stash the reason in its own column so the attendance
+        # history table can render a dedicated "🆘 closed by admin"
+        # chip without parsing the note string.
+        #
+        # day_status decides how this row counts for payroll:
+        #   "full" / nil  → review_status = "approved" (counts full day)
+        #   "half"        → review_status = "half_day"
+        #   "absent"      → review_status = "absent" (doesn't count)
+        # Per Himanshu 2026-06-08 — admin needs to judge whether a
+        # forgot-to-tap-out day should still pay full, half, or none.
+        day_status = Keyword.get(opts, :day_status)
+
+        review_status =
+          case day_status do
+            "half" -> "half_day"
+            "absent" -> "absent"
+            _ -> "approved"
+          end
+
         attrs = %{
           check_out_at: checkout_at,
+          emergency_checkout_reason: reason,
+          review_status: review_status,
           note: append_note(log.note, "🆘 Emergency checkout by admin · #{reason}")
         }
 
