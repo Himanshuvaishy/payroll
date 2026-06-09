@@ -747,6 +747,7 @@ defmodule PayrollWeb.AttendanceController do
                 <th>Avg In</th>
                 <th>WD</th>
                 <th>Att %</th>
+                <th>Net %</th>
                 <th>Total Leaves</th>
                 <th>Remark</th>
               </tr>
@@ -1227,12 +1228,37 @@ defmodule PayrollWeb.AttendanceController do
           :erlang.float_to_binary(r.days_worked + r.half_days * 0.5, decimals: 1)
         end
 
+      # NET % cell — second view of attendance with the same threshold
+      # palette as ATT% so the eye reads both columns the same way.
+      net = Map.get(r, :net_pct, "—")
+
+      net_num =
+        case Float.parse(net || "") do
+          {n, _} -> n
+          :error -> 0.0
+        end
+
+      net_class =
+        cond do
+          net == "—" -> "muted"
+          net_num >= 95.0 -> "good"
+          net_num >= 80.0 -> "ok"
+          true -> "bad"
+        end
+
       # Resigned mid-month employees still appear (Nandani/Suraj worked
-      # a day then quit). Mark them in the REMARK column so HR knows
-      # why the count is low and doesn't chase the employee.
+      # a day then quit). REMARK now reads "Resigned · last day 5 Jun"
+      # so admin knows the actual last day they showed up — not just
+      # that they're gone. Himanshu 2026-06-09.
       remark_html =
         if Map.get(r, :status) == "resigned" do
-          "<span class=\"bad\">Resigned</span>"
+          tail =
+            case Map.get(r, :last_worked) do
+              %Date{} = d -> " · last day #{format_doj_short(d)}"
+              _ -> ""
+            end
+
+          "<span class=\"bad\">Resigned#{tail}</span>"
         else
           ""
         end
@@ -1254,6 +1280,7 @@ defmodule PayrollWeb.AttendanceController do
         <td>#{r.avg_check_in_ist || "—"}</td>
         <td class="num">#{r.working_days}</td>
         <td class="num #{att_class}">#{att}#{if att != "—", do: "%", else: ""}</td>
+        <td class="num #{net_class}">#{net}#{if net != "—", do: "%", else: ""}</td>
         <td class="num">#{r.total_leaves}</td>
         <td class="remark">#{remark_html}</td>
       </tr>
@@ -1289,6 +1316,7 @@ defmodule PayrollWeb.AttendanceController do
               <th>Avg In</th>
               <th>WD</th>
               <th>Att %</th>
+              <th>Net %</th>
               <th>Total Leaves</th>
               <th>Remark</th>
             </tr>

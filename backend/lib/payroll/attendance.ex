@@ -2622,6 +2622,49 @@ defmodule Payroll.Attendance do
             capped |> Decimal.round(1) |> Decimal.to_string(:normal)
         end
 
+      # NET % — second view of attendance for HR. Same numerator
+      # (days worked + half × 0.5) but the denominator EXCLUDES
+      # approved leaves, so an employee who took 6 of 8 working days
+      # as leave and worked the other 2 reads 100% here (not 25% like
+      # ATT%). Himanshu 2026-06-09 — wants both columns side-by-side
+      # so admin can spot "low ATT% because of leaves vs low ATT%
+      # because of no-shows".
+      net_expected_decimal =
+        Decimal.sub(Decimal.new(working_days_for_emp), approved_leaves)
+
+      net_pct =
+        cond do
+          Decimal.compare(net_expected_decimal, Decimal.new(0)) != :gt ->
+            "—"
+
+          true ->
+            raw =
+              Decimal.div(worked_decimal, net_expected_decimal)
+              |> Decimal.mult(Decimal.new(100))
+
+            capped =
+              if Decimal.compare(raw, Decimal.new(100)) == :gt do
+                Decimal.new(100)
+              else
+                raw
+              end
+
+            capped |> Decimal.round(1) |> Decimal.to_string(:normal)
+        end
+
+      # Last day the employee actually showed up in the period —
+      # surface for resigned-mid-period rows so the REMARK column can
+      # say "Resigned · last day 5 Jun" instead of just "Resigned".
+      # Helps admin remember when Nandani/Suraj actually stopped.
+      last_worked_date =
+        emp_logs
+        |> Enum.filter(&(&1.review_status in ["approved", "half_day"]))
+        |> Enum.map(& &1.work_date)
+        |> case do
+          [] -> nil
+          dates -> Enum.max(dates, Date)
+        end
+
       # Lifetime approved leaves (across all periods). Clamped at the
       # leave-end side via today_clamp_global above so an admin
       # downloading a May report doesn't see future-dated June leaves
@@ -2703,7 +2746,13 @@ defmodule Payroll.Attendance do
         # "Resigned" chip on rows that aren't currently active.
         # Himanshu 2026-06-09 — Nandani/Suraj resigned mid-month
         # but still need to show their partial-month worked count.
-        status: emp.status
+        status: emp.status,
+        # NET % column — physical-presence ATT% net of approved
+        # leaves (see net_pct comment above for the why).
+        net_pct: net_pct,
+        # Last day the employee was physically at work in this
+        # period — used in the REMARK column for resigned rows.
+        last_worked: last_worked_date
       }
     end)
     # Drop resigned employees who had zero activity in the period.
