@@ -68,7 +68,17 @@ defmodule Thn.Applications.ResumeExtractor do
 
   defp extract_text(path, ".pdf") do
     case System.cmd("pdftotext", ["-layout", "-nopgbrk", path, "-"], stderr_to_stdout: true) do
-      {text, 0} -> {:ok, text}
+      {text, 0} ->
+        if meaningful_text?(text) do
+          {:ok, text}
+        else
+          # pdftotext succeeded but produced almost nothing — the PDF
+          # is image-based (scan, Canva-style export, screenshot CV).
+          # Fall through to OCR.
+          Logger.info("[ResumeExtractor] pdftotext returned empty — trying OCR")
+          ocr_pdf(path)
+        end
+
       {err, _} ->
         Logger.warning("[ResumeExtractor] pdftotext failed: #{err}")
         {:error, :extraction_failed}
@@ -81,8 +91,74 @@ defmodule Thn.Applications.ResumeExtractor do
   end
 
   defp extract_text(path, ".docx") do
-    # DOCX is a zip. word/document.xml has the body content in <w:t> tags.
-    # We unzip to a temp dir, slurp the xml, then strip every non-text node.
+    # Try pandoc first — it's the only off-the-shelf converter that
+    # handles every DOCX variant we see in production (text boxes
+    # inside drawings, mc:AlternateContent wrappers, headers/footers,
+    # complex table layouts). Repro: Nisha Hussain 2026-06-08 — her
+    # CV stores name/email/phone inside a <w:txbxContent> text box,
+    # which the XML-strip fallback below misses because the body
+    # <w:p> elements are empty placeholders.
+    text_result =
+      case docx_via_pandoc(path) do
+        {:ok, text} when byte_size(text) > 0 ->
+          if meaningful_text?(text), do: {:ok, text}, else: docx_via_xml_strip(path)
+
+        _ ->
+          docx_via_xml_strip(path)
+      end
+
+    case text_result do
+      {:ok, text} ->
+        if meaningful_text?(text) do
+          {:ok, text}
+        else
+          # Both pandoc and XML strip returned nothing meaningful —
+          # the DOCX is image-only (Canva exports often fall here:
+          # every visible "text" is actually a rendered PNG inside
+          # a drawing). Convert DOCX → PDF via libreoffice, then OCR.
+          # Repro: Nisha Hussain 2026-06-08 (.docx from Amity that
+          # rendered her name/email as image runs, not text runs).
+          Logger.info("[ResumeExtractor] DOCX text parsing empty — converting to PDF + OCR")
+          ocr_docx_via_pdf(path)
+        end
+
+      err ->
+        err
+    end
+  end
+
+  # "Meaningful" = enough non-whitespace characters that we can plausibly
+  # find a name + phone + email in there. A 50-char threshold rules out
+  # one-stray-number cases (we saw "-91440000" alone in a layout dump)
+  # while still letting through very short genuine resumes.
+  defp meaningful_text?(text) when is_binary(text) do
+    text |> String.replace(~r/\s/, "") |> String.length() >= 50
+  end
+
+  defp meaningful_text?(_), do: false
+
+  # Primary path — pandoc converts DOCX to plain text with all the
+  # body text from drawings, text boxes, headers, footers, and tables
+  # flattened into one document. Soft-fails (returns :error) when the
+  # binary isn't on PATH or the file is too broken to parse.
+  defp docx_via_pandoc(path) do
+    case System.cmd("pandoc", ["-f", "docx", "-t", "plain", "--wrap=none", path],
+           stderr_to_stdout: true) do
+      {text, 0} -> {:ok, text}
+      {err, _} ->
+        Logger.warning("[ResumeExtractor] pandoc failed: #{err}")
+        :error
+    end
+  rescue
+    e in ErlangError ->
+      Logger.warning("[ResumeExtractor] pandoc not available: #{inspect(e)}")
+      :error
+  end
+
+  # Fallback path — DOCX is a zip; word/document.xml has the body
+  # content in <w:t> tags. We unzip, slurp the xml, then strip every
+  # non-text node. Covers simple resumes when pandoc is unavailable.
+  defp docx_via_xml_strip(path) do
     tmp_dir = Path.join(System.tmp_dir!(), "resume-#{System.unique_integer([:positive])}")
     File.mkdir_p!(tmp_dir)
 
@@ -93,12 +169,15 @@ defmodule Thn.Applications.ResumeExtractor do
 
           if File.exists?(doc_path) do
             xml = File.read!(doc_path)
-            # <w:t> wraps each run of text. Strip everything between < and >
-            # then collapse whitespace. Crude but effective for plain DOCX.
+
             text =
               xml
               |> String.replace(~r/<w:p[^>]*>/, "\n")
               |> String.replace(~r/<\/w:p>/, "\n")
+              |> String.replace(~r/<w:br[^>]*\/?>/, "\n")
+              |> String.replace(~r/<w:tab[^>]*\/?>/, " ")
+              |> String.replace(~r/<\/w:tr>/, "\n")
+              |> String.replace(~r/<\/w:tc>/, "\n")
               |> String.replace(~r/<[^>]+>/, "")
               |> String.replace(~r/[ \t]+/, " ")
 
@@ -125,16 +204,118 @@ defmodule Thn.Applications.ResumeExtractor do
 
   defp extract_text(_, _), do: {:error, :unsupported_type}
 
+  # OCR pipeline for image-only PDFs: rasterize each page to a PNG via
+  # pdftoppm, then run tesseract on each PNG and concatenate. Capped
+  # at 5 pages because resumes are typically 1-3 and we don't want a
+  # malicious 200-page PDF to consume the CPU. -r 200 = 200 DPI, the
+  # sweet spot between OCR accuracy and runtime for typed resumes.
+  defp ocr_pdf(pdf_path) do
+    work_dir = Path.join(System.tmp_dir!(), "ocr-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(work_dir)
+    prefix = Path.join(work_dir, "page")
+
+    try do
+      case System.cmd("pdftoppm", ["-png", "-r", "200", "-l", "5", pdf_path, prefix],
+             stderr_to_stdout: true) do
+        {_, 0} ->
+          pngs = Path.wildcard(prefix <> "-*.png") |> Enum.sort()
+
+          text =
+            pngs
+            |> Enum.map(fn png ->
+              case System.cmd("tesseract", [png, "-", "-l", "eng"], stderr_to_stdout: true) do
+                {t, 0} -> t
+                {err, _} ->
+                  Logger.warning("[ResumeExtractor] tesseract failed on #{png}: #{err}")
+                  ""
+              end
+            end)
+            |> Enum.join("\n")
+
+          Logger.info("[ResumeExtractor] OCR yielded #{byte_size(text)} bytes from #{length(pngs)} page(s)")
+
+          {:ok, text}
+
+        {err, _} ->
+          Logger.warning("[ResumeExtractor] pdftoppm failed: #{err}")
+          {:error, :extraction_failed}
+      end
+    after
+      File.rm_rf!(work_dir)
+    end
+  rescue
+    e in ErlangError ->
+      Logger.error("[ResumeExtractor] OCR toolchain missing: #{inspect(e)}")
+      {:error, :extraction_failed}
+  end
+
+  # OCR pipeline for image-only DOCX: libreoffice converts DOCX → PDF
+  # in headless mode (preserves the visual layout including images),
+  # then we hand it to ocr_pdf/1. libreoffice is slow (~5s cold start)
+  # but it's the only reliable DOCX renderer that produces a PDF
+  # faithful enough for tesseract to OCR the embedded images.
+  defp ocr_docx_via_pdf(docx_path) do
+    out_dir = Path.join(System.tmp_dir!(), "docx-pdf-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(out_dir)
+
+    try do
+      # --headless suppresses GUI; --convert-to pdf:writer_pdf_Export
+      # picks the Writer PDF exporter (the default would be fine here
+      # too, but being explicit guards against future libreoffice
+      # default changes).
+      case System.cmd(
+             "libreoffice",
+             ["--headless", "--convert-to", "pdf", "--outdir", out_dir, docx_path],
+             stderr_to_stdout: true
+           ) do
+        {_, 0} ->
+          case Path.wildcard(Path.join(out_dir, "*.pdf")) do
+            [pdf_path | _] -> ocr_pdf(pdf_path)
+            [] ->
+              Logger.warning("[ResumeExtractor] libreoffice produced no PDF for #{docx_path}")
+              {:error, :extraction_failed}
+          end
+
+        {err, _} ->
+          Logger.warning("[ResumeExtractor] libreoffice convert failed: #{err}")
+          {:error, :extraction_failed}
+      end
+    after
+      File.rm_rf!(out_dir)
+    end
+  rescue
+    e in ErlangError ->
+      Logger.error("[ResumeExtractor] libreoffice not available: #{inspect(e)}")
+      {:error, :extraction_failed}
+  end
+
   # ---------- Field extraction ----------
 
   def extract_fields(text) when is_binary(text) do
-    %{
+    fields = %{
       name: extract_name(text),
       phone: extract_phone(text),
       email: extract_email(text),
       college: extract_college(text),
       raw_text: String.slice(text, 0, 2000)
     }
+
+    # Log every extraction so droplet logs show what we pulled out.
+    # Helps diagnose mis-extracted resumes without needing the raw file.
+    Logger.info(
+      "[ResumeExtractor] extracted: name=#{inspect(fields.name)} " <>
+        "phone=#{inspect(fields.phone)} email=#{inspect(fields.email)} " <>
+        "college=#{inspect(fields.college)}"
+    )
+
+    if is_nil(fields.name) and is_nil(fields.phone) and is_nil(fields.email) do
+      Logger.warning(
+        "[ResumeExtractor] empty extraction — first 600 chars of text: " <>
+          inspect(String.slice(text, 0, 600))
+      )
+    end
+
+    fields
   end
 
   # Email — first occurrence wins. We accept the broad RFC-ish form but
@@ -179,7 +360,13 @@ defmodule Thn.Applications.ResumeExtractor do
   defp extract_name(text) do
     text
     |> String.split(~r/\r?\n/, trim: true)
-    |> Enum.take(15)
+    # Bumped from 15 → 40 because DOCX exports of table-heavy headers
+    # (e.g. Nisha Hussain 2026-06-08 — logo / info / photo three-cell
+    # layout) emit a lot of empty cell paragraphs before the actual
+    # name shows up. 40 gives us enough runway to find the name in
+    # heavily-templated CV designs without grabbing section labels
+    # further down (those land in the blocklist anyway).
+    |> Enum.take(40)
     |> Enum.map(&String.trim/1)
     |> Enum.reject(&(&1 == "" or String.contains?(&1, "@") or String.contains?(&1, "+91")))
     |> Enum.find(fn line ->

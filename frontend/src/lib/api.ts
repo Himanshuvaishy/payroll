@@ -269,6 +269,12 @@ export type Employee = {
   // default template lives in the frontend; an empty `{}` from
   // the backend means "use the default, nothing's been ticked".
   exit_checklist?: ExitChecklist | Record<string, never>;
+  // Per-employee toggle for the three off-payroll kitchen tools
+  // (Amigo PayRoll / Task Manager / Recipe Calculator). Empty {}
+  // = no tool enabled. Surfaced on /admin/employees/[id] only for
+  // kitchen-dept employees whose designation isn't "Kitchen Support".
+  // Persists via PUT /employees/:id with `tool_access` body field.
+  tool_access?: Record<string, boolean>;
 };
 
 // ----- Exit checklist (SOP-01) -----

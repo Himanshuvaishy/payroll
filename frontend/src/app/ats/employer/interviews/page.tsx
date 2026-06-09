@@ -37,6 +37,13 @@ const MODE_OPTIONS = [
   { value: "walk_in", label: "Walk-in" },
 ];
 
+// Common location buckets — admin picks one of these in the dropdown.
+// Anything outside these (specific office name, Google Meet link,
+// phone number, etc.) goes via the "Other" path which reveals a
+// free-text input. Per Om 2026-06-09 — "Location should be Remote,
+// Face to face, or Other."
+const LOCATION_PRESETS = ["Remote", "Face to face"];
+
 const STATUS_BADGE: Record<string, string> = {
   scheduled: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
   completed:
@@ -62,6 +69,14 @@ export default function InterviewsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  // null = closed, Interview = reschedule modal open editing this row.
+  // Reuses the same modal component as the "Schedule interview" CTA so
+  // reschedule gets the full form (date/time + duration + mode + status +
+  // location + notes) instead of the bare-bones window.prompt() that
+  // forced the user to type "2026-06-09 15:00" by hand. Per Himanshu
+  // 2026-06-09 — prompt was ugly + the validation error banner came
+  // from the prompt's naive datetime string failing backend parsing.
+  const [editing, setEditing] = useState<Interview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   async function reload() {
@@ -121,7 +136,13 @@ export default function InterviewsPage() {
           </p>
         </div>
         <button
-          onClick={() => setShowModal(true)}
+          onClick={() => {
+            // Clear any stale error from a previous failed action so
+            // the user doesn't see a confusing red banner while filling
+            // out a fresh modal.
+            setError(null);
+            setShowModal(true);
+          }}
           className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold shadow-sm transition"
         >
           + Schedule interview
@@ -187,9 +208,7 @@ export default function InterviewsPage() {
                         {j.title || "—"}
                       </td>
                       <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
-                        {i.scheduled_at
-                          ? new Date(i.scheduled_at).toLocaleString()
-                          : "—"}
+                        {i.scheduled_at ? formatInterviewWhen(i.scheduled_at) : "—"}
                       </td>
                       <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
                         {i.duration_min ? `${i.duration_min} min` : "—"}
@@ -217,21 +236,7 @@ export default function InterviewsPage() {
                           onComplete={() =>
                             update(i.id, { status: "completed" })
                           }
-                          onReschedule={() => {
-                            const next = window.prompt(
-                              "New date/time (YYYY-MM-DD HH:MM, local)?",
-                              i.scheduled_at?.slice(0, 16).replace("T", " ") || ""
-                            );
-                            if (!next) return;
-                            // Accept either YYYY-MM-DDTHH:MM or YYYY-MM-DD HH:MM
-                            const iso = next.includes("T")
-                              ? next
-                              : next.replace(" ", "T");
-                            update(i.id, {
-                              scheduled_at: iso,
-                              status: "rescheduled",
-                            });
-                          }}
+                          onReschedule={() => setEditing(i)}
                           onCancel={() => cancel(i.id)}
                         />
                       </td>
@@ -269,9 +274,7 @@ export default function InterviewsPage() {
                   </div>
                   <div className="text-xs text-slate-500 space-y-0.5">
                     <div>
-                      {i.scheduled_at
-                        ? new Date(i.scheduled_at).toLocaleString()
-                        : "—"}
+                      {i.scheduled_at ? formatInterviewWhen(i.scheduled_at) : "—"}
                       {i.duration_min ? ` · ${i.duration_min} min` : ""}
                     </div>
                     {(i.mode || i.location) && (
@@ -288,20 +291,7 @@ export default function InterviewsPage() {
                       status={i.status}
                       busy={busy === i.id}
                       onComplete={() => update(i.id, { status: "completed" })}
-                      onReschedule={() => {
-                        const next = window.prompt(
-                          "New date/time (YYYY-MM-DD HH:MM, local)?",
-                          i.scheduled_at?.slice(0, 16).replace("T", " ") || ""
-                        );
-                        if (!next) return;
-                        const iso = next.includes("T")
-                          ? next
-                          : next.replace(" ", "T");
-                        update(i.id, {
-                          scheduled_at: iso,
-                          status: "rescheduled",
-                        });
-                      }}
+                      onReschedule={() => setEditing(i)}
                       onCancel={() => cancel(i.id)}
                     />
                   </div>
@@ -317,6 +307,17 @@ export default function InterviewsPage() {
           onClose={() => setShowModal(false)}
           onSaved={async () => {
             setShowModal(false);
+            await reload();
+          }}
+        />
+      )}
+
+      {editing && (
+        <ScheduleModal
+          editing={editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
             await reload();
           }}
         />
@@ -387,33 +388,66 @@ function RowActions({
 // ScheduleModal
 // ────────────────────────────────────────────────────────────────
 
+// Same modal handles "Schedule interview" (no editing prop) and
+// "Reschedule existing" (editing prop). In edit mode the applicant
+// picker becomes a read-only chip + status defaults to "rescheduled"
+// so admins don't have to remember to flip it.
 function ScheduleModal({
+  editing,
   onClose,
   onSaved,
 }: {
+  editing?: Interview | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const isEditing = !!editing;
+  // datetime-local input expects YYYY-MM-DDTHH:MM in LOCAL time. The
+  // stored scheduled_at is a UTC ISO string — convert it for the
+  // initial value so the picker shows the same wall-clock time the
+  // admin saw on the row. Without this conversion the picker would
+  // show the UTC time which is ~5h30 behind IST.
+  const initialScheduledAt = editing?.scheduled_at
+    ? toLocalDatetimeInputValue(editing.scheduled_at)
+    : "";
+
   const [applicants, setApplicants] = useState<Applicant[]>([]);
-  const [applicationId, setApplicationId] = useState("");
-  const [scheduledAt, setScheduledAt] = useState("");
-  const [durationMin, setDurationMin] = useState("30");
-  const [mode, setMode] = useState("in_person");
-  const [location, setLocation] = useState("");
-  const [status, setStatus] = useState("scheduled");
-  const [notes, setNotes] = useState("");
+  const [applicationId, setApplicationId] = useState(
+    editing?.application_id || ""
+  );
+  const [scheduledAt, setScheduledAt] = useState(initialScheduledAt);
+  const [durationMin, setDurationMin] = useState(
+    editing?.duration_min ? String(editing.duration_min) : "30"
+  );
+  const [mode, setMode] = useState(editing?.mode || "in_person");
+  const [location, setLocation] = useState(editing?.location || "");
+  // Edit mode: default the status to "rescheduled" the first time the
+  // admin opens the modal, otherwise keep the row's existing status.
+  // The user can still flip it back via the dropdown if they're just
+  // tweaking the notes or location without actually rescheduling.
+  const [status, setStatus] = useState(
+    isEditing && editing?.status === "scheduled"
+      ? "rescheduled"
+      : editing?.status || "scheduled"
+  );
+  const [notes, setNotes] = useState(editing?.notes || "");
   const [err, setErr] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    // Only load the applicant list when creating — edit mode locks the
+    // applicant to whoever the row was created for (changing it would
+    // semantically be "cancel this + schedule a new one").
+    if (isEditing) return;
+
     api<{ data: Applicant[] }>("/ats/employer/applicants")
       .then((r) => setApplicants(r.data || []))
       .catch(() => setApplicants([]));
-  }, []);
+  }, [isEditing]);
 
   async function save() {
     setErr(null);
-    if (!applicationId) {
+    if (!isEditing && !applicationId) {
       setErr("Pick an applicant first.");
       return;
     }
@@ -423,56 +457,115 @@ function ScheduleModal({
     }
     setSubmitting(true);
     try {
-      await api("/ats/employer/interviews", {
-        method: "POST",
-        body: {
-          application_id: applicationId,
-          scheduled_at: scheduledAt,
-          duration_min: durationMin ? parseInt(durationMin, 10) : null,
-          mode,
-          location: location || null,
-          status,
-          notes: notes || null,
-        },
-      });
+      // datetime-local sends naive "YYYY-MM-DDTHH:MM" with no timezone.
+      // Backend Ecto :utc_datetime cast accepts this as UTC by default,
+      // which would shift the wall-clock time by IST offset. Convert to
+      // a real ISO with offset so the row lands at the time the admin
+      // actually picked. Repro: previous reschedule via window.prompt
+      // showed a "validation" error because of this exact issue.
+      const isoWithTz = naiveToIsoWithLocalTz(scheduledAt);
+
+      const body = {
+        scheduled_at: isoWithTz,
+        duration_min: durationMin ? parseInt(durationMin, 10) : null,
+        mode,
+        location: location || null,
+        status,
+        notes: notes || null,
+      };
+
+      if (isEditing && editing) {
+        await api(`/ats/employer/interviews/${editing.id}`, {
+          method: "PUT",
+          body,
+        });
+      } else {
+        await api("/ats/employer/interviews", {
+          method: "POST",
+          body: { ...body, application_id: applicationId },
+        });
+      }
       onSaved();
     } catch (e: unknown) {
-      const error = e as { body?: { error?: string }; message?: string };
-      setErr(
-        error?.body?.error || error?.message || "Could not create interview"
-      );
+      const error = e as {
+        body?: { error?: string; details?: Record<string, string[]>; errors?: unknown };
+        message?: string;
+      };
+      // Backend changeset failures return `{error: "validation", details:
+      // {field: ["message"]}}`. Format the details into a readable list so
+      // admins see "scheduled_at: must be in the future" instead of a
+      // generic "validation". Fall back to plain `.error` for non-changeset
+      // failures (403 forbidden, 404 not_found, etc.).
+      const details = error?.body?.details;
+      let errorMsg: string | undefined;
+      if (details && typeof details === "object") {
+        errorMsg = Object.entries(details)
+          .map(([field, msgs]) => {
+            const msgArr = Array.isArray(msgs) ? msgs : [String(msgs)];
+            return `${field}: ${msgArr.join(", ")}`;
+          })
+          .join(" · ");
+      }
+      errorMsg = errorMsg || error?.body?.error || error?.message;
+      setErr(errorMsg || (isEditing ? "Could not reschedule" : "Could not create interview"));
       setSubmitting(false);
     }
   }
+
+  // For the read-only applicant chip in edit mode.
+  const editingCandidate = editing
+    ? candidateOf(editing).name || "—"
+    : null;
+  const editingJob = editing ? jobOf(editing).title : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-lg rounded-lg bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 max-h-[90vh] overflow-y-auto">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700">
           <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            Schedule interview
+            {isEditing ? "Reschedule interview" : "Schedule interview"}
           </h2>
+          {isEditing && (
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Update the time, mode, or notes — the existing row stays linked
+              to the same candidate.
+            </p>
+          )}
         </div>
 
         <div className="px-5 py-4 space-y-4">
-          <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Applicant
-            </span>
-            <select
-              value={applicationId}
-              onChange={(e) => setApplicationId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="">— pick one —</option>
-              {applicants.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.candidate?.name || "—"}
-                  {a.job?.title ? ` (${a.job.title})` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+          {isEditing ? (
+            <div>
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Applicant
+              </span>
+              <div className="mt-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/60 px-3 py-2 text-sm text-slate-800 dark:text-slate-200">
+                <span className="font-medium">{editingCandidate}</span>
+                {editingJob && (
+                  <span className="ml-1.5 text-slate-500">({editingJob})</span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Applicant
+              </span>
+              <select
+                value={applicationId}
+                onChange={(e) => setApplicationId(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="">— pick one —</option>
+                {applicants.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.candidate?.name || "—"}
+                    {a.job?.title ? ` (${a.job.title})` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block">
@@ -534,18 +627,53 @@ function ScheduleModal({
             </label>
           </div>
 
-          <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Location
-            </span>
-            <input
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="e.g. HSR office / Google Meet link"
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
-            />
-          </label>
+          {/* Location is a controlled dropdown of common interview
+              setups + an "Other" escape hatch for everything else
+              (HSR office, Google Meet link, video room IDs, etc.).
+              Storing the dropdown choice verbatim as the location
+              string keeps the backend schema unchanged — it's still
+              a free-text field, the UI just constrains the most
+              common values. Per Om 2026-06-09. */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Location
+              </span>
+              <select
+                value={LOCATION_PRESETS.includes(location) ? location : "Other"}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  // "Other" — clear so the text input becomes editable
+                  // (user types whatever they need). Preset choices
+                  // get stored verbatim.
+                  setLocation(v === "Other" ? "" : v);
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+              >
+                {LOCATION_PRESETS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+                <option value="Other">Other (type below)</option>
+              </select>
+            </label>
+
+            {!LOCATION_PRESETS.includes(location) && (
+              <label className="block">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Specify
+                </span>
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="HSR office, Google Meet link, etc."
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                />
+              </label>
+            )}
+          </div>
 
           <label className="block">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -579,10 +707,71 @@ function ScheduleModal({
             disabled={submitting}
             className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-bold shadow-sm disabled:opacity-50"
           >
-            {submitting ? "Saving…" : "Schedule"}
+            {submitting
+              ? "Saving…"
+              : isEditing
+                ? "Save changes"
+                : "Schedule"}
           </button>
         </div>
       </div>
     </div>
   );
+}
+
+// Format "2026-06-09T08:30:00Z" → "9 Jun 2026, 2:00 PM" — date first
+// in DD Mon YYYY style + 12-hour clock. Replaces toLocaleString()
+// which produced "6/9/2026, 3:00:00 PM" — ambiguous month/day order
+// and seconds the admin never needs. Per Om 2026-06-09.
+function formatInterviewWhen(utcIso: string): string {
+  const d = new Date(utcIso);
+  if (isNaN(d.getTime())) return "—";
+  const datePart = d.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const timePart = d.toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return `${datePart}, ${timePart}`;
+}
+
+// Convert a UTC ISO string (what the backend stores) into the value
+// shape that <input type="datetime-local"> expects:
+//   "2026-06-09T20:30"   (YYYY-MM-DDTHH:MM in LOCAL time, no offset)
+// Browser converts the input's value back to local on display, so we
+// have to do the UTC → local shift here before slicing to length 16.
+function toLocalDatetimeInputValue(utcIso: string): string {
+  const d = new Date(utcIso);
+  if (isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    d.getFullYear() +
+    "-" +
+    pad(d.getMonth() + 1) +
+    "-" +
+    pad(d.getDate()) +
+    "T" +
+    pad(d.getHours()) +
+    ":" +
+    pad(d.getMinutes())
+  );
+}
+
+// Convert a naive "YYYY-MM-DDTHH:MM" string (datetime-local input
+// value) into a full ISO with the browser's local timezone offset.
+// The backend's :utc_datetime cast accepts ISO with offset and stores
+// the equivalent UTC. Without the offset, naive parsing would land
+// the row at midnight UTC of that wall-clock time — i.e. shifted by
+// IST. Repro: the old window.prompt() reschedule sent
+// "2026-06-09T15:00" and the backend either rejected it (validation
+// banner) or stored the wrong instant.
+function naiveToIsoWithLocalTz(naive: string): string {
+  // Trust the browser: Date parses "YYYY-MM-DDTHH:MM" as local time.
+  const d = new Date(naive);
+  if (isNaN(d.getTime())) return naive;
+  return d.toISOString();
 }

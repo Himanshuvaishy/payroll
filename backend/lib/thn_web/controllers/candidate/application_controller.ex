@@ -11,6 +11,13 @@ defmodule ThnWeb.Candidate.ApplicationController do
 
   def create(conn, params) do
     user = Guardian.Plug.current_resource(conn)
+
+    # 2026-06-09 — manager reversed the auto-blacklist rule. Trial
+    # no-shows can re-apply; the admin sees the prior history on the
+    # applicant detail page and decides whether to give them another
+    # trial. The `blacklisted` field stays on the schema for an
+    # eventual manual-blacklist flow (not wired up yet) so we don't
+    # gate on it here.
     {:ok, profile} = Candidates.get_or_create_profile(user.id)
 
     attrs = %{

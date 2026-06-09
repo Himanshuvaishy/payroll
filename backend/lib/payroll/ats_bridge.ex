@@ -42,47 +42,158 @@ defmodule Payroll.AtsBridge do
   def ensure_thn_user_for(%PayrollUser{id: pid} = payroll_user) do
     desired_roles = roles_for(payroll_user)
 
-    case Repo.get_by(Link, payroll_user_id: pid) do
-      %Link{thn_user_id: tid} ->
-        case Repo.get(ThnUser, tid) do
-          %ThnUser{} = u ->
-            # Phase 5 — keep ATS roles in sync with payroll role every
-            # handshake. Promotion (admin→owner) or demotion lands in
-            # the ATS the next time the user clicks the toggle pill.
-            maybe_sync_roles(u, desired_roles)
+    result =
+      case Repo.get_by(Link, payroll_user_id: pid) do
+        %Link{thn_user_id: tid} ->
+          case Repo.get(ThnUser, tid) do
+            %ThnUser{} = u ->
+              # Phase 5 — keep ATS roles in sync with payroll role every
+              # handshake. Promotion (admin→owner) or demotion lands in
+              # the ATS the next time the user clicks the toggle pill.
+              maybe_sync_roles(u, desired_roles)
 
-          nil ->
-            {:error, :stale_link}
+            nil ->
+              {:error, :stale_link}
+          end
+
+        nil ->
+          case find_or_create_thn_user(payroll_user, desired_roles) do
+            {:ok, thn_user} ->
+              now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+              link_attrs = %{
+                payroll_user_id: pid,
+                thn_user_id: thn_user.id,
+                linked_at: now
+              }
+
+              %Link{}
+              |> Link.changeset(link_attrs)
+              |> Repo.insert()
+              |> case do
+                {:ok, _link} -> {:ok, thn_user}
+                {:error, _} = err -> err
+              end
+
+            {:error, _} = err ->
+              err
+          end
+      end
+
+    # Once the thn_user is resolved AND the user is an employer-class
+    # role (owner/admin/hr), make sure they have a thn_employer_profiles
+    # row for this org's thn_company. Without it the /api/ats/employer/*
+    # routes return 403 "no_employer_company" — repro: Om 2026-06-09,
+    # HR upload failed because his thn_user existed but had no employer
+    # profile linking him to The Salad House. Best-effort: failure here
+    # doesn't roll back the JWT mint (the user can still see the ATS
+    # surface, they'll just hit the same 403 we're trying to prevent —
+    # surfacing an alert would be confusing).
+    case result do
+      {:ok, %ThnUser{} = u} ->
+        if "employer" in (u.roles || []) do
+          ensure_employer_profile(payroll_user, u)
         end
 
-      nil ->
-        case find_or_create_thn_user(payroll_user, desired_roles) do
-          {:ok, thn_user} ->
-            now = DateTime.utc_now() |> DateTime.truncate(:second)
+        result
 
-            link_attrs = %{
-              payroll_user_id: pid,
-              thn_user_id: thn_user.id,
-              linked_at: now
-            }
+      _ ->
+        result
+    end
+  end
 
-            %Link{}
-            |> Link.changeset(link_attrs)
-            |> Repo.insert()
-            |> case do
-              {:ok, _link} -> {:ok, thn_user}
-              {:error, _} = err -> err
-            end
+  # Find-or-create a thn_employer_profiles row linking this thn_user to
+  # the thn_company that mirrors the payroll user's company. Matched by
+  # name (case-insensitive) since we don't keep a payroll↔thn company
+  # mapping table — there's typically one ATS company per payroll org.
+  # Skips silently if the thn_company doesn't exist yet (admin would
+  # need to create it manually via the ATS native sign-up flow).
+  defp ensure_employer_profile(%PayrollUser{} = payroll_user, %ThnUser{id: thn_user_id}) do
+    company_id = primary_payroll_company_id(payroll_user)
 
-          {:error, _} = err ->
-            err
+    if company_id do
+      payroll_company_name =
+        Repo.one(from c in Payroll.Accounts.Company, where: c.id == ^company_id, select: c.name)
+
+      thn_company_id =
+        if payroll_company_name do
+          Repo.one(
+            from c in Thn.Companies.Company,
+              where: fragment("lower(?) = lower(?)", c.name, ^payroll_company_name),
+              select: c.id,
+              limit: 1
+          )
         end
+
+      if thn_company_id do
+        title = employer_profile_title_for(payroll_user)
+
+        attrs = %{
+          "user_id" => thn_user_id,
+          "company_id" => thn_company_id,
+          "title" => title,
+          "can_post_jobs" => true,
+          "can_view_applicants" => true,
+          "is_primary" => true
+        }
+
+        %Thn.Companies.EmployerProfile{}
+        |> Thn.Companies.EmployerProfile.changeset(attrs)
+        |> Repo.insert(
+          on_conflict: :nothing,
+          conflict_target: [:user_id, :company_id]
+        )
+      end
+    end
+
+    :ok
+  end
+
+  defp primary_payroll_company_id(%PayrollUser{id: uid}) do
+    Repo.one(
+      from m in Payroll.Accounts.Membership,
+        where: m.user_id == ^uid and m.active == true,
+        select: m.company_id,
+        order_by: [
+          fragment(
+            "CASE ? WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'hr' THEN 3 ELSE 4 END",
+            m.role
+          )
+        ],
+        limit: 1
+    )
+  end
+
+  defp employer_profile_title_for(%PayrollUser{id: uid}) do
+    role =
+      Repo.one(
+        from m in Payroll.Accounts.Membership,
+          where: m.user_id == ^uid and m.active == true,
+          select: m.role,
+          order_by: [
+            fragment(
+              "CASE ? WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'hr' THEN 3 ELSE 4 END",
+              m.role
+            )
+          ],
+          limit: 1
+      )
+
+    case role do
+      "owner" -> "Owner"
+      "admin" -> "Admin"
+      "hr" -> "HR"
+      _ -> nil
     end
   end
 
   # Map a payroll user's highest membership role to ATS roles.
   #   payroll owner / admin → ["employer", "admin"]
-  #   payroll hr            → ["employer"]
+  #   payroll hr            → ["employer", "admin"]  (Himanshu 2026-06-08:
+  #                                                    HR runs hiring end-
+  #                                                    to-end so they need
+  #                                                    full ATS power, same
+  #                                                    as owner.)
   #   payroll employee      → ["candidate"]  (lets them apply for
   #                                            internal jobs later)
   #   payroll kiosk_mode    → ["candidate"] (toggle hidden anyway)
@@ -104,7 +215,7 @@ defmodule Payroll.AtsBridge do
     case role do
       "owner" -> ["employer", "admin"]
       "admin" -> ["employer", "admin"]
-      "hr" -> ["employer"]
+      "hr" -> ["employer", "admin"]
       _ -> ["candidate"]
     end
   end
@@ -134,12 +245,54 @@ defmodule Payroll.AtsBridge do
        when is_binary(phone) and phone != "" do
     case Repo.get_by(ThnUser, phone: phone) do
       %ThnUser{} = u -> maybe_sync_roles(u, desired_roles)
-      nil -> create_thn_user(payroll_user, desired_roles)
+      nil -> find_by_email_or_synthetic(payroll_user, desired_roles)
     end
   end
 
   defp find_or_create_thn_user(%PayrollUser{} = payroll_user, desired_roles) do
-    create_thn_user(payroll_user, desired_roles)
+    find_by_email_or_synthetic(payroll_user, desired_roles)
+  end
+
+  # Fall-back lookup before creating a fresh thn_users row. Covers two
+  # collision modes:
+  #   1. Payroll user has no phone (email-login only, e.g. Shashank
+  #      uid=1) — the first ATS handshake minted a thn_user with a
+  #      synthetic phone. If the thn_payroll_links row gets dropped
+  #      (or never persisted), a second handshake would try to insert
+  #      another thn_user with the same synthetic phone and hit the
+  #      unique constraint → 422 "Couldn't open ATS". Repro: Shashank
+  #      2026-06-08.
+  #   2. Two payroll users share a phone (rare but possible during
+  #      multi-org invites) — by-email check helps disambiguate.
+  # Order: email match first (more specific), then synthetic phone
+  # (catches the orphaned-link case for the no-phone user).
+  defp find_by_email_or_synthetic(%PayrollUser{email: email} = pu, desired_roles)
+       when is_binary(email) and email != "" do
+    case Repo.get_by(ThnUser, email: email) do
+      %ThnUser{} = u -> link_existing(pu, u, desired_roles)
+      nil -> find_by_synthetic(pu, desired_roles)
+    end
+  end
+
+  defp find_by_email_or_synthetic(pu, desired_roles), do: find_by_synthetic(pu, desired_roles)
+
+  defp find_by_synthetic(%PayrollUser{} = pu, desired_roles) do
+    case Repo.get_by(ThnUser, phone: synthetic_phone(pu)) do
+      %ThnUser{} = u -> link_existing(pu, u, desired_roles)
+      nil -> create_thn_user(pu, desired_roles)
+    end
+  end
+
+  # Found an existing thn_user but no bridge link — heal the link row
+  # so future handshakes hit the fast path, then sync roles.
+  defp link_existing(%PayrollUser{id: pid}, %ThnUser{id: tid} = u, desired_roles) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    %Link{}
+    |> Link.changeset(%{payroll_user_id: pid, thn_user_id: tid, linked_at: now})
+    |> Repo.insert(on_conflict: :nothing)
+
+    maybe_sync_roles(u, desired_roles)
   end
 
   defp create_thn_user(%PayrollUser{} = payroll_user, desired_roles) do

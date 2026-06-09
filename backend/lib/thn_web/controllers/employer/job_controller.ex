@@ -51,6 +51,17 @@ defmodule ThnWeb.Employer.JobController do
             conn |> put_status(201) |> json(%{data: JSONHelpers.job(job)})
 
           {:error, cs} ->
+            # Log the actual changeset error so we can diagnose generic
+            # 422 "validation" failures from the droplet logs without
+            # needing the user to send the response body. Repro: Om
+            # 2026-06-09 — couldn't save a new "software developer" job
+            # and the frontend just showed "validation".
+            require Logger
+            Logger.warning(
+              "[Jobs.create] validation failed: #{inspect(errors(cs))} " <>
+                "attrs=#{inspect(Map.drop(attrs, ~w(description requirements benefits)))}"
+            )
+
             conn |> put_status(422) |> json(%{error: "validation", details: errors(cs)})
         end
     end

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { formatDateLong } from "@/lib/dates";
 
 type Application = {
   id: string;
@@ -125,7 +126,7 @@ export default function CandidateDashboardPage() {
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                             {a.job?.company?.name || ""}
-                            {a.inserted_at && ` · applied ${new Date(a.inserted_at).toLocaleDateString()}`}
+                            {a.inserted_at && ` · applied ${formatDateLong(a.inserted_at)}`}
                           </div>
                         </div>
                         <span

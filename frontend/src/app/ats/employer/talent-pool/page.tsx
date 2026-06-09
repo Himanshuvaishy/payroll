@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { api, getAtsToken } from "@/lib/api";
+import { WhatsAppPhone } from "@/components/wa-phone";
 
 type Candidate = {
   id: string;
@@ -53,6 +54,7 @@ const PRESETS: Array<{ key: Preset; label: string }> = [
  */
 function TalentPoolInner() {
   const params = useSearchParams();
+  const router = useRouter();
   const highlight = params.get("candidate");
 
   // Filter state. The chip + custom range mirror to the URL so a
@@ -67,6 +69,15 @@ function TalentPoolInner() {
   const [rows, setRows] = useState<Candidate[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+
+  // Free-text search across name/phone/email/college/job. Client-side
+  // filter on the already-fetched list — date preset narrows the
+  // server query, search refines what the user sees. Matches the
+  // Pipeline page UX (per Divya 2026-06-09 — wanted the same search
+  // bar she relies on in /pipeline). Lowercase compare; matches a
+  // substring on any of the indexed fields so "rav" finds Ravi and
+  // "9876" finds the matching phone.
+  const [search, setSearch] = useState("");
 
   // Inline edit / delete modals. Holding the whole candidate (not
   // just id) so the modals can pre-fill fields without a second
@@ -168,6 +179,20 @@ function TalentPoolInner() {
     void load();
   }, [range.from, range.to]);
 
+  // Apply the free-text search to the date-filtered rows. Done in a
+  // useMemo so we only recompute when rows or the query change — the
+  // list can be a few hundred candidates and re-filtering on every
+  // render would burn CPU on slow phones.
+  const visibleRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) =>
+      [r.name, r.phone, r.email, r.college, r.latest_job_title]
+        .filter(Boolean)
+        .some((field) => (field as string).toLowerCase().includes(q))
+    );
+  }, [rows, search]);
+
   return (
     <div className="space-y-5">
       <div className="flex items-start justify-between">
@@ -178,16 +203,39 @@ function TalentPoolInner() {
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             Candidates whose resumes you&apos;ve imported. The{" "}
             <span className="font-medium">status pill</span> shows the latest
-            pipeline state — sourced candidates without a status are still
+            pipeline state — a blank status means the candidate is still
             waiting to be added to a job.
           </p>
         </div>
-        <Link
-          href="/ats/employer/import"
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
-        >
-          📥 Import resumes
-        </Link>
+        {/* "Import resumes" CTA removed 2026-06-09 — Divya finds it
+            redundant: the sidebar already has its own "Import
+            resumes" link, and the talent pool is for viewing the
+            pool, not seeding it. Empty-state message below still
+            has an inline link for first-time setup. */}
+      </div>
+
+      {/* Primary search row — same styling as /ats/employer/pipeline
+          so the two pages feel like one product. Filters by name,
+          phone, email, college, and last-job title. Clear button
+          appears once there's a query so HR can reset without
+          backspacing. */}
+      <div className="flex items-center gap-2">
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="🔍 Search by name, phone, email, college, or job…"
+          className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-base text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+        />
+        {search && (
+          <button
+            onClick={() => setSearch("")}
+            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-3 text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700"
+            title="Clear search"
+          >
+            Clear
+          </button>
+        )}
       </div>
 
       {/* Filter chips */}
@@ -287,7 +335,22 @@ function TalentPoolInner() {
         </div>
       )}
 
-      {!loading && rows.length > 0 && (
+      {/* Search returned nothing on a non-empty pool — separate from
+          the "empty pool" empty-state so HR can tell whether they
+          have no candidates vs. the query is too specific. */}
+      {!loading && !err && rows.length > 0 && visibleRows.length === 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-10 text-center text-sm text-slate-500">
+          No candidates match &ldquo;<span className="font-medium text-slate-700 dark:text-slate-300">{search}</span>&rdquo;.{" "}
+          <button
+            onClick={() => setSearch("")}
+            className="text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            Clear search
+          </button>
+        </div>
+      )}
+
+      {!loading && visibleRows.length > 0 && (
         <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800 text-left text-xs uppercase tracking-wider text-slate-500">
@@ -302,10 +365,16 @@ function TalentPoolInner() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {visibleRows.map((r) => (
                 <tr
                   key={r.id}
-                  className={`border-t border-slate-200 dark:border-slate-700/60 ${
+                  // Entire row clickable — navigates to the candidate
+                  // detail. Edit/Delete/Open inside the action cell
+                  // stopPropagation so they don't also trigger this.
+                  // Per Om 2026-06-09 — clicking anywhere on the row
+                  // should open the profile, not just the Open button.
+                  onClick={() => router.push(`/ats/employer/talent-pool/${r.id}`)}
+                  className={`group border-t border-slate-200 dark:border-slate-700/60 cursor-pointer transition hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
                     highlight === r.id ? "bg-indigo-50 dark:bg-indigo-950/30" : ""
                   }`}
                 >
@@ -321,8 +390,8 @@ function TalentPoolInner() {
                       count={r.active_applications}
                     />
                   </td>
-                  <td className="px-4 py-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                    {r.phone}
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <WhatsAppPhone phone={r.phone} />
                   </td>
                   <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
                     {r.email || <span className="italic text-slate-400">—</span>}
@@ -338,24 +407,39 @@ function TalentPoolInner() {
                     })}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
+                    <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                      {/* Edit + Delete are now full-width text buttons
+                          with the same footprint as the surrounding
+                          UI — the previous bare icons (✏️ alone, 🗑
+                          alone) were too small to read at a glance.
+                          Per Om 2026-06-09 — "delete and edit button
+                          should be more clear." stopPropagation on
+                          each so the row-level onClick doesn't also
+                          fire and navigate away. */}
                       <button
-                        onClick={() => setEditTarget(r)}
-                        className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-[11px] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditTarget(r);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition"
                         title="Edit name, phone, email"
                       >
-                        ✏️ Edit
+                        <span>✏️</span> Edit
                       </button>
                       <button
-                        onClick={() => setDeleteTarget(r)}
-                        className="rounded-md border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-2 py-1 text-[11px] text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget(r);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition"
                         title="Remove from talent pool"
                       >
-                        🗑
+                        <span>🗑️</span> Delete
                       </button>
                       <Link
                         href={`/ats/employer/talent-pool/${r.id}`}
-                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap pl-1"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white transition"
                       >
                         Open →
                       </Link>
@@ -590,11 +674,11 @@ function StatusPill({
   count: number;
 }) {
   if (!status) {
-    return (
-      <span className="inline-flex rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-400">
-        sourced
-      </span>
-    );
+    // Imported candidates with no application yet → keep the Status
+    // column blank. Per Himanshu 2026-06-09 — "sourced" pill cluttered
+    // the row and read like a real workflow state; HR couldn't tell
+    // at a glance which rows were still pristine vs. moved.
+    return <span className="text-slate-400 dark:text-slate-600">—</span>;
   }
 
   const palette: Record<string, string> = {

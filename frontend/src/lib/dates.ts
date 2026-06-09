@@ -127,3 +127,43 @@ export function rangeLabel(range: DateRange): string {
   if (range.preset === "all") return "All time";
   return `${formatIndianDate(range.from)} → ${formatIndianDate(range.to)}`;
 }
+
+// "9 Jun 2026" — unambiguous DD Mon YYYY format used across every
+// ATS surface (applicants list, candidate detail, interviews, job
+// detail, public listings). Replaces ad-hoc `.toLocaleDateString()`
+// calls that produced "6/9/2026" — Indian users read that as 6 Sep
+// but the browser meant 9 Jun. Per Om 2026-06-09. Accepts a date
+// string ("2026-06-09T08:30:00Z"), a Date, or null/undefined.
+export function formatDateLong(d: string | Date | null | undefined): string {
+  if (!d) return "—";
+  const date = typeof d === "string" ? new Date(d) : d;
+  if (isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+// "9 Jun 2026, 3:00 PM" — same date part as formatDateLong + 12-hour
+// clock with no seconds. Use this for timestamps where the time of
+// day matters (interview slots, last-update markers). Per Om
+// 2026-06-09.
+export function formatDateTimeLong(
+  d: string | Date | null | undefined
+): string {
+  if (!d) return "—";
+  const date = typeof d === "string" ? new Date(d) : d;
+  if (isNaN(date.getTime())) return "—";
+  const datePart = date.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const timePart = date.toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return `${datePart}, ${timePart}`;
+}

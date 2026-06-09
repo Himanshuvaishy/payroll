@@ -500,11 +500,16 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
             <div className="flex items-center gap-2">
               {/* ATS toggle pill — switches between /admin/* (payroll)
-                  and /ats/* (applicant tracker). Hidden on mobile to
-                  save space; tap-to-open via the company menu instead. */}
-              <div className="hidden sm:block">
-                <ModeToggle />
-              </div>
+                  and /ats/* (applicant tracker). Only admins/owners/HR
+                  see this (the ATS surface is recruiter-only). Regular
+                  employees aren't shown the pill at all. Hidden on
+                  mobile to save space. Per Himanshu 2026-06-08 —
+                  employee side shouldn't expose the ATS toggle. */}
+              {(isAdmin || me?.role === "hr") && (
+                <div className="hidden sm:block">
+                  <ModeToggle />
+                </div>
+              )}
               <ThemeToggleButton />
               <NotificationBell />
               <UserMenu />

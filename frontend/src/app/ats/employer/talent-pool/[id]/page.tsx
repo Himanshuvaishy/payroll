@@ -5,6 +5,26 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { api, getAtsToken } from "@/lib/api";
 
+// PDFs preview natively in a new tab; .docx / .doc download by default
+// because the MIME type has no inline support in Chrome. Wrap those in
+// the Microsoft Office Online viewer so the recruiter can read the
+// resume in-browser instead of being forced to download every file.
+// The viewer needs a full public URL — we serve /uploads/* without
+// auth via nginx, so the viewer can fetch it directly.
+function viewableResumeUrl(resumeUrl: string): string {
+  const ext = resumeUrl.split("?")[0].toLowerCase().split(".").pop() || "";
+  if (ext === "docx" || ext === "doc") {
+    const fullUrl = resumeUrl.startsWith("http")
+      ? resumeUrl
+      : (typeof window !== "undefined" ? window.location.origin : "") + resumeUrl;
+    return (
+      "https://view.officeapps.live.com/op/view.aspx?src=" +
+      encodeURIComponent(fullUrl)
+    );
+  }
+  return resumeUrl;
+}
+
 type Detail = {
   id: string;
   name: string | null;
@@ -22,6 +42,46 @@ type Job = {
   id: string;
   title: string;
   status: string;
+};
+
+// Humanized stage labels for the Existing applications list — keep in
+// sync with /ats/employer/pipeline's stageDisplayLabel. Replaces the
+// raw enum (e.g. "on_hold" → "Onhold", "no_show_for_trial" → "No Show
+// for Trial") so the candidate's history reads as English.
+const STAGE_LABELS: Record<string, string> = {
+  applied: "Applied",
+  shortlisted: "Shortlisted",
+  trial_scheduled: "Trial Scheduled",
+  interview: "Trial Scheduled",
+  offered: "Offered",
+  accepted: "Accepted",
+  hired: "Hired",
+  joined: "Joined",
+  rejected: "Rejected",
+  no_show_for_trial: "No Show for Trial",
+  rejected_post_trial: "Rejected Post Trial",
+  on_hold: "Onhold",
+  withdrawn: "Withdrawn",
+  no_show: "No Show",
+};
+
+// Color palette mirrors the Pipeline + Applicants pages so a status
+// pill reads the same wherever you see it in the ATS.
+const STAGE_PILL: Record<string, string> = {
+  applied: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+  shortlisted: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
+  trial_scheduled: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+  interview: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+  offered: "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300",
+  accepted: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+  hired: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+  joined: "bg-emerald-600 text-white",
+  rejected: "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
+  no_show_for_trial: "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
+  rejected_post_trial: "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
+  no_show: "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
+  on_hold: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+  withdrawn: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400",
 };
 
 export default function TalentPoolDetailPage() {
@@ -289,17 +349,15 @@ export default function TalentPoolDetailPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-3xl">
-      <div>
-        <Link
-          href="/ats/employer/talent-pool"
-          className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
-        >
-          ← Back to talent pool
-        </Link>
-      </div>
+    <div className="space-y-3 max-w-3xl">
+      <Link
+        href="/ats/employer/talent-pool"
+        className="inline-block text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+      >
+        ← Back to talent pool
+      </Link>
 
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 space-y-4">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-3">
         {editing ? (
           // ── Edit mode ──
           <div className="space-y-4">
@@ -352,52 +410,62 @@ export default function TalentPoolDetailPage() {
           </div>
         ) : (
           <>
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            {/* Header — name + meta on one tight row, actions in a
+                single button row to the right. Compacted 2026-06-09
+                per Himanshu — earlier hero was tall and airy. */}
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="min-w-0 flex-1">
+                <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
                   {data.name || "(no name)"}
                 </h1>
-                {data.headline && (
-                  <div className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                    {data.headline}
-                  </div>
-                )}
-                <div className="mt-1 text-xs text-slate-500">
-                  Imported {new Date(data.inserted_at).toLocaleString("en-IN")}
+                <div className="mt-0.5 text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {data.headline && (
+                    <span className="text-slate-600 dark:text-slate-400">
+                      {data.headline}
+                    </span>
+                  )}
+                  {data.headline && <span>·</span>}
+                  <span>
+                    Imported {new Date(data.inserted_at).toLocaleString("en-IN")}
+                  </span>
                 </div>
               </div>
-              <div className="flex flex-col items-end gap-2 shrink-0">
+              {/* Actions in one row, all small. Open resume sits to the
+                  left of Edit/Delete because it's the most-clicked CTA
+                  on this page. */}
+              <div className="flex items-center gap-1.5 shrink-0">
                 {data.resume_url && (
                   <a
-                    href={data.resume_url}
+                    href={viewableResumeUrl(data.resume_url)}
                     target="_blank"
                     rel="noreferrer"
-                    className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                    className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
                   >
-                    📎 Open resume
+                    📎 Resume
                   </a>
                 )}
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={openEdit}
-                    className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
-                  >
-                    ✏️ Edit
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete(true)}
-                    className="rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-3 py-1.5 text-xs text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30"
-                  >
-                    🗑 Delete
-                  </button>
-                </div>
+                <button
+                  onClick={openEdit}
+                  className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                >
+                  ✏️ Edit
+                </button>
+                <button
+                  onClick={() => setConfirmDelete(true)}
+                  className="rounded-md border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-2.5 py-1 text-xs text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30"
+                >
+                  🗑 Delete
+                </button>
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            {/* Phone / Email / Education in a 3-column grid on wider
+                screens (was 2-col with Education spanning both) — fits
+                everything on one row on desktop, stacks on mobile. */}
+            <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Phone" value={data.phone} mono />
               <Field label="Email" value={data.email} mono />
-              <Field label="Latest education" value={data.college} span2 />
+              <Field label="Latest education" value={data.college} />
             </div>
           </>
         )}
@@ -407,8 +475,8 @@ export default function TalentPoolDetailPage() {
             sourced candidate into a real hiring pipeline in one click.
             After success we jump to the application detail page so the
             employer can immediately review/move the status. */}
-        <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
-          <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
+        <div className="border-t border-slate-200 dark:border-slate-700 pt-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
             Add to a job
           </div>
           {/* Inline "create new job" mode — title input + Create
@@ -501,31 +569,48 @@ export default function TalentPoolDetailPage() {
               {addError}
             </div>
           )}
-          <p className="mt-2 text-[11px] text-slate-500">
-            Adding moves the candidate from the talent pool to the job&apos;s
-            pipeline. They&apos;ll start with status &quot;applied&quot; and
-            appear on the Applicants list + Dashboard counts.
+          <p className="mt-1.5 text-[11px] text-slate-500 leading-snug">
+            Adding moves the candidate to the job&apos;s pipeline with status
+            &quot;applied&quot;.
           </p>
         </div>
 
-        {/* placeholder removed */}
+        {/* Existing applications — humanized status + job title (looked
+            up from the jobs we already fetched) instead of the raw
+            UUID + enum we used to show. Falls back to "Application
+            <short-id>" only when the application's job isn't in the
+            current open-jobs list (e.g. the job was closed). */}
         {data.applications.length > 0 && (
-          <div className="border-t border-slate-200 dark:border-slate-700 pt-4">
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          <div className="border-t border-slate-200 dark:border-slate-700 pt-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
               Existing applications ({data.applications.length})
             </div>
             <ul className="space-y-1 text-sm">
-              {data.applications.map((a) => (
-                <li key={a.id} className="text-slate-700 dark:text-slate-300">
-                  <Link
-                    href={`/ats/employer/applicants/${a.id}`}
-                    className="text-indigo-600 dark:text-indigo-400 hover:underline"
+              {data.applications.map((a) => {
+                const job = jobs.find((j) => j.id === a.job_id);
+                const label =
+                  job?.title || `Application ${a.id.slice(0, 6)}…`;
+                const stageLabel = STAGE_LABELS[a.status] || a.status;
+                const pill = STAGE_PILL[a.status] || STAGE_PILL.applied;
+                return (
+                  <li
+                    key={a.id}
+                    className="flex items-center justify-between gap-2 py-0.5"
                   >
-                    {a.id.slice(0, 8)}…
-                  </Link>{" "}
-                  · {a.status}
-                </li>
-              ))}
+                    <Link
+                      href={`/ats/employer/applicants/${a.id}`}
+                      className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline truncate min-w-0"
+                    >
+                      {label}
+                    </Link>
+                    <span
+                      className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${pill}`}
+                    >
+                      {stageLabel}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -582,11 +667,14 @@ function Field({
 }) {
   return (
     <div className={span2 ? "sm:col-span-2" : ""}>
-      <div className="text-[10px] uppercase tracking-wider text-slate-500">{label}</div>
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+        {label}
+      </div>
       <div
-        className={`mt-1 text-sm ${
-          value ? "text-slate-900 dark:text-slate-100" : "italic text-slate-400"
-        } ${mono ? "font-mono" : ""}`}
+        className={`mt-0.5 text-sm ${
+          value ? "text-slate-800 dark:text-slate-200" : "italic text-slate-400"
+        } ${mono ? "font-mono text-[13px]" : ""} truncate`}
+        title={value || undefined}
       >
         {value || "—"}
       </div>

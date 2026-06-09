@@ -120,6 +120,9 @@ defmodule ThnWeb.Router do
     scope "/" do
       pipe_through :rate_limit_parse_jd
       post "/jobs/parse-jd", JdController, :parse
+      # Same rate-limit pool — the notes "Auto-Articulate" button on
+      # the pipeline modal also bills against Anthropic per click.
+      post "/ai/polish-text", AiController, :polish_text
     end
 
     get "/applicants", ApplicantController, :index

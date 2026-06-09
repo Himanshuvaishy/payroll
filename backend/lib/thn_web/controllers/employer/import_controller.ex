@@ -29,14 +29,29 @@ defmodule ThnWeb.Employer.ImportController do
   alias Thn.{Applications, Candidates, Companies, Uploads}
   alias Payroll.Repo
   alias Thn.Accounts.User
-  alias Thn.Applications.ResumeExtractor
+  alias Thn.Applications.{ResumeExtractor, SpreadsheetExtractor}
 
   require Logger
   import Ecto.Query
 
-  def create(conn, %{"file" => %Plug.Upload{} = upload}) do
+  # File extensions handled as bulk spreadsheets (one candidate per
+  # row). Anything else falls through to the single-resume path.
+  @spreadsheet_exts ~w(.xlsx .xls .ods .csv)
+
+  def create(conn, %{"file" => %Plug.Upload{filename: filename} = upload}) do
+    ext = filename |> Path.extname() |> String.downcase()
+
+    if ext in @spreadsheet_exts do
+      create_from_spreadsheet(conn, upload)
+    else
+      create_from_resume(conn, upload)
+    end
+  end
+
+  defp create_from_resume(conn, %Plug.Upload{} = upload) do
     with %{} = _company <- current_company(conn) || :no_company,
          {:ok, extracted} <- ResumeExtractor.extract(upload),
+         :ok <- guard_empty_extraction(extracted),
          {phone_e164, synthesized?} <- resolve_phone(extracted),
          {:ok, %{user: user, existing?: existing?}} <-
            find_or_create_candidate(extracted, phone_e164),
@@ -75,6 +90,15 @@ defmodule ThnWeb.Employer.ImportController do
         |> json(%{error: "extraction_failed",
                   message: "Couldn't read text from this file — try saving as PDF or DOCX again."})
 
+      {:error, :no_data_extracted} ->
+        conn
+        |> put_status(422)
+        |> json(%{error: "no_data_extracted",
+                  message:
+                    "We couldn't find a name, phone, or email in this resume. " <>
+                      "It may be an image-only / scanned file. " <>
+                      "Open it, retype the candidate's details, and save as a real DOCX or PDF before re-uploading."})
+
       {:error, :file_too_large} ->
         conn |> put_status(422) |> json(%{error: "file_too_large"})
 
@@ -92,6 +116,163 @@ defmodule ThnWeb.Employer.ImportController do
 
   def create(conn, _) do
     conn |> put_status(400) |> json(%{error: "file_required"})
+  end
+
+  # ---------- Spreadsheet bulk import (XLSX / CSV / ODS) ----------
+
+  # Each row in the sheet becomes one candidate. Skips rows with no
+  # name/phone/email (footer rows, totals, blanks). Per-row failures
+  # don't abort the whole upload — we return a summary + per-row
+  # detail so HR can see which rows imported, which were merged onto
+  # existing candidates, and which were skipped/failed and why.
+  defp create_from_spreadsheet(conn, %Plug.Upload{} = upload) do
+    case current_company(conn) do
+      nil ->
+        conn |> put_status(403) |> json(%{error: "no_employer_company"})
+
+      _company ->
+        case SpreadsheetExtractor.extract(upload) do
+          {:ok, rows} ->
+            results = Enum.map(rows, &import_spreadsheet_row/1)
+
+            summary = %{
+              total: length(results),
+              added: Enum.count(results, &(&1.outcome == "added")),
+              merged: Enum.count(results, &(&1.outcome == "merged")),
+              skipped: Enum.count(results, &(&1.outcome == "skipped")),
+              failed: Enum.count(results, &(&1.outcome == "failed"))
+            }
+
+            json(conn, %{
+              kind: "spreadsheet",
+              summary: summary,
+              candidates: results
+            })
+
+          {:error, :no_rows} ->
+            conn
+            |> put_status(422)
+            |> json(%{
+              error: "no_rows",
+              message:
+                "We couldn't find any candidate rows. Make sure the sheet has a header row " <>
+                  "(Name / Phone / Email columns) and at least one data row beneath it."
+            })
+
+          {:error, :unsupported_type} ->
+            conn
+            |> put_status(422)
+            |> json(%{
+              error: "unsupported_file_type",
+              message: "Only XLSX, XLS, ODS, and CSV spreadsheets are supported."
+            })
+
+          {:error, :extraction_failed} ->
+            conn
+            |> put_status(422)
+            |> json(%{
+              error: "extraction_failed",
+              message:
+                "Couldn't read this spreadsheet. Try exporting from Google Sheets " <>
+                  "as XLSX or CSV again, then re-upload."
+            })
+        end
+    end
+  end
+
+  # Per-row import: requires phone (the join key). Skips rows without
+  # one. Reuses find_or_create_candidate so the same "match-by-phone +
+  # backfill name/email + reactivate inactive" logic that the resume
+  # path uses applies here too.
+  defp import_spreadsheet_row(%{phone: nil} = row) do
+    %{
+      row: row.row,
+      name: row.name,
+      phone: nil,
+      email: row.email,
+      outcome: "skipped",
+      reason: "missing or invalid phone"
+    }
+  end
+
+  defp import_spreadsheet_row(row) do
+    extracted = %{
+      name: row.name,
+      phone: row.phone,
+      email: row.email,
+      college: row.college
+    }
+
+    case find_or_create_candidate(extracted, row.phone) do
+      {:ok, %{user: user, existing?: existing?}} ->
+        # Upsert profile so the college (and any other future row-level
+        # data) lands on the candidate's profile. Spreadsheet rows have
+        # no attached resume — resume_url stays nil unless the
+        # candidate was previously imported with one.
+        existing_profile = Thn.Candidates.get_profile_by_user(user.id)
+
+        profile_attrs = %{
+          user_id: user.id,
+          college_other: row.college,
+          headline: row.headline,
+          resume_url: existing_profile && existing_profile.resume_url
+        }
+
+        case upsert_profile_attrs(existing_profile, profile_attrs) do
+          {:ok, _profile} ->
+            %{
+              row: row.row,
+              id: user.id,
+              name: user.name,
+              phone: user.phone,
+              email: user.email,
+              outcome: if(existing?, do: "merged", else: "added")
+            }
+
+          {:error, %Ecto.Changeset{} = cs} ->
+            %{
+              row: row.row,
+              name: row.name,
+              phone: row.phone,
+              outcome: "failed",
+              reason: "profile error: #{inspect(traverse(cs))}"
+            }
+        end
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        %{
+          row: row.row,
+          name: row.name,
+          phone: row.phone,
+          outcome: "failed",
+          reason: inspect(traverse(cs))
+        }
+
+      _ ->
+        %{
+          row: row.row,
+          name: row.name,
+          phone: row.phone,
+          outcome: "failed",
+          reason: "could not create candidate"
+        }
+    end
+  end
+
+  # Variant of the existing upsert_profile/3 that accepts a pre-built
+  # attrs map (since spreadsheet imports don't have a resume_url to
+  # thread in — we want to preserve whatever the candidate's existing
+  # profile already has).
+  defp upsert_profile_attrs(nil, attrs) do
+    %Thn.Candidates.CandidateProfile{}
+    |> Thn.Candidates.CandidateProfile.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  defp upsert_profile_attrs(%Thn.Candidates.CandidateProfile{} = profile, attrs) do
+    profile
+    |> Thn.Candidates.CandidateProfile.changeset(attrs)
+    |> Repo.update()
   end
 
   @doc """
@@ -377,6 +558,19 @@ defmodule ThnWeb.Employer.ImportController do
 
   # ---------- private ----------
 
+  # Reject imports where NONE of (name / phone / email) extracted —
+  # we'd otherwise create a phantom "(no name)" candidate with a
+  # synthetic phone that pollutes the talent pool with rows the
+  # employer can do nothing with. Repro: Nisha Hussain DOCX
+  # 2026-06-08 — heavily-templated header that early extractor
+  # couldn't parse landed as "(no name) +910000001554" in the pool.
+  # Now we 422 with a clear "image-only resume?" message so HR
+  # knows to retype + re-upload.
+  defp guard_empty_extraction(%{name: nil, phone: nil, email: nil}),
+    do: {:error, :no_data_extracted}
+
+  defp guard_empty_extraction(_), do: :ok
+
   # Returns {phone_e164, synthesized?} where synthesized? is true
   # iff the resume had no parseable phone and we minted a placeholder.
   # Per Himanshu 2026-06-08: many WhatsApp resumes are images / scans
@@ -430,6 +624,16 @@ defmodule ThnWeb.Employer.ImportController do
           %{}
           |> maybe_put(:name, user.name, extracted.name)
           |> maybe_put(:email, user.email, normalize_email(extracted.email))
+
+        # Re-importing a resume for an inactive candidate should bring
+        # them back into the pool — the employer just received their
+        # resume again over WhatsApp, that's the strongest possible
+        # signal they're back in scope. Without this, the candidate
+        # disappears from the talent pool list even though the import
+        # succeeded. Repro: Sneha Kashyap 2026-06-08 — her thn_user
+        # row had active=false (left over from earlier soft-delete),
+        # her re-imported resume never showed up in /talent-pool.
+        patch = if user.active, do: patch, else: Map.put(patch, :active, true)
 
         if patch == %{} do
           {:ok, %{user: user, existing?: true}}

@@ -17,13 +17,22 @@ defmodule Thn.Accounts.User do
     field :active_role, :string
     field :active, :boolean, default: true
     field :last_login_at, :utc_datetime
+    # 2026-06-09 — flipped to true when a candidate is marked
+    # `no_show_for_trial` on any application. Blocks future
+    # applications from this phone via the public job-board form.
+    # blacklist_reason captures the audit trail (which job / when).
+    field :blacklisted, :boolean, default: false
+    field :blacklist_reason, :string
     has_one :candidate_profile, Thn.Candidates.CandidateProfile
     timestamps(type: :utc_datetime)
   end
 
   def changeset(user, attrs) do
     user
-    |> cast(attrs, [:phone, :email, :name, :roles, :active_role, :active, :last_login_at])
+    |> cast(attrs, [
+      :phone, :email, :name, :roles, :active_role, :active, :last_login_at,
+      :blacklisted, :blacklist_reason
+    ])
     |> validate_required([:phone, :roles, :active_role])
     |> validate_subset(:roles, @roles)
     |> validate_inclusion(:active_role, @roles)

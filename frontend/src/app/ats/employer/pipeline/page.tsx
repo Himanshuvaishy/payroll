@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import { WhatsAppPhone } from "@/components/wa-phone";
 
 type Applicant = {
   id: string;
@@ -10,6 +11,10 @@ type Applicant = {
   candidate?: { id: string; name: string; phone: string; email?: string };
   job?: { id: string; title: string };
   inserted_at?: string;
+  // Free-form notes blob shared with the applicant detail page.
+  // Surfaced as a tooltip on hover (via title attr) + edited via the
+  // NotesModal that opens when admin clicks the candidate name.
+  notes?: string | null;
 };
 
 type Job = {
@@ -22,15 +27,22 @@ type Job = {
 // so the default view is everything; closed states (rejected,
 // withdrawn, no_show) collapse into a single "Closed" tab so the
 // chip row stays scannable.
+// 2026-06-09 — manager-requested pipeline rename. Stages renamed:
+//   interview → trial_scheduled (kitchen-specific)
+// New buckets added: no_show_for_trial, rejected_post_trial, on_hold.
+// The "Closed" tab folds in the three rejection-flavoured states so
+// the chip row stays scannable; "Onhold" gets its own tab because
+// these candidates often come back to active flow.
 const STAGES: { value: string; label: string; pill: string }[] = [
   { value: "all", label: "All", pill: "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200" },
   { value: "applied", label: "Applied", pill: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300" },
   { value: "shortlisted", label: "Shortlisted", pill: "bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300" },
-  { value: "interview", label: "Interview", pill: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300" },
+  { value: "trial_scheduled", label: "Trial Scheduled", pill: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300" },
   { value: "offered", label: "Offered", pill: "bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300" },
   { value: "accepted", label: "Accepted", pill: "bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300" },
   { value: "hired", label: "Hired", pill: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300" },
   { value: "joined", label: "Joined", pill: "bg-emerald-200 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200" },
+  { value: "on_hold", label: "Onhold", pill: "bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300" },
   { value: "closed", label: "Closed", pill: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300" },
 ];
 
@@ -40,17 +52,29 @@ const STAGES: { value: string; label: string; pill: string }[] = [
 const STATUS_OPTIONS = [
   { value: "applied", label: "Applied" },
   { value: "shortlisted", label: "Shortlisted" },
-  { value: "interview", label: "Interview" },
+  { value: "trial_scheduled", label: "Trial Scheduled" },
   { value: "offered", label: "Offered" },
   { value: "accepted", label: "Accepted" },
   { value: "hired", label: "Hired" },
   { value: "joined", label: "Joined" },
   { value: "rejected", label: "Rejected" },
+  { value: "no_show_for_trial", label: "No Show for Trial" },
+  { value: "rejected_post_trial", label: "Rejected Post Trial" },
+  { value: "on_hold", label: "Onhold" },
   { value: "withdrawn", label: "Withdrawn" },
-  { value: "no_show", label: "No-show" },
 ];
 
-const CLOSED_STATUSES = new Set(["rejected", "withdrawn", "no_show"]);
+// All rejection-flavoured terminal states. The "Closed" tab matches
+// any of these so admin can review every dead-end candidate in one
+// place. Legacy "no_show" + "interview" stay in the map for old DB
+// rows. Note: `on_hold` is NOT closed — it has its own tab.
+const CLOSED_STATUSES = new Set([
+  "rejected",
+  "rejected_post_trial",
+  "no_show_for_trial",
+  "withdrawn",
+  "no_show",
+]);
 
 export default function PipelinePage() {
   const [applicants, setApplicants] = useState<Applicant[]>([]);
@@ -61,6 +85,10 @@ export default function PipelinePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
+  // When set, the NotesModal is open editing this row's notes. Clicking
+  // the candidate name in the table opens the modal. Per Divya
+  // 2026-06-09 — "by clicking on names, notes should open."
+  const [notesTarget, setNotesTarget] = useState<Applicant | null>(null);
 
   async function reload() {
     setLoading(true);
@@ -110,6 +138,13 @@ export default function PipelinePage() {
     if (stageFilter !== "all") {
       if (stageFilter === "closed") {
         rows = rows.filter((a) => CLOSED_STATUSES.has(a.status));
+      } else if (stageFilter === "trial_scheduled") {
+        // Legacy alias — rows that still have status="interview" from
+        // before the 2026-06-09 rename should show up in the new
+        // "Trial Scheduled" tab so they don't get orphaned.
+        rows = rows.filter(
+          (a) => a.status === "trial_scheduled" || a.status === "interview"
+        );
       } else {
         rows = rows.filter((a) => a.status === stageFilter);
       }
@@ -164,23 +199,9 @@ export default function PipelinePage() {
             full profile.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            Job
-          </label>
-          <select
-            value={jobFilter}
-            onChange={(e) => setJobFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
-          >
-            <option value="">All jobs</option>
-            {jobs.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.title}
-              </option>
-            ))}
-          </select>
-        </div>
+        {/* Job filter relocated into the search row below — per Om
+            2026-06-09 it needs to be bigger + sit next to the search
+            so the two primary filters are visible together. */}
       </div>
 
       {/* Stage chip filter row */}
@@ -213,15 +234,30 @@ export default function PipelinePage() {
         })}
       </div>
 
-      {/* Search */}
-      <div className="flex items-center gap-2">
+      {/* Search + Job filter on one row. Both made larger (py-3,
+          taller select) so they read as primary filters. The Job
+          dropdown sits on the right and takes ~40% of the width on
+          desktop, full width on mobile. Per Om 2026-06-09. */}
+      <div className="flex flex-col sm:flex-row items-stretch gap-2">
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search name, phone, email, or job…"
-          className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+          placeholder="🔍 Search by name, phone, email, or job…"
+          className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-base text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
         />
+        <select
+          value={jobFilter}
+          onChange={(e) => setJobFilter(e.target.value)}
+          className="sm:w-72 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-base text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none font-medium"
+        >
+          <option value="">All jobs</option>
+          {jobs.map((j) => (
+            <option key={j.id} value={j.id}>
+              {j.title}
+            </option>
+          ))}
+        </select>
         {(search || jobFilter || stageFilter !== "all") && (
           <button
             onClick={() => {
@@ -255,12 +291,17 @@ export default function PipelinePage() {
           {/* Desktop / tablet: table layout. Cleaner visual hierarchy +
               scannable columns vs. the previous horizontal kanban
               that needed sideways scrolling to see all stages. */}
-          <div className="hidden md:block overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+          <div className="hidden md:block rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+            {/* Note: no overflow-hidden here — would clip the hover
+                notes popover that escapes to the right of the candidate
+                name. Table's first/last rows handle their own corner
+                rounding via the thead bg blending with the wrapper. */}
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800 text-left text-xs uppercase tracking-wider text-slate-500">
+              <thead className="bg-slate-50 dark:bg-slate-800 text-left text-xs uppercase tracking-wider text-slate-500 [&_th:first-child]:rounded-tl-xl [&_th:last-child]:rounded-tr-xl">
                 <tr>
                   <th className="px-4 py-2.5">Candidate</th>
                   <th className="px-4 py-2.5">Job</th>
+                  <th className="px-4 py-2.5 whitespace-nowrap">Phone</th>
                   <th className="px-4 py-2.5">Stage</th>
                   <th className="px-4 py-2.5 whitespace-nowrap">Applied</th>
                   <th className="px-4 py-2.5"></th>
@@ -270,36 +311,51 @@ export default function PipelinePage() {
                 {visible.map((a) => (
                   <tr
                     key={a.id}
-                    className="border-t border-slate-200 dark:border-slate-700/60 hover:bg-slate-50/60 dark:hover:bg-slate-800/40"
+                    className="border-t border-slate-200 dark:border-slate-700/60 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 transition group"
                   >
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/ats/employer/applicants/${a.id}`}
-                        className="font-medium text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400"
-                      >
-                        {a.candidate?.name || (
-                          <span className="italic text-slate-400">(no name)</span>
-                        )}
-                      </Link>
-                      {a.candidate?.phone && (
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          {a.candidate.phone}
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <CandidateAvatar name={a.candidate?.name} />
+                        <div className="min-w-0">
+                          {/* Name with rich hover tooltip showing the
+                              full notes content. Click opens the
+                              Notes modal. Per Divya 2026-06-09 —
+                              "on hovering name we see notes in a
+                              popup". The CSS group/peer pattern
+                              shows the styled card on hover. */}
+                          <NameWithNotesHover
+                            name={a.candidate?.name}
+                            notes={a.notes}
+                            onClick={() => setNotesTarget(a)}
+                          />
                         </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="inline-flex rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+                        {a.job?.title || "—"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      {/* Click-to-WhatsApp restored 2026-06-09 — Himanshu
+                          requested phones back in the list so HR can
+                          dial from the kanban without opening each
+                          profile. Same component used on Talent pool
+                          and Applicants pages. */}
+                      {a.candidate?.phone ? (
+                        <WhatsAppPhone phone={a.candidate.phone} />
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
-                      {a.job?.title || (
-                        <span className="italic text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3.5">
                       <StageCell
                         status={a.status}
                         disabled={updating === a.id}
                         onChange={(s) => changeStatus(a.id, s)}
                       />
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
+                    <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                       {a.inserted_at
                         ? new Date(a.inserted_at).toLocaleDateString("en-IN", {
                             day: "2-digit",
@@ -308,10 +364,10 @@ export default function PipelinePage() {
                           })
                         : "—"}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3.5 text-right">
                       <Link
                         href={`/ats/employer/applicants/${a.id}`}
-                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
+                        className="inline-flex items-center rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-semibold transition opacity-70 group-hover:opacity-100"
                       >
                         Open →
                       </Link>
@@ -344,8 +400,12 @@ export default function PipelinePage() {
                   </div>
                   <StagePill status={a.status} />
                 </div>
+                {/* WhatsApp phone restored 2026-06-09 — Himanshu wants
+                    one-tap dial from the mobile pipeline view. */}
                 {a.candidate?.phone && (
-                  <div className="text-xs text-slate-500">{a.candidate.phone}</div>
+                  <div className="text-xs">
+                    <WhatsAppPhone phone={a.candidate.phone} />
+                  </div>
                 )}
                 <div className="flex items-center gap-2">
                   <select
@@ -374,6 +434,23 @@ export default function PipelinePage() {
           </div>
         </>
       )}
+
+      {notesTarget && (
+        <NotesModal
+          applicant={notesTarget}
+          onClose={() => setNotesTarget(null)}
+          onSaved={(updatedNotes) => {
+            // Optimistic local update so the 📝 icon + tooltip
+            // reflect the new notes immediately, no full reload.
+            setApplicants((prev) =>
+              prev.map((row) =>
+                row.id === notesTarget.id ? { ...row, notes: updatedNotes } : row
+              )
+            );
+            setNotesTarget(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -381,6 +458,10 @@ export default function PipelinePage() {
 // Stage column on the desktop table — pill + select side-by-side so
 // the user can both SEE the current status at a glance AND change it
 // without a click+open dropdown chain.
+// Stage cell — polished version. Pill above, dropdown below so the
+// candidate's current state reads as the headline and the action
+// (change stage) sits as the secondary control. Cleaner than the
+// previous side-by-side cramped row. Per Om 2026-06-09.
 function StageCell({
   status,
   onChange,
@@ -391,17 +472,18 @@ function StageCell({
   disabled: boolean;
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-col items-start gap-1.5">
       <StagePill status={status} />
       <select
         value={status}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
+        onClick={(e) => e.stopPropagation()}
+        className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:border-indigo-400 dark:hover:border-indigo-500 focus:border-indigo-500 focus:outline-none disabled:opacity-50 cursor-pointer"
       >
         {STATUS_OPTIONS.map((o) => (
           <option key={o.value} value={o.value}>
-            {o.label}
+            Move → {o.label}
           </option>
         ))}
       </select>
@@ -409,26 +491,413 @@ function StageCell({
   );
 }
 
+// Polished status pill — pretty label + status-specific color + dot
+// indicator + uppercase tracking for at-a-glance reading. Replaces
+// the previous "shows raw enum like no_show_for_trial in plain bg"
+// look. Per Om 2026-06-09.
 function StagePill({ status }: { status: string }) {
-  const palette: Record<string, string> = {
-    applied: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
-    shortlisted: "bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300",
-    interview: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
-    offered: "bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300",
-    accepted: "bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300",
-    hired: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
-    joined: "bg-emerald-200 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200",
-    rejected: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300",
-    withdrawn: "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400",
-    no_show: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300",
+  const palette: Record<string, { bg: string; dot: string }> = {
+    applied: {
+      bg: "bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-900",
+      dot: "bg-indigo-500",
+    },
+    shortlisted: {
+      bg: "bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-900",
+      dot: "bg-sky-500",
+    },
+    trial_scheduled: {
+      bg: "bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900",
+      dot: "bg-amber-500",
+    },
+    interview: {
+      bg: "bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900",
+      dot: "bg-amber-500",
+    },
+    offered: {
+      bg: "bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-900",
+      dot: "bg-purple-500",
+    },
+    accepted: {
+      bg: "bg-fuchsia-100 dark:bg-fuchsia-950/60 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-200 dark:border-fuchsia-900",
+      dot: "bg-fuchsia-500",
+    },
+    hired: {
+      bg: "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900",
+      dot: "bg-emerald-500",
+    },
+    joined: {
+      bg: "bg-emerald-600 text-white border-emerald-700",
+      dot: "bg-white",
+    },
+    rejected: {
+      bg: "bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900",
+      dot: "bg-rose-500",
+    },
+    no_show_for_trial: {
+      bg: "bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900",
+      dot: "bg-rose-500",
+    },
+    rejected_post_trial: {
+      bg: "bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900",
+      dot: "bg-rose-500",
+    },
+    on_hold: {
+      bg: "bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300 border-yellow-200 dark:border-yellow-800",
+      dot: "bg-yellow-500",
+    },
+    withdrawn: {
+      bg: "bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700",
+      dot: "bg-slate-400",
+    },
+    no_show: {
+      bg: "bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900",
+      dot: "bg-rose-500",
+    },
   };
+
+  const labels: Record<string, string> = {
+    applied: "Applied",
+    shortlisted: "Shortlisted",
+    trial_scheduled: "Trial Scheduled",
+    interview: "Trial Scheduled",
+    offered: "Offered",
+    accepted: "Accepted",
+    hired: "Hired",
+    joined: "Joined",
+    rejected: "Rejected",
+    no_show_for_trial: "No Show for Trial",
+    rejected_post_trial: "Rejected Post Trial",
+    on_hold: "Onhold",
+    withdrawn: "Withdrawn",
+    no_show: "No Show",
+  };
+
+  const tone = palette[status] || palette.applied;
   return (
     <span
-      className={`inline-flex w-fit rounded-full px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${
-        palette[status] || palette.applied
-      }`}
+      className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${tone.bg}`}
     >
-      {status}
+      <span className={`inline-block h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+      {labels[status] || status}
     </span>
   );
+}
+
+// Initials avatar — derives a deterministic indigo→purple gradient
+// hue from the candidate's name so rows are visually distinguishable
+// at a glance without needing real profile photos. Fallback "?"
+// for unnamed candidates (rare — most rows have at least a name).
+function CandidateAvatar({ name }: { name?: string | null }) {
+  const initials = (() => {
+    if (!name) return "?";
+    const parts = name.trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  })();
+
+  // Hash the name to one of a small palette of gradient pairs so the
+  // same person always renders with the same color even after a
+  // re-fetch / re-render.
+  const gradients = [
+    "from-indigo-500 to-purple-500",
+    "from-sky-500 to-blue-500",
+    "from-emerald-500 to-teal-500",
+    "from-amber-500 to-orange-500",
+    "from-rose-500 to-pink-500",
+    "from-fuchsia-500 to-purple-500",
+  ];
+  let hash = 0;
+  for (const c of name || "?") hash = (hash * 31 + c.charCodeAt(0)) | 0;
+  const grad = gradients[Math.abs(hash) % gradients.length];
+
+  return (
+    <div
+      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${grad} text-xs font-bold text-white shadow-sm`}
+    >
+      {initials}
+    </div>
+  );
+}
+
+// Notes modal — opens when admin clicks a candidate name in the
+// pipeline table. Built per Divya's WhatsApp spec on 2026-06-09:
+//   • Click name → opens (tooltip on hover for quick read)
+//   • Notes editor with stage info at the top
+//   • "Auto-Articulate" AI button to polish the raw text
+//   • Each new entry gets stage-tagged automatically
+// Saves via PUT /ats/employer/applicants/:id/note — same endpoint
+// the applicant detail page uses.
+function NotesModal({
+  applicant,
+  onClose,
+  onSaved,
+}: {
+  applicant: Applicant;
+  onClose: () => void;
+  onSaved: (newNotes: string) => void;
+}) {
+  const [notes, setNotes] = useState(applicant.notes || "");
+  const [saving, setSaving] = useState(false);
+  const [polishing, setPolishing] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const stageLabel = stageDisplayLabel(applicant.status);
+
+  // Append "[date · stage] " marker at the end of the notes textarea
+  // so the next thing HR types gets timestamped + stage-tagged for
+  // the audit trail. Previously this was a separate "Add new entry"
+  // textarea, but the two-textarea pattern confused users (Himanshu
+  // 2026-06-09 — "why two add new entry and existing notes"). Now a
+  // single textarea with this helper button.
+  function appendStageTag() {
+    const now = new Date().toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+    // Just the prefix marker — HR types their note after it. Empty
+    // textarea: drop the tag at the top so cursor lands ready to type.
+    // Non-empty: append two newlines + tag so it visually separates
+    // from any earlier entry.
+    const tag = `[${now} · ${stageLabel}] `;
+    const merged = notes.trim() ? `${notes.trim()}\n\n${tag}` : tag;
+    setNotes(merged);
+  }
+
+  async function polish() {
+    const source = notes;
+    if (!source.trim()) {
+      setErr("Type something first, then tap Auto-Articulate.");
+      return;
+    }
+    setPolishing(true);
+    setErr(null);
+    try {
+      const r = await api<{ polished: string }>("/ats/employer/ai/polish-text", {
+        method: "POST",
+        body: { text: source },
+      });
+      setNotes(r.polished);
+    } catch (e: unknown) {
+      const ex = e as { body?: { message?: string; error?: string }; message?: string };
+      setErr(
+        ex?.body?.message ||
+          ex?.body?.error ||
+          ex?.message ||
+          "AI polish failed — try again."
+      );
+    } finally {
+      setPolishing(false);
+    }
+  }
+
+  async function save() {
+    setSaving(true);
+    setErr(null);
+    // Single textarea now — what's in `notes` is what we save.
+    // No more fold-in logic from the legacy newEntry box.
+    try {
+      await api(`/ats/employer/applicants/${applicant.id}/note`, {
+        method: "PUT",
+        body: { notes },
+      });
+      onSaved(notes);
+    } catch (e: unknown) {
+      const ex = e as { body?: { error?: string }; message?: string };
+      setErr(ex?.body?.error || ex?.message || "Could not save notes");
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 max-h-[90vh] overflow-y-auto">
+        {/* Header — candidate name + current stage pill so admin
+            sees who they're writing about + at what stage. */}
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs uppercase tracking-wider text-slate-500">
+              Notes for
+            </div>
+            <h3 className="mt-0.5 text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
+              {applicant.candidate?.name || "—"}
+            </h3>
+            <div className="mt-1.5 flex items-center gap-2 text-xs">
+              <span className="text-slate-500">Current stage:</span>
+              <StagePill status={applicant.status} />
+              {applicant.job?.title && (
+                <span className="text-slate-500">· {applicant.job.title}</span>
+              )}
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="px-5 py-4 space-y-3">
+          {/* Single notes textarea — prefilled with prior content,
+              edits replace, AI polishes the whole thing. Earlier we
+              had two boxes (Existing + Add new entry) but users typed
+              in the wrong one. Himanshu 2026-06-09 — collapsed to one. */}
+          <div>
+            <div className="flex items-baseline justify-between mb-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Notes
+              </span>
+              {notes.trim() && (
+                <span className="text-[10px] text-slate-400">
+                  {notes.length} chars
+                </span>
+              )}
+            </div>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={8}
+              autoFocus
+              placeholder={`e.g. "spoke on phone, confirmed trial on Saturday morning, has 2 years experience at Leela"`}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none whitespace-pre-wrap leading-relaxed"
+            />
+            <div className="mt-2 flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={polish}
+                disabled={polishing || saving}
+                className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-50"
+                title="Use AI to polish the rough English into a professional note"
+              >
+                {polishing ? "✨ Polishing…" : "✨ Auto-Articulate (AI)"}
+              </button>
+              <button
+                type="button"
+                onClick={appendStageTag}
+                disabled={saving}
+                className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+                title={`Insert "[today · ${stageLabel}] " marker at the end so the next thing you type is timestamped`}
+              >
+                + Add stage tag
+              </button>
+            </div>
+          </div>
+
+          {err && (
+            <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+              {err}
+            </div>
+          )}
+        </div>
+
+        <div className="px-5 py-4 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            disabled={saving}
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={save}
+            disabled={saving}
+            className="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+          >
+            {saving ? "Saving…" : "Save notes"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Name button with a styled hover-popover showing the candidate's
+// notes. Replaces the small native browser tooltip — per Divya
+// 2026-06-09 "on hovering name we see notes message in a popup".
+// CSS group-hover handles show/hide without JS state.
+function NameWithNotesHover({
+  name,
+  notes,
+  onClick,
+}: {
+  name?: string | null;
+  notes?: string | null;
+  onClick: () => void;
+}) {
+  const hasNotes = !!(notes && notes.trim().length > 0);
+
+  return (
+    <div className="relative inline-block group">
+      <button
+        type="button"
+        onClick={onClick}
+        className="block text-left font-semibold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition focus:outline-none focus:underline"
+      >
+        {name || <span className="italic text-slate-400">(no name)</span>}
+        {hasNotes && (
+          <span className="ml-1.5 inline-block text-amber-500">📝</span>
+        )}
+      </button>
+
+      {/* Right-side popover — anchors to the right of the name so it
+          never overlaps the row above or below (previous "above" design
+          had Zeeshan's popover covering Bindla's row — Himanshu
+          2026-06-09 "hover does not look cool, make it"). Design:
+          glass/blur card, single amber-gradient left edge bar as the
+          only accent, no redundant header echo of the candidate name
+          (it's right there to the left), small footer chip for the
+          click-to-edit affordance. Slide-in from the left animates the
+          popover unfurling from behind the name. */}
+      {hasNotes && (
+        <div className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 z-50 ml-3 hidden w-80 group-hover:block animate-in fade-in slide-in-from-left-2 duration-200">
+          <div className="relative rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl shadow-slate-900/10 dark:shadow-black/50 ring-1 ring-slate-200 dark:ring-slate-700 pointer-events-auto overflow-hidden">
+            <div className="flex">
+              {/* Amber-gradient left edge — the only chrome. Doubles
+                  as the spatial anchor pointing back to the name. */}
+              <div className="w-1 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-400 dark:from-amber-500 dark:via-amber-600 dark:to-amber-500" />
+              <div className="flex-1 min-w-0 px-4 py-3">
+                <div className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto">
+                  {notes}
+                </div>
+                <div className="mt-3 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 flex items-center gap-1.5">
+                  <span className="text-amber-500 dark:text-amber-400 text-xs">📝</span>
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 dark:text-slate-500">
+                    Click name to edit
+                  </span>
+                </div>
+              </div>
+            </div>
+            {/* Left-pointing tail — small triangle on the left edge
+                pointing back to the candidate name. Amber tip matches
+                the left bar so the visual identity is consistent. */}
+            <div
+              className="absolute -left-[5px] top-1/2 -translate-y-1/2 h-2.5 w-2.5 bg-amber-400 dark:bg-amber-500"
+              style={{ clipPath: "polygon(100% 0, 100% 100%, 0 50%)" }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function stageDisplayLabel(status: string): string {
+  const map: Record<string, string> = {
+    applied: "Applied",
+    shortlisted: "Shortlisted",
+    trial_scheduled: "Trial Scheduled",
+    interview: "Trial Scheduled",
+    offered: "Offered",
+    accepted: "Accepted",
+    hired: "Hired",
+    joined: "Joined",
+    rejected: "Rejected",
+    no_show_for_trial: "No Show for Trial",
+    rejected_post_trial: "Rejected Post Trial",
+    on_hold: "Onhold",
+    withdrawn: "Withdrawn",
+    no_show: "No Show",
+  };
+  return map[status] || status;
 }

@@ -9,7 +9,12 @@ defmodule Thn.Interviews.Interview do
   @foreign_key_type :binary_id
 
   @modes ~w(in_person video phone walk_in)
-  @statuses ~w(scheduled completed no_show cancelled)
+  # `rescheduled` added 2026-06-09 — the frontend reschedule modal
+  # defaults to this state so admins can distinguish a fresh slot
+  # from a moved one in the list view. Without it the changeset
+  # rejected the PUT with a generic "validation" error and the row
+  # silently failed to save (Om was stuck on Shubham's reschedule).
+  @statuses ~w(scheduled rescheduled completed no_show cancelled)
 
   schema "thn_interviews" do
     field :scheduled_at, :utc_datetime

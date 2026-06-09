@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { formatDateLong, formatDateTimeLong } from "@/lib/dates";
 
 type City = { id: number; name: string; slug?: string; state?: string };
 type Department = { id: number; name: string; slug?: string };
@@ -54,9 +55,14 @@ const ROLE_TYPES = [
   { value: "internship", label: "Internship" },
 ];
 
+// Must match backend Thn.Jobs.Job @salary_periods exactly. Previously
+// sent "month" / "year" which the changeset rejected with
+// `salary_period: is invalid`. Repro: Om 2026-06-09.
 const SALARY_PERIODS = [
-  { value: "month", label: "Per month" },
-  { value: "year", label: "Per year" },
+  { value: "monthly", label: "Per month" },
+  { value: "annual", label: "Per year" },
+  { value: "stipend", label: "Stipend (intern)" },
+  { value: "hourly", label: "Per hour" },
 ];
 
 function publicUrl(slug: string | null | undefined): string | null {
@@ -298,7 +304,7 @@ export default function JobDetailPage() {
             </p>
             {job.published_at && (
               <p className="mt-1 text-xs text-slate-500">
-                Published {new Date(job.published_at).toLocaleString()}
+                Published {formatDateTimeLong(job.published_at)}
               </p>
             )}
           </div>
@@ -428,7 +434,7 @@ export default function JobDetailPage() {
                   label="Deadline"
                   value={
                     job.application_deadline
-                      ? new Date(job.application_deadline).toLocaleDateString()
+                      ? formatDateLong(job.application_deadline)
                       : null
                   }
                 />

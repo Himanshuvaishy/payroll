@@ -62,11 +62,28 @@ defmodule Thn.Interviews do
   defp preload_after(other), do: other
 
   defp normalize(attrs) when is_map(attrs) do
-    # Accept both string and atom keys; coerce scheduled_at if it comes as ISO8601 string.
-    attrs
-    |> Enum.map(fn {k, v} -> {to_string(k), v} end)
-    |> Enum.into(%{})
-    |> Map.update("scheduled_at", nil, &parse_dt/1)
+    # Accept both string and atom keys; coerce scheduled_at if it comes
+    # as ISO8601 string. CRITICAL: only parse_dt if scheduled_at is
+    # actually present in the attrs map — partial updates like the
+    # Complete button send {status: "completed"} alone, and we must NOT
+    # inject scheduled_at=nil for those (would clobber the existing row
+    # value + trip validate_required, giving a useless "validation" 422).
+    # Repro: Om 2026-06-09 — clicking Complete on Nisha's interview
+    # returned validation error because Map.update/4 inserts the
+    # default when the key is missing.
+    normalized =
+      attrs
+      |> Enum.map(fn {k, v} -> {to_string(k), v} end)
+      |> Enum.into(%{})
+
+    normalized =
+      if Map.has_key?(normalized, "scheduled_at") do
+        Map.update!(normalized, "scheduled_at", &parse_dt/1)
+      else
+        normalized
+      end
+
+    normalized
     |> Enum.map(fn {k, v} -> {String.to_atom(k), v} end)
     |> Enum.into(%{})
   end

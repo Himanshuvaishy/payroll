@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { formatDateLong } from "@/lib/dates";
+import { WhatsAppPhone } from "@/components/wa-phone";
 
 type Applicant = {
   id: string;
@@ -24,6 +26,12 @@ export default function ApplicantDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const [applicant, setApplicant] = useState<Applicant | null>(null);
+  // Prior applications by the same candidate at this company. The
+  // /show endpoint returns these so the admin can see "this person
+  // no-showed for a trial 2 weeks ago" before deciding what to do
+  // with the current row. Added 2026-06-09 (replaces the reverted
+  // auto-blacklist rule).
+  const [history, setHistory] = useState<Applicant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showDialog, setShowDialog] = useState(false);
@@ -41,26 +49,32 @@ export default function ApplicantDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const STATUS_OPTIONS = [
-    "applied",
-    "shortlisted",
-    "interview",
-    "offered",
-    "accepted",
-    "hired",
-    "joined",
-    "rejected",
-    "no_show",
-    "withdrawn",
+  // 2026-06-09 — manager-requested pipeline rename. Each entry is a
+  // [enum_value, display_label] tuple so the dropdown shows the
+  // pretty label but submits the raw status value.
+  const STATUS_OPTIONS: Array<[string, string]> = [
+    ["applied", "Applied"],
+    ["shortlisted", "Shortlisted"],
+    ["trial_scheduled", "Trial Scheduled"],
+    ["offered", "Offered"],
+    ["accepted", "Accepted"],
+    ["hired", "Hired"],
+    ["joined", "Joined"],
+    ["rejected", "Rejected"],
+    ["no_show_for_trial", "No Show for Trial"],
+    ["rejected_post_trial", "Rejected Post Trial"],
+    ["on_hold", "Onhold"],
+    ["withdrawn", "Withdrawn"],
   ];
 
   async function reload() {
     setLoading(true);
     try {
-      const r = await api<{ data: Applicant }>(
+      const r = await api<{ data: Applicant; history?: Applicant[] }>(
         `/ats/employer/applicants/${params.id}`
       );
       setApplicant(r.data);
+      setHistory(r.history || []);
     } catch (e: unknown) {
       const err = e as { body?: { error?: string } };
       setError(err?.body?.error || "Could not load applicant");
@@ -172,15 +186,15 @@ export default function ApplicantDetailPage() {
   const alreadyJoined = a.status === "joined";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <Link
         href="/ats/employer/applicants"
-        className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
+        className="inline-block text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
       >
         ← All applicants
       </Link>
 
-      <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4">
         {editing ? (
           // ── Edit mode ──
           <div className="space-y-4">
@@ -209,22 +223,34 @@ export default function ApplicantDetailPage() {
                   onChange={(e) => setEditStatus(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 >
-                  {STATUS_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
+                  {STATUS_OPTIONS.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="block sm:col-span-2">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  Notes
-                </span>
+                <div className="flex items-baseline justify-between">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Notes
+                  </span>
+                  {/* Auto-Articulate button — sends the current notes
+                      through Anthropic Haiku and replaces the value
+                      with polished English. Per Divya 2026-06-09:
+                      type in English or Hindi, click button → AI
+                      fixes spellings + punctuation + grammar without
+                      changing facts. */}
+                  <AiPolishButton
+                    text={editNotes}
+                    onPolished={(polished) => setEditNotes(polished)}
+                  />
+                </div>
                 <textarea
                   rows={3}
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Internal notes — interview feedback, references, etc."
+                  placeholder="Internal notes — interview feedback, references, etc. Type in English or Hindi, then ✨ Auto-Articulate."
                   className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 />
               </label>
@@ -248,35 +274,46 @@ export default function ApplicantDetailPage() {
           </div>
         ) : (
           // ── View mode ──
+          // Compact header — name + meta + actions in three tight
+          // visual rows instead of the airy three-deep stack. Status
+          // pill uses the same humanized label + palette as Pipeline
+          // / Applicants so "on_hold" reads "Onhold" everywhere.
+          // Himanshu 2026-06-09 — "make this more compact".
           <>
             <div className="flex items-start justify-between flex-wrap gap-3">
-              <div className="min-w-0">
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+              <div className="min-w-0 flex-1">
+                <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100 leading-tight">
                   {a.candidate?.name || "—"}
                 </h1>
-                <p className="mt-1 text-sm text-slate-500">
-                  {a.candidate?.phone} · {a.candidate?.email || "no email"}
-                </p>
-                <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
-                  Applied for <strong>{a.job?.title || "—"}</strong>
-                  {a.inserted_at && ` on ${new Date(a.inserted_at).toLocaleDateString()}`}
+                <div className="mt-1 flex items-center gap-2 flex-wrap text-xs">
+                  <WhatsAppPhone phone={a.candidate?.phone} size="sm" />
+                  <span className="text-slate-500">·</span>
+                  <span className="text-slate-600 dark:text-slate-400 break-all">
+                    {a.candidate?.email || "no email"}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  Applied for <strong className="text-slate-800 dark:text-slate-200">{a.job?.title || "—"}</strong>
+                  {a.inserted_at && ` · ${formatDateLong(a.inserted_at)}`}
                 </p>
               </div>
-              <div className="flex flex-col items-end gap-2">
+              <div className="flex flex-col items-end gap-1.5 shrink-0">
                 <span
-                  className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${
+                  className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap ${
                     alreadyJoined
                       ? "bg-emerald-600 text-white"
-                      : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                      : historyStatusClass(a.status)
                   }`}
                 >
-                  {alreadyJoined ? `✓ Joined · ${a.payroll_employee_code || ""}` : a.status}
+                  {alreadyJoined
+                    ? `✓ Joined · ${a.payroll_employee_code || ""}`
+                    : historyStatusLabel(a.status)}
                 </span>
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex items-center gap-1.5 text-xs">
                   <button
                     onClick={openEdit}
                     disabled={alreadyJoined}
-                    className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+                    className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
                     title={alreadyJoined ? "Onboarded — edit via /admin/employees" : undefined}
                   >
                     ✏️ Edit
@@ -284,7 +321,7 @@ export default function ApplicantDetailPage() {
                   <button
                     onClick={() => setConfirmDelete(true)}
                     disabled={alreadyJoined}
-                    className="rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-3 py-1.5 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30 disabled:opacity-50"
+                    className="rounded-md border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-2.5 py-1 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30 disabled:opacity-50"
                     title={alreadyJoined ? "Already joined — cannot delete" : "Remove from this job's pipeline"}
                   >
                     🗑 Delete
@@ -294,24 +331,77 @@ export default function ApplicantDetailPage() {
             </div>
 
             {a.cover_letter && (
-              <div className="mt-4">
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                   Cover letter
                 </div>
-                <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                <p className="mt-0.5 text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                   {a.cover_letter}
                 </p>
               </div>
             )}
 
             {a.notes && (
-              <div className="mt-4">
-                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                   Notes
                 </div>
-                <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                <p className="mt-0.5 text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                   {a.notes}
                 </p>
+              </div>
+            )}
+
+            {/* Prior application history at THIS company. Surfaces
+                trial outcomes ("No Show for Trial", "Rejected Post
+                Trial", etc.) from earlier attempts so the admin can
+                decide whether to give the candidate another trial
+                or not. Manager — Divya 2026-06-09: "the candidate
+                can apply again but the admin should know his
+                history". */}
+            {history.length > 0 && (
+              <div className="mt-6 border-t border-slate-200 dark:border-slate-700 pt-4">
+                {hasPriorNoShow(history) && (
+                  <div className="mb-3 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                    ⚠ This candidate previously{" "}
+                    <span className="font-semibold">no-showed for a trial</span>{" "}
+                    on a different application. Review the history below before
+                    scheduling another trial.
+                  </div>
+                )}
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                  Previous applications by this candidate ({history.length})
+                </div>
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {history.map((h) => (
+                    <li
+                      key={h.id}
+                      className="flex items-center justify-between gap-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                          {h.job?.title || "—"}
+                        </span>
+                        {h.inserted_at && (
+                          <span className="ml-2 text-slate-500 dark:text-slate-500">
+                            · applied {formatDateLong(h.inserted_at)}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`shrink-0 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${historyStatusClass(h.status)}`}
+                      >
+                        {historyStatusLabel(h.status)}
+                      </span>
+                      <Link
+                        href={`/ats/employer/applicants/${h.id}`}
+                        className="shrink-0 text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        Open →
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </>
@@ -381,7 +471,7 @@ export default function ApplicantDetailPage() {
         <div className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/20 p-5">
           <div className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
             ✓ Onboarded as {a.payroll_employee_code}
-            {a.joined_at && ` on ${new Date(a.joined_at).toLocaleDateString()}`}
+            {a.joined_at && ` on ${formatDateLong(a.joined_at)}`}
           </div>
           <Link
             href={`/admin/employees/${a.payroll_employee_id}`}
@@ -696,4 +786,109 @@ function EditField({
       />
     </label>
   );
+}
+
+// Auto-Articulate button — calls the AI polish endpoint and replaces
+// the parent's text state with the cleaned-up version. Inline state
+// for "polishing…" + error so we don't pollute the page-level error
+// banner. Per Divya 2026-06-09 — works for English + Hindi notes.
+function AiPolishButton({
+  text,
+  onPolished,
+}: {
+  text: string;
+  onPolished: (polished: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function polish() {
+    setErr(null);
+    if (!text.trim()) {
+      setErr("Type something first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api<{ polished: string }>("/ats/employer/ai/polish-text", {
+        method: "POST",
+        body: { text },
+      });
+      onPolished(r.polished);
+    } catch (e: unknown) {
+      const ex = e as { body?: { message?: string; error?: string }; message?: string };
+      setErr(
+        ex?.body?.message || ex?.body?.error || ex?.message || "AI polish failed"
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      {err && <span className="text-[10px] text-rose-600 dark:text-rose-400">{err}</span>}
+      <button
+        type="button"
+        onClick={polish}
+        disabled={busy}
+        title="AI polish — fixes spelling, grammar, punctuation (English + Hindi)"
+        className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[10px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-50"
+      >
+        {busy ? "✨ Polishing…" : "✨ Auto-Articulate"}
+      </button>
+    </div>
+  );
+}
+
+// Helpers for the "Previous applications" history section. Trial-flow
+// failures get a rose pill + the amber warning banner above the list.
+function hasPriorNoShow(history: { status: string }[]): boolean {
+  return history.some(
+    (h) => h.status === "no_show_for_trial" || h.status === "no_show"
+  );
+}
+
+function historyStatusLabel(status: string): string {
+  const map: Record<string, string> = {
+    applied: "Applied",
+    shortlisted: "Shortlisted",
+    trial_scheduled: "Trial Scheduled",
+    interview: "Trial Scheduled",
+    offered: "Offered",
+    accepted: "Accepted",
+    hired: "Hired",
+    joined: "Joined ✓",
+    rejected: "Rejected",
+    no_show_for_trial: "No Show for Trial",
+    rejected_post_trial: "Rejected Post Trial",
+    on_hold: "Onhold",
+    withdrawn: "Withdrawn",
+    no_show: "No Show",
+  };
+  return map[status] || status;
+}
+
+function historyStatusClass(status: string): string {
+  if (status === "joined") return "bg-emerald-600 text-white";
+  if (
+    status === "no_show_for_trial" ||
+    status === "no_show" ||
+    status === "rejected_post_trial"
+  ) {
+    return "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300";
+  }
+  if (status === "rejected" || status === "withdrawn") {
+    return "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400";
+  }
+  if (status === "hired" || status === "accepted") {
+    return "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300";
+  }
+  if (status === "trial_scheduled" || status === "interview") {
+    return "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300";
+  }
+  if (status === "on_hold") {
+    return "bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300";
+  }
+  return "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300";
 }

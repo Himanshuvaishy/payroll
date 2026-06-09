@@ -4,12 +4,48 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { ApiError, getAtsToken } from "@/lib/api";
 
+// PDFs preview natively in a new tab; .docx / .doc download by default
+// because the MIME type has no inline support in Chrome. Wrap those in
+// the Microsoft Office Online viewer so the recruiter can read the
+// resume in-browser instead of being forced to download every file.
+function viewableResumeUrl(resumeUrl: string): string {
+  const ext = resumeUrl.split("?")[0].toLowerCase().split(".").pop() || "";
+  if (ext === "docx" || ext === "doc") {
+    const fullUrl = resumeUrl.startsWith("http")
+      ? resumeUrl
+      : (typeof window !== "undefined" ? window.location.origin : "") + resumeUrl;
+    return (
+      "https://view.officeapps.live.com/op/view.aspx?src=" +
+      encodeURIComponent(fullUrl)
+    );
+  }
+  return resumeUrl;
+}
+
 // Per-file row state. We keep a small machine so the UI can show
 // progress + outcome distinctly:
 //   pending   → file picked, not yet sent
 //   uploading → POST in flight
 //   ok        → server returned a candidate row, show extracted fields
 //   error     → server returned a 4xx/5xx, show the error message
+type SheetRow = {
+  row: number;
+  id?: string;
+  name: string | null;
+  phone: string | null;
+  email?: string | null;
+  outcome: "added" | "merged" | "skipped" | "failed";
+  reason?: string;
+};
+
+type SheetSummary = {
+  total: number;
+  added: number;
+  merged: number;
+  skipped: number;
+  failed: number;
+};
+
 type FileState =
   | { kind: "pending"; file: File }
   | { kind: "uploading"; file: File }
@@ -30,6 +66,14 @@ type FileState =
       };
       existing: boolean;
       phone_synthesized: boolean;
+    }
+  | {
+      // Spreadsheet uploads return a SUMMARY + per-row breakdown
+      // (XLSX / CSV / ODS — one candidate per data row, not per file).
+      kind: "sheet";
+      file: File;
+      summary: SheetSummary;
+      candidates: SheetRow[];
     }
   | { kind: "error"; file: File; error: string; code?: string };
 
@@ -109,32 +153,54 @@ export default function ImportResumesPage() {
         return;
       }
 
-      const body = (await res.json()) as {
-        candidate: {
-          id: string;
-          name: string | null;
-          phone: string | null;
-          email: string | null;
-          college: string | null;
-          resume_url: string | null;
-        };
-        existing: boolean;
-        phone_synthesized?: boolean;
-      };
+      const body = (await res.json()) as
+        | {
+            kind?: undefined;
+            candidate: {
+              id: string;
+              name: string | null;
+              phone: string | null;
+              email: string | null;
+              college: string | null;
+              resume_url: string | null;
+            };
+            existing: boolean;
+            phone_synthesized?: boolean;
+          }
+        | {
+            kind: "spreadsheet";
+            summary: SheetSummary;
+            candidates: SheetRow[];
+          };
 
-      setFiles((prev) =>
-        prev.map((f, i) =>
-          i === index
-            ? {
-                kind: "ok",
-                file,
-                candidate: body.candidate,
-                existing: body.existing,
-                phone_synthesized: !!body.phone_synthesized,
-              }
-            : f
-        )
-      );
+      if (body.kind === "spreadsheet") {
+        setFiles((prev) =>
+          prev.map((f, i) =>
+            i === index
+              ? {
+                  kind: "sheet",
+                  file,
+                  summary: body.summary,
+                  candidates: body.candidates,
+                }
+              : f
+          )
+        );
+      } else {
+        setFiles((prev) =>
+          prev.map((f, i) =>
+            i === index
+              ? {
+                  kind: "ok",
+                  file,
+                  candidate: body.candidate,
+                  existing: body.existing,
+                  phone_synthesized: !!body.phone_synthesized,
+                }
+              : f
+          )
+        );
+      }
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : (e as Error).message;
       setFiles((prev) =>
@@ -152,11 +218,19 @@ export default function ImportResumesPage() {
   }
 
   function clearDone() {
+    // "Done" = anything that completed (ok / sheet / error). We keep
+    // only rows still pending or in-flight so the user can resubmit
+    // failed ones after editing the source files.
     setFiles((prev) => prev.filter((f) => f.kind === "pending" || f.kind === "uploading"));
   }
 
   const pendingCount = files.filter((f) => f.kind === "pending").length;
-  const okCount = files.filter((f) => f.kind === "ok").length;
+  // "ok" → single resume added · "sheet" → bulk sheet imported. Both
+  // are successful outcomes from the user's perspective, so the
+  // success counter folds them together.
+  const okCount = files.filter(
+    (f) => f.kind === "ok" || f.kind === "sheet"
+  ).length;
   const errorCount = files.filter((f) => f.kind === "error").length;
 
   return (
@@ -166,10 +240,10 @@ export default function ImportResumesPage() {
           Import resumes
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Drop PDFs or DOCX files received over WhatsApp / email. We&apos;ll auto-extract{" "}
-          <span className="font-medium">name, phone, email, latest college</span> and add
-          the candidate to your talent pool. The resume file stays attached to their
-          profile so you can pull them into a job&apos;s pipeline later.
+          Drop resumes (PDF / DOCX) or a candidate list (Google Sheet, XLSX, or CSV) here.
+          We&apos;ll auto-extract <span className="font-medium">name, phone, email,
+          latest college</span> and add each candidate to your talent pool. Resume files
+          stay attached to the profile; sheet rows create the candidate without a resume.
         </p>
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-500">
           No application is created at import — candidates only become applicants once
@@ -204,7 +278,7 @@ export default function ImportResumesPage() {
       >
         <span className="text-4xl">📂</span>
         <div className="mt-3 text-sm font-medium text-slate-900 dark:text-slate-100">
-          Drag PDFs or DOCX files here
+          Drag resumes or a candidate sheet here
         </div>
         <div className="mt-1 text-xs text-slate-500">or</div>
         <button
@@ -217,7 +291,7 @@ export default function ImportResumesPage() {
           ref={inputRef}
           type="file"
           multiple
-          accept=".pdf,.docx"
+          accept=".pdf,.docx,.xlsx,.xls,.ods,.csv"
           className="hidden"
           onChange={(e) => {
             addFiles(e.target.files);
@@ -226,7 +300,7 @@ export default function ImportResumesPage() {
           }}
         />
         <p className="mt-3 text-[11px] text-slate-500">
-          PDF or DOCX · max 5 MB each
+          PDF · DOCX · XLSX · CSV · ODS — max 5 MB each
         </p>
       </div>
 
@@ -294,7 +368,7 @@ export default function ImportResumesPage() {
                     <Field label="College" value={f.candidate.college} />
                     {f.candidate.resume_url && (
                       <a
-                        href={f.candidate.resume_url}
+                        href={viewableResumeUrl(f.candidate.resume_url)}
                         target="_blank"
                         rel="noreferrer"
                         className="col-span-full text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
@@ -329,6 +403,66 @@ export default function ImportResumesPage() {
                     )}
                   </div>
                 )}
+
+                {f.kind === "sheet" && (
+                  <div className="mt-3 space-y-3">
+                    {/* Summary tiles — show the four outcome buckets so
+                        HR sees at a glance what landed in the pool vs.
+                        what merged onto existing rows / was skipped. */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <SheetStat label="Added" value={f.summary.added} tone="emerald" />
+                      <SheetStat label="Merged" value={f.summary.merged} tone="indigo" />
+                      <SheetStat label="Skipped" value={f.summary.skipped} tone="amber" />
+                      <SheetStat label="Failed" value={f.summary.failed} tone="rose" />
+                    </div>
+
+                    {/* Per-row breakdown (collapsible if many rows) so
+                        HR can audit exactly what happened to each row. */}
+                    {f.candidates.length > 0 && (
+                      <details className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40">
+                        <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100/60 dark:hover:bg-slate-800/60">
+                          Show all {f.candidates.length} rows
+                        </summary>
+                        <ul className="divide-y divide-slate-200 dark:divide-slate-800 max-h-72 overflow-y-auto">
+                          {f.candidates.map((c) => (
+                            <li
+                              key={`${c.row}-${c.phone || c.name || c.row}`}
+                              className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <span className="text-slate-500 dark:text-slate-500 mr-2">
+                                  Row {c.row}
+                                </span>
+                                <span className="font-medium text-slate-800 dark:text-slate-200">
+                                  {c.name || "—"}
+                                </span>
+                                {c.phone && (
+                                  <span className="ml-2 text-slate-500 dark:text-slate-500">
+                                    {c.phone}
+                                  </span>
+                                )}
+                                {c.reason && (
+                                  <div className="mt-0.5 text-[11px] text-rose-700/80 dark:text-rose-400/70">
+                                    {c.reason}
+                                  </div>
+                                )}
+                              </div>
+                              <SheetOutcomePill outcome={c.outcome} />
+                              {c.id && c.outcome !== "skipped" && c.outcome !== "failed" && (
+                                <Link
+                                  href={`/ats/employer/talent-pool/${c.id}`}
+                                  className="shrink-0 text-indigo-600 dark:text-indigo-400 hover:underline"
+                                >
+                                  Open →
+                                </Link>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="shrink-0">
@@ -346,6 +480,14 @@ export default function ImportResumesPage() {
                     className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
                   >
                     Open profile →
+                  </Link>
+                )}
+                {f.kind === "sheet" && (
+                  <Link
+                    href="/ats/employer/talent-pool"
+                    className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    View talent pool →
                   </Link>
                 )}
                 {f.kind === "error" && (
@@ -379,5 +521,59 @@ function Field({ label, value }: { label: string; value: string | null }) {
         {value || "—"}
       </div>
     </div>
+  );
+}
+
+// Compact stat tile for the spreadsheet summary row (added / merged /
+// skipped / failed counts). Color-coded so the row scans at a glance.
+function SheetStat({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: "emerald" | "indigo" | "amber" | "rose";
+}) {
+  const palette: Record<string, string> = {
+    emerald:
+      "border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300",
+    indigo:
+      "border-indigo-200 dark:border-indigo-900/60 bg-indigo-50 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300",
+    amber:
+      "border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300",
+    rose:
+      "border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300",
+  };
+  return (
+    <div className={`rounded-lg border px-3 py-2 ${palette[tone]}`}>
+      <div className="text-lg font-bold tabular-nums">{value}</div>
+      <div className="text-[10px] uppercase tracking-wider">{label}</div>
+    </div>
+  );
+}
+
+// Pill on every per-row line in the breakdown — "added" / "merged" /
+// "skipped" / "failed" — matching the SheetStat color tones.
+function SheetOutcomePill({
+  outcome,
+}: {
+  outcome: "added" | "merged" | "skipped" | "failed";
+}) {
+  const map: Record<string, string> = {
+    added:
+      "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300",
+    merged:
+      "bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-300",
+    skipped:
+      "bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300",
+    failed: "bg-rose-100 dark:bg-rose-900/40 text-rose-800 dark:text-rose-300",
+  };
+  return (
+    <span
+      className={`shrink-0 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${map[outcome]}`}
+    >
+      {outcome}
+    </span>
   );
 }

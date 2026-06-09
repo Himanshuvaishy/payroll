@@ -39,8 +39,11 @@ export default function AtsEmployerLayout({ children }: { children: React.ReactN
   const navItems: { href: string; label: string; icon: string }[] = [
     { href: "/ats/employer/dashboard", label: "Dashboard", icon: "🏠" },
     { href: "/ats/employer/jobs", label: "Jobs", icon: "💼" },
-    { href: "/ats/employer/applicants", label: "Applicants", icon: "👥" },
+    // Pipeline above Applicants per Om 2026-06-09 — kitchen HR works
+    // top-down through the active pipeline first; applicants is a
+    // broader read-only listing they hit less often.
     { href: "/ats/employer/pipeline", label: "Pipeline", icon: "📋" },
+    { href: "/ats/employer/applicants", label: "Applicants", icon: "👥" },
     { href: "/ats/employer/interviews", label: "Interviews", icon: "🎯" },
     { href: "/ats/employer/talent-pool", label: "Talent pool", icon: "🗂️" },
     { href: "/ats/employer/import", label: "Import resumes", icon: "📥" },

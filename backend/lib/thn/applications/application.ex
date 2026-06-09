@@ -9,7 +9,22 @@ defmodule Thn.Applications.Application do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
-  @statuses ~w(applied shortlisted interview offered accepted hired joined rejected withdrawn no_show)
+  # 2026-06-09 — manager-requested pipeline rename + new buckets for
+  # the kitchen-specific hiring workflow:
+  #   trial_scheduled         (was: interview — kitchen "interviews" are
+  #                            literal cooking trial sessions)
+  #   no_show_for_trial       (new — candidate didn't turn up)
+  #   rejected_post_trial     (new — failed during the trial)
+  #   on_hold                 (new — paused for review/budget)
+  # `interview` and `no_show` kept for backward-compat with existing
+  # rows; the UI surfaces the new labels but the DB still accepts
+  # the legacy values so validate_inclusion passes on old data.
+  # `withdrawn` stays as the soft-delete state.
+  @statuses ~w(
+    applied shortlisted trial_scheduled offered accepted hired joined
+    rejected no_show_for_trial rejected_post_trial on_hold
+    withdrawn interview no_show
+  )
 
   schema "thn_applications" do
     field :status, :string, default: "applied"

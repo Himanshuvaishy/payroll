@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { formatDateLong } from "@/lib/dates";
 
 type Job = {
   id: string;
@@ -174,7 +175,7 @@ export default function PublicJobDetailPage() {
               {job.application_deadline && (
                 <Fact
                   label="Apply by"
-                  value={new Date(job.application_deadline).toLocaleDateString()}
+                  value={formatDateLong(job.application_deadline)}
                 />
               )}
               {job.department?.name && (

@@ -183,6 +183,40 @@ defmodule Thn.Applications do
     |> Repo.update()
   end
 
+  # Revised 2026-06-09 — no-show no longer auto-blacklists. Manager
+  # changed the rule: the candidate CAN re-apply, but the admin
+  # should see prior trial outcomes in the applicant detail so they
+  # can decide whether to schedule another trial or not. The
+  # `blacklisted` field stays on the schema for explicit admin
+  # blacklisting in the future (rare; kept disconnected from
+  # automated flows).
+  @doc """
+  Return every prior application for the same candidate at the same
+  company, excluding the current application. Surfaced on the admin
+  applicant detail page so HR sees "Trial Scheduled" / "No Show for
+  Trial" / etc. from past attempts before deciding what to do with
+  this one.
+  """
+  def candidate_history(%Application{} = current) do
+    current = Repo.preload(current, job: [])
+    company_id = current.job && current.job.company_id
+
+    if company_id do
+      from(a in Application,
+        join: j in assoc(a, :job),
+        where:
+          a.candidate_user_id == ^current.candidate_user_id and
+            j.company_id == ^company_id and
+            a.id != ^current.id,
+        preload: [job: j],
+        order_by: [desc: a.status_updated_at, desc: a.inserted_at]
+      )
+      |> Repo.all()
+    else
+      []
+    end
+  end
+
   @doc """
   Update the free-form notes blob on an application.
 

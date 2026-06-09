@@ -37,9 +37,18 @@ const ROLE_TYPES = [
   { value: "internship", label: "Internship" },
 ];
 
+// Values must match Thn.Jobs.Job's @salary_periods exactly:
+//   ~w(monthly stipend hourly annual)
+// Previously this list sent "month" / "year" which the backend
+// changeset rejected with `salary_period: is invalid` → the user
+// saw a generic "validation" error and couldn't save any job.
+// Repro: Om 2026-06-09. Added stipend + hourly so internships and
+// freelance roles can pick the right cadence.
 const SALARY_PERIODS = [
-  { value: "month", label: "Per month" },
-  { value: "year", label: "Per year" },
+  { value: "monthly", label: "Per month" },
+  { value: "annual", label: "Per year" },
+  { value: "stipend", label: "Stipend (intern)" },
+  { value: "hourly", label: "Per hour" },
 ];
 
 export default function NewJobPage() {
@@ -56,7 +65,7 @@ export default function NewJobPage() {
   const [departmentId, setDepartmentId] = useState("");
   const [salaryMin, setSalaryMin] = useState("");
   const [salaryMax, setSalaryMax] = useState("");
-  const [salaryPeriod, setSalaryPeriod] = useState("month");
+  const [salaryPeriod, setSalaryPeriod] = useState("monthly");
   const [experienceMin, setExperienceMin] = useState("");
   const [experienceMax, setExperienceMax] = useState("");
   const [experienceText, setExperienceText] = useState("");
@@ -124,8 +133,26 @@ export default function NewJobPage() {
       }
       router.push(`/ats/employer/jobs/${id}`);
     } catch (e: unknown) {
-      const err = e as { body?: { error?: string }; message?: string };
-      setError(err?.body?.error || err?.message || "Could not save job");
+      const err = e as {
+        body?: { error?: string; details?: Record<string, string[]> };
+        message?: string;
+      };
+      // Backend changeset failures return `{error: "validation", details:
+      // {field: ["message"]}}`. Surface the field-level reasons instead
+      // of the bare "validation" word so HR can see exactly what failed
+      // (e.g. "role_type: is invalid"). Repro: Om 2026-06-09 — couldn't
+      // save a new job and the banner just said "validation".
+      const details = err?.body?.details;
+      let msg: string | undefined;
+      if (details && typeof details === "object") {
+        msg = Object.entries(details)
+          .map(([field, msgs]) => {
+            const arr = Array.isArray(msgs) ? msgs : [String(msgs)];
+            return `${field}: ${arr.join(", ")}`;
+          })
+          .join(" · ");
+      }
+      setError(msg || err?.body?.error || err?.message || "Could not save job");
       setSubmitting(null);
     }
   }

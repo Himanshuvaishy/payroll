@@ -52,9 +52,17 @@ defmodule ThnWeb.Employer.ApplicantController do
           {:ok, a} = Applications.mark_seen(a)
           a = Applications.get(a.id)
           profile = Candidates.get_profile_by_user(a.candidate_user_id)
+          # Surface prior applications by the same candidate at this
+          # company so the admin sees outcomes like "No Show for
+          # Trial" before deciding what to do with the current
+          # application. Replaces the auto-blacklist rule manager
+          # reversed on 2026-06-09.
+          history = Applications.candidate_history(a)
+
           json(conn, %{
             data: JSONHelpers.application(a),
-            candidate_profile: JSONHelpers.candidate_profile(profile)
+            candidate_profile: JSONHelpers.candidate_profile(profile),
+            history: Enum.map(history, &JSONHelpers.application/1)
           })
         end)
     end

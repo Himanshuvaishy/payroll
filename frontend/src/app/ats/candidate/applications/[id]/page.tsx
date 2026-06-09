@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { formatDateTimeLong } from "@/lib/dates";
 
 type Application = {
   id: string;
@@ -139,11 +140,11 @@ export default function CandidateApplicationDetailPage() {
               {app.job?.location_text && ` · ${app.job.location_text}`}
             </p>
             <p className="mt-2 text-xs text-slate-500 dark:text-slate-500">
-              {app.inserted_at && `Applied ${new Date(app.inserted_at).toLocaleString()}`}
+              {app.inserted_at && `Applied ${formatDateTimeLong(app.inserted_at)}`}
               {app.status_updated_at && (
                 <>
                   {" "}
-                  · Last update {new Date(app.status_updated_at).toLocaleString()}
+                  · Last update {formatDateTimeLong(app.status_updated_at)}
                 </>
               )}
             </p>

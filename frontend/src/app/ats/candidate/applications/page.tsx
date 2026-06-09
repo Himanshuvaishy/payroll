@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { formatDateLong } from "@/lib/dates";
 
 type Application = {
   id: string;
@@ -102,7 +103,7 @@ export default function MyApplicationsPage() {
                       {a.job?.company?.name || "—"}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
-                      {a.inserted_at ? new Date(a.inserted_at).toLocaleDateString() : "—"}
+                      {formatDateLong(a.inserted_at)}
                     </td>
                     <td className="px-4 py-3">
                       <span
@@ -144,7 +145,7 @@ export default function MyApplicationsPage() {
                       </div>
                     )}
                     <div className="mt-1 text-xs text-slate-500 dark:text-slate-500">
-                      {a.inserted_at && `Applied ${new Date(a.inserted_at).toLocaleDateString()}`}
+                      {a.inserted_at && `Applied ${formatDateLong(a.inserted_at)}`}
                     </div>
                   </div>
                   <span
