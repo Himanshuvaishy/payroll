@@ -912,6 +912,13 @@ defmodule PayrollWeb.EmployeeController do
       # for ex-employees, status != "active"). %{} means "use the
       # default SOP-01 template from the frontend, nothing saved yet".
       exit_checklist: e.exit_checklist || %{},
+      # Per-employee tool toggles (Amigo PayRoll / Task Manager / Recipe
+      # Calculator). %{} means no tool enabled yet. Surfaced on the
+      # admin employee detail page so HR can flip each toggle as the
+      # employee gets onboarded onto the relevant tool. Section is only
+      # rendered for kitchen-dept non-Kitchen-Support staff (frontend
+      # gates the visibility).
+      tool_access: e.tool_access || %{},
       user:
         if(Ecto.assoc_loaded?(e.user) and e.user,
           do: %{

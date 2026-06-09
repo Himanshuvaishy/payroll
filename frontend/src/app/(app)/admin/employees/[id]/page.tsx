@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   api,
+  ApiError,
   type Employee,
   type Payslip,
   type SalaryStructure,
@@ -49,6 +50,9 @@ type AttendanceLog = {
   // before completing the 8-hour minimum. Null on on-time checkouts.
   early_checkout_reason?: string | null;
   early_checkout_hours?: number | null;
+  // Admin-supplied reason when an owner force-closes attendance via
+  // the /admin/attendance "🆘 Emergency checkout" button.
+  emergency_checkout_reason?: string | null;
   // Wall-clock time admin clicked "Mark Present". For real selfie
   // check-ins this is ~equal to check_in_at; for admin-marked rows
   // (no selfie) this is the only honest time — check_in_at is a
@@ -1323,6 +1327,19 @@ export default function EmployeeDetailPage({
         })()}
       </section>
 
+      {/* Tool access — only rendered for kitchen-team employees whose
+          designation is NOT "Kitchen Support" (junior bucket has no
+          tool access by policy). Admin can flip each toggle to grant
+          / revoke access to the three off-payroll kitchen tools.
+          Per Himanshu 2026-06-09. */}
+      {emp.department?.name?.toLowerCase() === "kitchen" &&
+        emp.designation?.title?.toLowerCase() !== "kitchen support" && (
+          <ToolAccessSection
+            employeeId={emp.id}
+            initial={emp.tool_access || {}}
+          />
+        )}
+
       {/* Recent attendance — hidden entirely when there's nothing to
           show. Previously rendered a card with "No attendance logs
           yet." which Divya found redundant for newer employees.
@@ -1586,6 +1603,168 @@ function EditField({
 // Kiosk Mode PIN management panel. Sits under the page header so it's
 // the first admin action visible. Set / reset / remove a 4-digit PIN
 // the employee enters on the shared kiosk device. See backend
+// Tool access — per-employee toggle for the three off-payroll
+// kitchen tools (Amigo PayRoll / Task Manager / Recipe Calculator).
+// Only kitchen-dept employees whose designation isn't "Kitchen
+// Support" see this section. Each toggle PUTs to /employees/:id
+// with `tool_access: { ...current, [key]: bool }`. Optimistic UI:
+// flip the local state immediately, roll back if the server errors.
+// Per Himanshu 2026-06-09.
+const KITCHEN_TOOLS: Array<{
+  key: string;
+  label: string;
+  icon: string;
+  blurb: string;
+  tone: "indigo" | "amber" | "emerald";
+}> = [
+  {
+    key: "amigo_payroll",
+    label: "Amigo PayRoll",
+    icon: "₹",
+    blurb: "Attendance, payslips, leaves",
+    tone: "indigo",
+  },
+  {
+    key: "task_manager",
+    label: "Task Manager",
+    icon: "✓",
+    blurb: "Daily kitchen tasks + checklists",
+    tone: "amber",
+  },
+  {
+    key: "recipe_calculator",
+    label: "Recipe Calculator",
+    icon: "🥗",
+    blurb: "Ingredient costing + recipe scaling",
+    tone: "emerald",
+  },
+];
+
+function ToolAccessSection({
+  employeeId,
+  initial,
+}: {
+  employeeId: number;
+  initial: Record<string, boolean>;
+}) {
+  const [access, setAccess] = useState<Record<string, boolean>>(initial);
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle(key: string) {
+    const nextValue = !access[key];
+    // Optimistic flip — feels instant. Roll back if the PUT errors.
+    setAccess((prev) => ({ ...prev, [key]: nextValue }));
+    setSavingKey(key);
+    setError(null);
+
+    const nextAccess = { ...access, [key]: nextValue };
+    try {
+      await api<Employee>(`/employees/${employeeId}`, {
+        method: "PUT",
+        body: { tool_access: nextAccess },
+      });
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.message : (e as Error).message;
+      setError(msg || "Couldn't update tool access");
+      // Roll back local state on failure.
+      setAccess((prev) => ({ ...prev, [key]: !nextValue }));
+    } finally {
+      setSavingKey(null);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 sm:p-6">
+      <div className="flex items-baseline justify-between gap-3 mb-1">
+        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+          Tool access
+        </h2>
+        <span className="text-[10px] uppercase tracking-wider text-slate-500">
+          Kitchen team
+        </span>
+      </div>
+      <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+        Flip a switch to grant access to each tool. The employee will see the
+        tool show up in their mobile app + web dashboard within seconds.
+      </p>
+
+      <ul className="space-y-2.5">
+        {KITCHEN_TOOLS.map((tool) => {
+          const enabled = !!access[tool.key];
+          const saving = savingKey === tool.key;
+          return (
+            <li
+              key={tool.key}
+              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-3.5"
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <ToolIconChip icon={tool.icon} tone={tool.tone} />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {tool.label}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {tool.blurb}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggle(tool.key)}
+                disabled={saving}
+                aria-pressed={enabled}
+                aria-label={`${enabled ? "Disable" : "Enable"} ${tool.label}`}
+                className={`relative inline-flex h-7 w-12 shrink-0 rounded-full border transition disabled:opacity-50 ${
+                  enabled
+                    ? "border-emerald-400 bg-emerald-500"
+                    : "border-slate-300 dark:border-slate-600 bg-slate-200 dark:bg-slate-700"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                    enabled ? "translate-x-6" : "translate-x-0.5"
+                  }`}
+                />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {error && (
+        <div className="mt-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ToolIconChip({
+  icon,
+  tone,
+}: {
+  icon: string;
+  tone: "indigo" | "amber" | "emerald";
+}) {
+  const palette: Record<string, string> = {
+    indigo:
+      "bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800",
+    amber:
+      "bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800",
+    emerald:
+      "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800",
+  };
+  return (
+    <div
+      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-lg font-bold ${palette[tone]}`}
+    >
+      {icon}
+    </div>
+  );
+}
+
 // PayrollWeb.AdminKioskController + Payroll.Kiosk.set_pin/3.
 function KioskPinPanel({
   employeeId,
@@ -2786,6 +2965,14 @@ function RecentAttendanceCard({
                             🕓 early
                           </span>
                         )}
+                        {l.emergency_checkout_reason && (
+                          <span
+                            className="ml-1 inline-flex rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                            title={`Closed by admin: ${l.emergency_checkout_reason}`}
+                          >
+                            🆘 admin
+                          </span>
+                        )}
                       </>
                     ) : (
                       "—"
@@ -2812,7 +2999,7 @@ function RecentAttendanceCard({
                         early-checkout reason in the same cell, stacked,
                         so the admin sees the full why-the-day-was-off
                         story in one column without expanding rows. */}
-                    {l.late_reason || l.early_checkout_reason ? (
+                    {l.late_reason || l.early_checkout_reason || l.emergency_checkout_reason ? (
                       <div className="flex flex-col gap-1">
                         {l.late_reason && (
                           <span title={l.late_reason}>
@@ -2837,6 +3024,19 @@ function RecentAttendanceCard({
                             {l.early_checkout_reason.length > 30
                               ? l.early_checkout_reason.slice(0, 30) + "…"
                               : l.early_checkout_reason}
+                          </span>
+                        )}
+                        {l.emergency_checkout_reason && (
+                          <span
+                            title={`Closed by admin: ${l.emergency_checkout_reason}`}
+                            className="text-amber-700 dark:text-amber-400"
+                          >
+                            <span className="mr-1 rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider">
+                              admin closed
+                            </span>
+                            {l.emergency_checkout_reason.length > 30
+                              ? l.emergency_checkout_reason.slice(0, 30) + "…"
+                              : l.emergency_checkout_reason}
                           </span>
                         )}
                       </div>

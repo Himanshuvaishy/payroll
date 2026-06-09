@@ -38,6 +38,16 @@ defmodule Payroll.HR.Employee do
     # 2026-06-04.
     field :exit_checklist, :map, default: %{}
 
+    # Per-employee toggle for the three off-payroll kitchen tools
+    # (Amigo PayRoll itself + Task Manager + Recipe Calculator). Shape:
+    #   %{"amigo_payroll" => true, "task_manager" => false, ...}
+    # Empty %{} means every tool is OFF until admin flips a switch.
+    # Surfaced on /admin/employees/[id] only for kitchen-dept
+    # employees whose designation isn't "Kitchen Support" (the
+    # junior bucket that doesn't get tool access by policy). Per
+    # Himanshu 2026-06-09.
+    field :tool_access, :map, default: %{}
+
     belongs_to :company, Payroll.Accounts.Company
     belongs_to :user, Payroll.Accounts.User
     belongs_to :department, Payroll.HR.Department
@@ -57,7 +67,7 @@ defmodule Payroll.HR.Employee do
              aadhaar_last4 bank_account_last4 ifsc status shift
              emergency_contact_name emergency_contact_phone
              emergency_contact_relation probation_end_date
-             excluded_doc_kinds exit_checklist
+             excluded_doc_kinds exit_checklist tool_access
              company_id user_id department_id designation_id manager_id)a
 
   def changeset(employee, attrs) do
