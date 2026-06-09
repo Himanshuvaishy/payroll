@@ -2387,12 +2387,33 @@ defmodule Payroll.Attendance do
           from
         end
 
+      # Clamp the period end at today so a mid-month report doesn't
+      # divide by future working days the employee hasn't had a
+      # chance to work yet. Without this, a June report generated on
+      # Jun 9 reads as "7.5/26 = 28.8%" when it should be "7.5/7 =
+      # ~100%". Himanshu 2026-06-09 — ATT% was 28-30% for everyone
+      # on the partial-month PDF. Past-month reports are unaffected
+      # because `to` is already <= today. Same today_clamp logic
+      # the leave window uses, hoisted up so working_days_for_emp
+      # can share it.
+      today_clamp =
+        DateTime.utc_now()
+        |> DateTime.add(5 * 3600 + 30 * 60, :second)
+        |> DateTime.to_date()
+
+      effective_to =
+        if Date.compare(to, today_clamp) == :gt, do: today_clamp, else: to
+
       working_days_for_emp =
-        Date.range(effective_from, to)
-        |> Enum.count(fn d ->
-          not MapSet.member?(weekly_off, Date.day_of_week(d)) and
-            not MapSet.member?(holidays, d)
-        end)
+        if Date.compare(effective_from, effective_to) == :gt do
+          0
+        else
+          Date.range(effective_from, effective_to)
+          |> Enum.count(fn d ->
+            not MapSet.member?(weekly_off, Date.day_of_week(d)) and
+              not MapSet.member?(holidays, d)
+          end)
+        end
 
       days_worked = Enum.count(emp_logs, &(&1.review_status == "approved"))
       half_days = Enum.count(emp_logs, &(&1.review_status == "half_day"))
@@ -2436,14 +2457,9 @@ defmodule Payroll.Attendance do
       # Working-day-units throughout to match r.days's semantics (same
       # fix shape as dashboard.ex since_joining/3 and employee_controller
       # profile/2 — those three places agree now).
-      today_clamp =
-        DateTime.utc_now()
-        |> DateTime.add(5 * 3600 + 30 * 60, :second)
-        |> DateTime.to_date()
-
-      effective_to =
-        if Date.compare(to, today_clamp) == :gt, do: today_clamp, else: to
-
+      # today_clamp + effective_to are computed once at the top of
+      # this Enum.map and reused here (also used for working_days_for_emp
+      # so ATT% denominator stays consistent with the leave clamp).
       clamp = fn r ->
         ov_start =
           if Date.compare(r.start_date, effective_from) == :lt,
