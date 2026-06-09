@@ -16,11 +16,18 @@ export function WhatsAppPhone({
   phone,
   size = "sm",
   showIcon = true,
+  message,
 }: {
   phone: string | null | undefined;
   // sm = compact for table rows; md = larger for detail headers.
   size?: "sm" | "md";
   showIcon?: boolean;
+  // Optional pre-filled message — wa.me supports `?text=`. The
+  // Pipeline page passes stage-aware templates ("Hi Bindla, your
+  // trial is confirmed...") so HR doesn't have to retype the same
+  // boilerplate twenty times a day. Other pages can pass plain
+  // text or omit for a blank chat.
+  message?: string | null;
 }) {
   if (!phone) return null;
 
@@ -32,7 +39,13 @@ export function WhatsAppPhone({
     return <span className="text-slate-500">{phone}</span>;
   }
 
-  const href = `https://wa.me/${digits}`;
+  // ?text= must be URL-encoded — encodeURIComponent handles emoji,
+  // newlines, and the `&` / `#` characters that would otherwise break
+  // the query string.
+  const text = message?.trim();
+  const href = text
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
+    : `https://wa.me/${digits}`;
   const sizeCls =
     size === "md" ? "text-sm gap-1.5" : "text-xs gap-1";
   const iconSize = size === "md" ? 16 : 13;

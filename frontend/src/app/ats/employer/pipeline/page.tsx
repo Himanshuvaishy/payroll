@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { WhatsAppPhone } from "@/components/wa-phone";
+import { whatsAppMessageForStage } from "@/lib/ats-whatsapp-templates";
 
 type Applicant = {
   id: string;
@@ -337,13 +338,20 @@ export default function PipelinePage() {
                       </span>
                     </td>
                     <td className="px-4 py-3.5 whitespace-nowrap">
-                      {/* Click-to-WhatsApp restored 2026-06-09 — Himanshu
-                          requested phones back in the list so HR can
-                          dial from the kanban without opening each
-                          profile. Same component used on Talent pool
-                          and Applicants pages. */}
+                      {/* Click-to-WhatsApp with stage-aware template
+                          pre-filled in the message body. Trial Scheduled
+                          → "your trial is confirmed, reach by [TIME]";
+                          Offered → "we'd like to offer you the role";
+                          etc. HR doesn't have to retype the boilerplate
+                          for each candidate. Himanshu/Divya 2026-06-09.
+                          Templates live in lib/ats-whatsapp-templates.
+                          Square-bracket placeholders ([TIME], [LOCATION])
+                          are intentional — HR fills them before sending. */}
                       {a.candidate?.phone ? (
-                        <WhatsAppPhone phone={a.candidate.phone} />
+                        <WhatsAppPhone
+                          phone={a.candidate.phone}
+                          message={whatsAppMessageForStage(a.status, a)}
+                        />
                       ) : (
                         <span className="text-xs text-slate-400">—</span>
                       )}
@@ -400,11 +408,15 @@ export default function PipelinePage() {
                   </div>
                   <StagePill status={a.status} />
                 </div>
-                {/* WhatsApp phone restored 2026-06-09 — Himanshu wants
-                    one-tap dial from the mobile pipeline view. */}
+                {/* Mobile card — same stage-aware template as the
+                    desktop row so a tap from the mobile pipeline
+                    also pre-fills the WhatsApp message. */}
                 {a.candidate?.phone && (
                   <div className="text-xs">
-                    <WhatsAppPhone phone={a.candidate.phone} />
+                    <WhatsAppPhone
+                      phone={a.candidate.phone}
+                      message={whatsAppMessageForStage(a.status, a)}
+                    />
                   </div>
                 )}
                 <div className="flex items-center gap-2">
