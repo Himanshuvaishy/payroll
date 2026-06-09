@@ -2146,7 +2146,12 @@ defmodule Payroll.Attendance do
 
             hours =
               if log.check_out_at do
-                Float.round(DateTime.diff(log.check_out_at, log.check_in_at) / 3600.0, 2)
+                # Same 14h cap as the summary total_hours so the detail
+                # PDF never shows a single row with absurd duration.
+                # A genuine 12h kitchen day still reads accurately;
+                # a 27h forgot-to-checkout day clamps to 14h.
+                raw = DateTime.diff(log.check_out_at, log.check_in_at) / 3600.0
+                (raw |> min(14.0) |> max(0.0)) |> Float.round(2)
               else
                 nil
               end
@@ -2526,11 +2531,23 @@ defmodule Payroll.Attendance do
           end
         end)
 
+      # Only count hours from logs that are actually counted as work
+      # (approved / half_day / pending). An "absent" log can still have
+      # both timestamps if HR later flipped the status — including its
+      # duration would inflate hours for someone who didn't really
+      # work that day. Per-log cap at 14h defends against bad
+      # check_out_at values (stale auto-close, manual edit) so one
+      # rogue row can't dominate. Nandani Thapa 2026-06-09 — was
+      # showing 30.47h on 1.5 worked days.
       total_hours =
         emp_logs
-        |> Enum.filter(&(&1.check_in_at && &1.check_out_at))
+        |> Enum.filter(fn l ->
+          l.check_in_at && l.check_out_at &&
+            l.review_status in ["approved", "half_day", "pending"]
+        end)
         |> Enum.reduce(0.0, fn l, acc ->
-          acc + DateTime.diff(l.check_out_at, l.check_in_at) / 3600.0
+          raw = DateTime.diff(l.check_out_at, l.check_in_at) / 3600.0
+          acc + (raw |> min(14.0) |> max(0.0))
         end)
         |> Float.round(2)
 
