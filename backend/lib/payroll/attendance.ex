@@ -2038,16 +2038,18 @@ defmodule Payroll.Attendance do
     #   * Owner-role memberships (e.g. "Divya (Owner)" who has an
     #     employee row for admin pay-tracking but isn't on the shift
     #     schedule and shouldn't be on the attendance report)
-    # Matches the same combined filter on AttendanceCron and the
-    # dashboard counters. Both the summary and detail flavours flow
-    # through these queries. Added 2026-06-04.
+    # Include both active AND resigned employees so a mid-month
+    # resignation (Nandani/Suraj came one day then quit — Himanshu
+    # 2026-06-09) still appears with their partial worked count.
+    # Resigned-with-zero-activity rows get filtered out downstream.
     employees =
       from(e in Payroll.HR.Employee,
         left_join: u in assoc(e, :user),
         left_join: m in Payroll.Accounts.Membership,
           on: m.user_id == e.user_id and m.company_id == ^company_id,
         where:
-          e.company_id == ^company_id and e.status == "active" and
+          e.company_id == ^company_id and
+            e.status in ["active", "resigned"] and
             (is_nil(u.kiosk_mode) or u.kiosk_mode == false) and
             (is_nil(m.role) or m.role != "owner"),
         preload: [:user],
@@ -2243,16 +2245,18 @@ defmodule Payroll.Attendance do
     #   * Owner-role memberships (e.g. "Divya (Owner)" who has an
     #     employee row for admin pay-tracking but isn't on the shift
     #     schedule and shouldn't be on the attendance report)
-    # Matches the same combined filter on AttendanceCron and the
-    # dashboard counters. Both the summary and detail flavours flow
-    # through these queries. Added 2026-06-04.
+    # Include both active AND resigned employees so a mid-month
+    # resignation (Nandani/Suraj — Himanshu 2026-06-09) still
+    # appears with their partial worked count. Resigned-with-zero-
+    # activity rows get filtered out at the bottom of this fn.
     employees =
       from(e in Payroll.HR.Employee,
         left_join: u in assoc(e, :user),
         left_join: m in Payroll.Accounts.Membership,
           on: m.user_id == e.user_id and m.company_id == ^company_id,
         where:
-          e.company_id == ^company_id and e.status == "active" and
+          e.company_id == ^company_id and
+            e.status in ["active", "resigned"] and
             (is_nil(u.kiosk_mode) or u.kiosk_mode == false) and
             (is_nil(m.role) or m.role != "owner"),
         preload: [:user],
@@ -2620,8 +2624,22 @@ defmodule Payroll.Attendance do
         avg_check_in_ist: avg_check_in_ist,
         working_days: working_days_for_emp,
         attendance_pct: attendance_pct,
-        working_days_in_period: working_days_in_period
+        working_days_in_period: working_days_in_period,
+        # Surface the employee's HR status so the PDF can show a
+        # "Resigned" chip on rows that aren't currently active.
+        # Himanshu 2026-06-09 — Nandani/Suraj resigned mid-month
+        # but still need to show their partial-month worked count.
+        status: emp.status
       }
+    end)
+    # Drop resigned employees who had zero activity in the period.
+    # An active employee always shows up (even with 0 worked, so the
+    # row reads "absent all month"); a resigned employee only shows
+    # up if they actually clocked something — full day, half day,
+    # or approved leave that overlapped this period.
+    |> Enum.reject(fn r ->
+      r.status == "resigned" and r.days_worked == 0 and r.half_days == 0 and
+        r.approved_leaves == "0" and r.pending_leaves == "0" and r.absences == 0
     end)
   end
 

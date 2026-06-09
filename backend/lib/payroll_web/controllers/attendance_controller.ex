@@ -1211,6 +1211,28 @@ defmodule PayrollWeb.AttendanceController do
           _ -> ""
         end
 
+      # Worked = full + half × 0.5 (effective working days for payroll).
+      # Previously this column showed just the full-day count and HR had
+      # to mentally add half_days/2 every time. Himanshu 2026-06-09 —
+      # "Anubhav should be 7.5". Show "8" when no halves, "8.5" when
+      # there's a half-day in the mix.
+      worked_effective =
+        if Map.get(r, :half_days, 0) == 0 do
+          "#{r.days_worked}"
+        else
+          :erlang.float_to_binary(r.days_worked + r.half_days * 0.5, decimals: 1)
+        end
+
+      # Resigned mid-month employees still appear (Nandani/Suraj worked
+      # a day then quit). Mark them in the REMARK column so HR knows
+      # why the count is low and doesn't chase the employee.
+      remark_html =
+        if Map.get(r, :status) == "resigned" do
+          "<span class=\"bad\">Resigned</span>"
+        else
+          ""
+        end
+
       """
       <tr>
         <td class="mono">#{r.employee_code}</td>
@@ -1218,7 +1240,7 @@ defmodule PayrollWeb.AttendanceController do
         <td class="small">#{escape_html(r.working_duration || "")}</td>
         <td><strong>#{escape_html(r.name || "")}</strong></td>
         <td>#{shift_label(r.shift)}</td>
-        <td class="num">#{r.days_worked}</td>
+        <td class="num">#{worked_effective}</td>
         <td class="num">#{r.half_days}</td>
         <td class="num">#{r.absences}</td>
         <td class="num">#{r.approved_leaves}</td>
@@ -1229,7 +1251,7 @@ defmodule PayrollWeb.AttendanceController do
         <td class="num">#{r.working_days}</td>
         <td class="num #{att_class}">#{att}#{if att != "—", do: "%", else: ""}</td>
         <td class="num">#{r.total_leaves}</td>
-        <td class="remark"></td>
+        <td class="remark">#{remark_html}</td>
       </tr>
       """
     end)
