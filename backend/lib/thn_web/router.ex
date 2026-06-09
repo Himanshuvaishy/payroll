@@ -125,6 +125,12 @@ defmodule ThnWeb.Router do
       post "/ai/polish-text", AiController, :polish_text
     end
 
+    # HR-customized WhatsApp templates keyed by ATS pipeline stage.
+    # Frontend Pipeline page fetches once on mount; falls back to
+    # hardcoded defaults when HR hasn't created a template for a
+    # given stage. Divya 2026-06-09.
+    get "/whatsapp-templates", WhatsAppTemplatesController, :index
+
     get "/applicants", ApplicantController, :index
     get "/applicants/database", ApplicantController, :database
     # Soft-delete an application — flips status to "withdrawn" so

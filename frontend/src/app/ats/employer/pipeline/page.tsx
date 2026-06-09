@@ -90,6 +90,14 @@ export default function PipelinePage() {
   // the candidate name in the table opens the modal. Per Divya
   // 2026-06-09 — "by clicking on names, notes should open."
   const [notesTarget, setNotesTarget] = useState<Applicant | null>(null);
+  // HR-customized WhatsApp templates keyed by ATS stage. Fetched once
+  // on mount from /ats/employer/whatsapp-templates; whatsAppMessage-
+  // ForStage prefers these over the hardcoded English defaults when a
+  // matching `ats_<stage>` template exists in the company's HR
+  // templates section (/admin/templates). Divya 2026-06-09 — "use
+  // HR template which is present in payroll, otherwise what you
+  // choose keep it".
+  const [hrTemplates, setHrTemplates] = useState<Record<string, string>>({});
 
   async function reload() {
     setLoading(true);
@@ -110,6 +118,13 @@ export default function PipelinePage() {
     api<{ data: Job[] }>(`/ats/employer/jobs`)
       .then((r) => setJobs(r.data || []))
       .catch(() => setJobs([]));
+    // Fetch HR-customized templates in parallel — quiet failure is
+    // fine, we fall back to baked-in defaults when this is empty
+    // (e.g. brand-new company that hasn't created any ats_<stage>
+    // templates yet).
+    api<{ data: Record<string, string> }>(`/ats/employer/whatsapp-templates`)
+      .then((r) => setHrTemplates(r.data || {}))
+      .catch(() => setHrTemplates({}));
   }, []);
 
   // Counts per stage chip — computed once from the job-filtered
@@ -350,7 +365,7 @@ export default function PipelinePage() {
                       {a.candidate?.phone ? (
                         <WhatsAppPhone
                           phone={a.candidate.phone}
-                          message={whatsAppMessageForStage(a.status, a)}
+                          message={whatsAppMessageForStage(a.status, a, hrTemplates)}
                         />
                       ) : (
                         <span className="text-xs text-slate-400">—</span>
@@ -415,7 +430,7 @@ export default function PipelinePage() {
                   <div className="text-xs">
                     <WhatsAppPhone
                       phone={a.candidate.phone}
-                      message={whatsAppMessageForStage(a.status, a)}
+                      message={whatsAppMessageForStage(a.status, a, hrTemplates)}
                     />
                   </div>
                 )}

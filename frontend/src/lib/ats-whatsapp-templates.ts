@@ -16,7 +16,7 @@
 // stages fall through to a generic greeting.
 
 export type ApplicantForTemplate = {
-  candidate?: { name?: string | null } | null;
+  candidate?: { name?: string | null; phone?: string | null } | null;
   job?: { title?: string | null } | null;
 };
 
@@ -74,23 +74,55 @@ const TEMPLATES: Record<string, string> = {
     "Hello {name}, thank you for your time and interest in The Salad House. The application has been closed for now. Please feel free to reach out if you ever want to revisit the {job} role with us.",
 };
 
-// Render a stage-appropriate message for a candidate. Substitutes
-// {name} and {job} from the applicant payload. Falls back to a
-// generic greeting when the stage is unknown or the candidate has
-// no name (sourced-but-unnamed imports).
+/**
+ * Render a stage-appropriate WhatsApp message for a candidate.
+ *
+ * Resolution order (Divya 2026-06-09 — "use HR template if present,
+ * otherwise what you choose keep it"):
+ *   1. HR-customized template body for this stage (passed in via
+ *      `hrOverrides`, fetched from /api/ats/employer/whatsapp-templates).
+ *      Supports {{path.to.field}} placeholders matching the payroll
+ *      Templates.render/2 convention.
+ *   2. Hardcoded English default for this stage from TEMPLATES below.
+ *   3. Generic "Hello {name}, this is regarding..." fallback.
+ *
+ * Both forms support a small set of merge placeholders:
+ *   {name} or {{candidate.name}}        → candidate full name
+ *   {job}  or {{job.title}}             → job title
+ *   {{candidate.phone}}                 → candidate phone (if HR uses it)
+ *   {{company.name}}                    → "The Salad House" (or scope co.)
+ */
 export function whatsAppMessageForStage(
   status: string | null | undefined,
-  applicant: ApplicantForTemplate
+  applicant: ApplicantForTemplate,
+  hrOverrides?: Record<string, string> | null,
+  companyName?: string
 ): string {
-  const template = (status && TEMPLATES[status]) || GENERIC_TEMPLATE;
+  const hr = status && hrOverrides ? hrOverrides[status] : null;
+  const template = hr || (status && TEMPLATES[status]) || GENERIC_TEMPLATE;
 
   // Friendly fallbacks so a missing field reads naturally — "Hello
   // there" instead of "Hello {name}", "the role" instead of
   // "the {job}".
   const name = applicant.candidate?.name?.trim() || "there";
   const job = applicant.job?.title?.trim() || "role";
+  const phone = applicant.candidate?.phone?.trim() || "";
+  const company = companyName?.trim() || "The Salad House";
 
-  return template.replace(/\{name\}/g, name).replace(/\{job\}/g, job);
+  return (
+    template
+      // Simple {curly} form used by our defaults.
+      .replace(/\{name\}/g, name)
+      .replace(/\{job\}/g, job)
+      // {{path.to.field}} form matching payroll Templates.render/2.
+      // HR creating a template via /admin/templates uses this form
+      // (their muscle memory from the joining / trial / exit
+      // templates they already maintain).
+      .replace(/\{\{\s*candidate\.name\s*\}\}/g, name)
+      .replace(/\{\{\s*candidate\.phone\s*\}\}/g, phone)
+      .replace(/\{\{\s*job\.title\s*\}\}/g, job)
+      .replace(/\{\{\s*company\.name\s*\}\}/g, company)
+  );
 }
 
 const GENERIC_TEMPLATE =
