@@ -990,6 +990,10 @@ defmodule PayrollWeb.AttendanceController do
       .status-bad  { color: #be123c; }
       .status-info { color: #6d28d9; }
       .status-muted{ color: #94a3b8; }
+      /* Weekly off + holiday — slate-blue italic so the row reads as
+         "non-working day" instead of a missed clock-in. Himanshu
+         2026-06-09 — Sundays were showing as No Record. */
+      .status-off  { color: #64748b; font-style: italic; }
 
       footer {
         margin-top: 20px;
@@ -1423,6 +1427,12 @@ defmodule PayrollWeb.AttendanceController do
             "half_day" -> "ok"
             "absent" -> "bad"
             "leave" -> "info"
+            # weekly_off + holiday are non-working days — render in the
+            # muted/info palette so they read as "no expectation to
+            # work" rather than the bad "missed day" look. Per Himanshu
+            # 2026-06-09 (June 7 was a Sunday — should look like off).
+            "weekly_off" -> "off"
+            "holiday" -> "off"
             _ -> "muted"
           end
 
@@ -1485,6 +1495,8 @@ defmodule PayrollWeb.AttendanceController do
   defp status_label("pending"), do: "Pending Review"
   defp status_label("leave"), do: "On Leave"
   defp status_label("no_record"), do: "No Record"
+  defp status_label("weekly_off"), do: "Weekly Off"
+  defp status_label("holiday"), do: "Holiday"
   defp status_label(s), do: s || ""
 
   @doc """

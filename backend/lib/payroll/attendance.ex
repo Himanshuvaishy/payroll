@@ -2093,6 +2093,22 @@ defmodule Payroll.Attendance do
 
     company = scope.company
 
+    # Pre-load the calendar context for days with no log + no leave so
+    # we can distinguish weekly-off (Sundays) and company holidays
+    # from genuine no-record gaps. Without this, the detail PDF
+    # showed every Sunday as "No Record" which looked like a missed
+    # day. Himanshu 2026-06-09 — "on 7th it was Sunday, should look
+    # like non-working day instead of no record".
+    weekly_off = Payroll.Accounts.Company.weekly_off_set(company)
+
+    holidays =
+      from(h in Payroll.Attendance.Holiday,
+        where: h.company_id == ^company_id and h.date >= ^from and h.date <= ^to,
+        select: h.date
+      )
+      |> Repo.all()
+      |> MapSet.new()
+
     # Pre-load all overrides for each employee across the period so the
     # per-day loop below does an O(1) lookup instead of N×N queries.
     overrides_by_emp =
@@ -2163,23 +2179,39 @@ defmodule Payroll.Attendance do
             }
 
           true ->
-            # No log, no leave — counts as a no-record row. Don't emit a row
-            # if the employee joined after this date.
-            if emp.date_of_joining && Date.compare(emp.date_of_joining, date) == :gt do
-              nil
-            else
-              %{
-                date: Date.to_iso8601(date),
-                employee_code: emp.employee_code,
-                name: emp.user && emp.user.name,
-                shift: effective_shift,
-                status: "no_record",
-                check_in_at: nil,
-                check_out_at: nil,
-                hours: nil,
-                late_minutes: 0,
-                reason: nil
-              }
+            # No log, no leave. Don't emit a row if the employee
+            # joined after this date.
+            #
+            # Disambiguate the empty cell so a Sunday or a company
+            # holiday doesn't look like a missed day — those are
+            # rendered as muted "Weekly Off" / "Holiday" rows in the
+            # PDF instead of the bad-status "No Record". Genuine
+            # gaps (working day, no clock-in, no leave) still show
+            # "No Record" so admin can act on them.
+            cond do
+              emp.date_of_joining && Date.compare(emp.date_of_joining, date) == :gt ->
+                nil
+
+              true ->
+                status =
+                  cond do
+                    MapSet.member?(weekly_off, Date.day_of_week(date)) -> "weekly_off"
+                    MapSet.member?(holidays, date) -> "holiday"
+                    true -> "no_record"
+                  end
+
+                %{
+                  date: Date.to_iso8601(date),
+                  employee_code: emp.employee_code,
+                  name: emp.user && emp.user.name,
+                  shift: effective_shift,
+                  status: status,
+                  check_in_at: nil,
+                  check_out_at: nil,
+                  hours: nil,
+                  late_minutes: 0,
+                  reason: nil
+                }
             end
         end
       end)
