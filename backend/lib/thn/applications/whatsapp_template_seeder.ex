@@ -85,10 +85,14 @@ defmodule Thn.Applications.WhatsAppTemplateSeeder do
           "company_id" => company_id,
           "code" => code,
           "title" => title,
-          # Built-in category that already passes the validator. HR
-          # can re-bucket via the admin UI if they want.
+          # ATS pipeline templates live in their own "ats" team so
+          # they don't pollute the Kitchen Team list with 13 extra
+          # rows. The team filter UI in /admin/templates picks up
+          # any team value HR uses, so "ats" appears as its own tab
+          # alongside Kitchen Team and Tech. Himanshu 2026-06-09 —
+          # "create ats template here instead of merging into kitchen".
           "category" => "candidate",
-          "team" => "kitchen_team",
+          "team" => "ats",
           "channel" => "whatsapp",
           "body" => body,
           "active" => true
