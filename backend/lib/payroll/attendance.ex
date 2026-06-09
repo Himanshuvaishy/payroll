@@ -2580,18 +2580,27 @@ defmodule Payroll.Attendance do
             "#{hh}:#{String.pad_leading(Integer.to_string(m), 2, "0")} #{ampm}"
         end
 
-      # Attendance % = days actually worked ÷ days they were expected to
-      # show up (i.e. working days minus approved leave days). Half days
-      # count as 0.5. Capped at 100% to avoid weird >100 numbers when
-      # the math gets fuzzy at month boundaries.
+      # Attendance % = days actually worked ÷ calendar working days the
+      # employee was expected to be at work (clamped at today). Half
+      # days count as 0.5. Capped at 100% so the math stays sensible
+      # at month boundaries.
+      #
+      # Himanshu 2026-06-09 — switched from "compliance" (denominator
+      # excluded approved leaves, so all-leave reads 100%) to
+      # "physical presence" view: leaves DO penalize the percentage.
+      # An employee who took 6 of 8 working days as leave now reads
+      # 2/8 = 25%, not 100%. The LEAVES column right next to ATT%
+      # gives the context HR needs to interpret the low number.
       worked_decimal =
         Decimal.add(
           Decimal.new(days_worked),
           Decimal.mult(Decimal.new(half_days), Decimal.from_float(0.5))
         )
 
-      expected_decimal =
-        Decimal.sub(Decimal.new(working_days_for_emp), approved_leaves)
+      expected_decimal = Decimal.new(working_days_for_emp)
+      # approved_leaves still surfaces in the LEAVES column — just no
+      # longer subtracted from the ATT% denominator.
+      _ = approved_leaves
 
       attendance_pct =
         cond do
