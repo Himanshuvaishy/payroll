@@ -356,17 +356,17 @@ export default function AttendancePage() {
           {/* Gradient header band — indigo tint with a soft fade. Dark
               variant uses a much darker indigo over slate-800 so the
               band is just a hint instead of a bleached-out white strip. */}
-          <div className="relative border-b border-indigo-100 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-indigo-950/40 dark:via-slate-800 dark:to-slate-800 px-5 py-4 sm:px-6 sm:py-5">
+          <div className="relative border-b border-indigo-100 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-indigo-950/40 dark:via-slate-800 dark:to-slate-800 px-4 py-3 sm:px-5">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
                   <CalendarIcon />
                 </div>
                 <div>
-                  <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                  <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                     {isAdmin ? "My attendance" : "Your attendance"}
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {isAdmin ? "Joined" : "You joined on"} {formatIndianDate(summary.date_of_joining)}
                   </p>
                 </div>
@@ -374,16 +374,16 @@ export default function AttendancePage() {
             </div>
           </div>
 
-          <div className="space-y-5 p-5 sm:p-6">
+          <div className="space-y-3 p-4 sm:p-5">
             {/* This month */}
             <div>
-              <div className="mb-3 flex items-center gap-2">
+              <div className="mb-2 flex items-center gap-2">
                 <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
-                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
                   This month
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                 <SummaryTile
                   icon="check"
                   label="Present"
@@ -449,13 +449,13 @@ export default function AttendancePage() {
 
             {/* Lifetime */}
             <div>
-              <div className="mb-3 flex items-center gap-2">
+              <div className="mb-2 flex items-center gap-2">
                 <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                   {isAdmin ? "Lifetime" : "Since you joined"}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <SummaryTile
                   icon="check"
                   label={isAdmin ? "Days worked" : "Days present"}
@@ -1077,19 +1077,25 @@ function SummaryTile({
   }[tone];
 
   return (
-    <div className="group relative flex flex-col gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md">
-      <div className="flex items-start justify-between">
-        <span className={`flex h-10 w-10 items-center justify-center rounded-full ${iconBg}`}>
-          <SummaryIcon kind={icon} />
-        </span>
-        {info && <InfoIcon text={info} align={infoAlign} />}
-      </div>
-      <div>
-        <div className={`text-2xl sm:text-3xl font-bold tracking-tight tabular-nums ${valueColor}`}>
+    // Compact horizontal layout — icon on left, number/label stacked
+    // to the right, info bubble in corner. Saves ~40% of the vertical
+    // space the old tall tile took. Himanshu 2026-06-09 — employee
+    // attendance page was airy.
+    <div className="group relative flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 shadow-sm transition-colors hover:border-slate-300 dark:hover:border-slate-600">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${iconBg}`}>
+        <SummaryIcon kind={icon} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className={`text-xl font-bold tracking-tight tabular-nums leading-none ${valueColor}`}>
           {value}
         </div>
-        <div className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-300 leading-tight">{label}</div>
+        <div className="mt-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400 leading-tight">{label}</div>
       </div>
+      {info && (
+        <div className="absolute top-1.5 right-1.5">
+          <InfoIcon text={info} align={infoAlign} />
+        </div>
+      )}
     </div>
   );
 }
