@@ -23,50 +23,55 @@ export type ApplicantForTemplate = {
 // One canonical template per stage. Edit these in place when the
 // hiring team wants different wording — no UI surface to manage
 // them per-company yet (kitchen SMB volume doesn't justify it).
+//
+// Tone: warm but professional, India-English (no Hinglish), "Hello"
+// greeting across the board so the messages read consistently to a
+// candidate moving through stages. Square-bracket placeholders are
+// intentional gaps HR fills in before sending.
 const TEMPLATES: Record<string, string> = {
   applied:
-    "Namaste {name}, thanks for applying for the {job} role at The Salad House. We'll review your profile and get back to you soon.",
+    "Hello {name}, thank you for applying for the {job} role at The Salad House. We have received your application and will review your profile carefully. We'll be in touch with the next steps shortly.",
 
   shortlisted:
-    "Hi {name}, good news — you've been shortlisted for the {job} role at The Salad House. Can we schedule a trial day at our kitchen this week?",
+    "Hello {name}, great news — you have been shortlisted for the {job} role at The Salad House. We'd like to invite you for a trial day at our kitchen. Could you share your availability this week?",
 
   trial_scheduled:
-    "Hi {name}, your trial for the {job} role at The Salad House is confirmed. Please reach by [TIME] at [LOCATION]. Wear comfortable clothes — you'll be on the kitchen floor. Reply to confirm.",
+    "Hello {name}, your trial for the {job} role at The Salad House is scheduled. Please arrive by [TIME] at [LOCATION]. Wear comfortable kitchen-appropriate clothes and closed shoes — you'll be on the kitchen floor with the team. Please reply to confirm.",
 
   // Legacy alias — old rows that still have status="interview" get
   // the same trial-scheduled message.
   interview:
-    "Hi {name}, your trial for the {job} role at The Salad House is confirmed. Please reach by [TIME] at [LOCATION]. Wear comfortable clothes — you'll be on the kitchen floor. Reply to confirm.",
+    "Hello {name}, your trial for the {job} role at The Salad House is scheduled. Please arrive by [TIME] at [LOCATION]. Wear comfortable kitchen-appropriate clothes and closed shoes — you'll be on the kitchen floor with the team. Please reply to confirm.",
 
   no_show_for_trial:
-    "Hi {name}, we missed you at the trial today. Hope everything is okay. Would you like to reschedule? Let us know.",
+    "Hello {name}, we noticed you couldn't make it to your trial today. We hope everything is okay. Please let us know if you would like to reschedule for another day this week.",
 
   rejected_post_trial:
-    "Hi {name}, thank you for taking the time to attend the trial. After review, we've decided to move forward with other candidates. We wish you all the best.",
+    "Hello {name}, thank you for taking the time to attend the trial at The Salad House. After careful consideration, we have decided to move forward with other candidates for this role. We genuinely appreciate your effort and wish you the very best for your career ahead.",
 
   offered:
-    "Hi {name}, congratulations! We'd like to offer you the {job} role at The Salad House. Salary will be ₹[AMOUNT]/month and your start date would be [DATE]. Please confirm if you accept.",
+    "Hello {name}, we are pleased to offer you the {job} role at The Salad House. The compensation is ₹[AMOUNT] per month and we would like you to start on [DATE]. Please confirm whether you would like to accept the offer.",
 
   accepted:
-    "Hi {name}, great to have you joining us! We'll share the final joining details shortly. Welcome to The Salad House family.",
+    "Hello {name}, wonderful — we are excited to have you joining The Salad House team. We will share the final joining details and documents required shortly. Welcome aboard!",
 
   hired:
-    "Hi {name}, welcome aboard! Your first day at The Salad House is [DATE]. Please reach the kitchen by [TIME]. Bring [DOCUMENTS]. Excited to have you.",
+    "Hello {name}, welcome to The Salad House. Your first day will be [DATE]. Please reach the kitchen by [TIME]. Kindly bring [DOCUMENTS] for onboarding. Looking forward to having you on the team.",
 
   joined:
-    "Hi {name}, hope you're settling in well at The Salad House. Let us know if you need anything during your first week.",
+    "Hello {name}, hope your first few days at The Salad House are going well. Please reach out if you need anything or have any questions — we're here to help.",
 
   on_hold:
-    "Hi {name}, we're currently reviewing other candidates for the {job} role. We'll get back to you in a few days. Thanks for your patience.",
+    "Hello {name}, your application for the {job} role at The Salad House is currently on hold while we evaluate other candidates. We will get back to you with an update in the next few days. Thank you for your patience.",
 
   rejected:
-    "Hi {name}, thanks for your interest in the {job} role at The Salad House. Unfortunately we're not moving forward this time. We wish you the best.",
+    "Hello {name}, thank you for your interest in the {job} role at The Salad House. After review, we have decided not to move forward with your application at this time. We appreciate the effort you put in and wish you the best in your job search.",
 
   no_show:
-    "Hi {name}, we noticed you didn't make it in. Hope everything is okay — let us know if you'd like to reschedule.",
+    "Hello {name}, we noticed you did not check in today. We hope everything is okay — please let us know the reason and whether we should expect you tomorrow.",
 
   withdrawn:
-    "Hi {name}, thanks for your time. Reach out if you ever change your mind about the {job} role at The Salad House.",
+    "Hello {name}, thank you for your time and interest in The Salad House. The application has been closed for now. Please feel free to reach out if you ever want to revisit the {job} role with us.",
 };
 
 // Render a stage-appropriate message for a candidate. Substitutes
@@ -79,8 +84,9 @@ export function whatsAppMessageForStage(
 ): string {
   const template = (status && TEMPLATES[status]) || GENERIC_TEMPLATE;
 
-  // Friendly fallbacks so a missing field reads naturally — "Hi there"
-  // instead of "Hi {name}", "the role" instead of "the {job}".
+  // Friendly fallbacks so a missing field reads naturally — "Hello
+  // there" instead of "Hello {name}", "the role" instead of
+  // "the {job}".
   const name = applicant.candidate?.name?.trim() || "there";
   const job = applicant.job?.title?.trim() || "role";
 
@@ -88,4 +94,4 @@ export function whatsAppMessageForStage(
 }
 
 const GENERIC_TEMPLATE =
-  "Hi {name}, this is regarding your application for the {job} role at The Salad House.";
+  "Hello {name}, this message is regarding your application for the {job} role at The Salad House. We'll be in touch soon.";
