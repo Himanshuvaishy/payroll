@@ -248,6 +248,14 @@ export default function ApplicantDetailPage() {
                 Cancel
               </button>
             </div>
+            {alreadyJoined && (
+              <div className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                This candidate has already joined. Name / Phone / Email
+                changes also update their payroll employee record. Job
+                is locked — to move them to a different role, do it from
+                <em> /admin/employees</em>.
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <EditField label="Name" value={editName} onChange={setEditName} />
               <EditField label="Phone" value={editPhone} onChange={setEditPhone} placeholder="+91…" />
@@ -385,9 +393,12 @@ export default function ApplicantDetailPage() {
                 <div className="flex items-center gap-1.5 text-xs">
                   <button
                     onClick={openEdit}
-                    disabled={alreadyJoined}
-                    className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
-                    title={alreadyJoined ? "Onboarded — edit via /admin/employees" : undefined}
+                    className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                    title={
+                      alreadyJoined
+                        ? "Edit candidate details / notes (job + status are locked once joined)"
+                        : "Edit candidate"
+                    }
                   >
                     ✏️ Edit
                   </button>
