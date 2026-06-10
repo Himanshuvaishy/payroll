@@ -71,10 +71,45 @@ const PIPELINE_STATUSES = new Set([
   "hired",
 ]);
 
+// Pipeline overview chips for the dashboard — mirrors the chip row
+// at the top of /ats/employer/pipeline. Manager (Divya) 2026-06-10:
+// "instead of recent application show this in dashboard". Each chip
+// is clickable and lands on the Pipeline filtered to that stage.
+// Order matches the pipeline page so HR's eye is trained the same
+// way across both surfaces.
+const DASHBOARD_STAGES: { value: string; label: string; pill: string }[] = [
+  { value: "all",             label: "All",             pill: "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200" },
+  { value: "applied",         label: "Applied",         pill: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300" },
+  { value: "shortlisted",     label: "Shortlisted",     pill: "bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300" },
+  { value: "trial_scheduled", label: "Trial Scheduled", pill: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300" },
+  { value: "offered",         label: "Offered",         pill: "bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300" },
+  { value: "accepted",        label: "Accepted",        pill: "bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300" },
+  { value: "hired",           label: "Hired",           pill: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300" },
+  { value: "joined",          label: "Joined",          pill: "bg-emerald-200 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200" },
+  { value: "on_hold",         label: "Onhold",          pill: "bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300" },
+  { value: "closed",          label: "Closed",          pill: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300" },
+];
+
+// "Closed" tab on the pipeline page rolls up these terminal states.
+// Mirrored here so the count chip on the dashboard matches what the
+// pipeline displays when filtered to Closed.
+const CLOSED_STATUSES_DASH = new Set([
+  "rejected",
+  "rejected_post_trial",
+  "no_show_for_trial",
+  "withdrawn",
+  "no_show",
+]);
+
 export default function AtsDashboardPage() {
   const [me, setMe] = useState<AuthMe | null>(null);
   const [stats, setStats] = useState<Stats>(EMPTY_STATS);
-  const [recent, setRecent] = useState<Application[]>([]);
+  // Keep the full applicants array around so the Pipeline overview
+  // chips can compute per-stage counts. Each chip links to the
+  // pipeline page filtered to that stage. Manager (Divya) 2026-06-10
+  // — wanted the chip row visible on the dashboard, not just the
+  // top of the pipeline page.
+  const [allApps, setAllApps] = useState<Application[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -99,16 +134,29 @@ export default function AtsDashboardPage() {
         joined: apps.filter((a) => a.status === "joined").length,
       });
 
-      // 5 most recent applications, newest first
-      setRecent(
-        [...apps]
-          .sort((a, b) =>
-            (b.inserted_at || "").localeCompare(a.inserted_at || ""),
-          )
-          .slice(0, 5),
-      );
+      setAllApps(apps);
     });
   }, []);
+
+  // Per-stage counts for the Pipeline overview chips. Computed once
+  // per render from allApps; small enough that useMemo would be
+  // over-engineered. "all" = total, "closed" = roll-up of all
+  // terminal states (mirrors the pipeline page's Closed tab).
+  const stageCounts: Record<string, number> = {
+    all: allApps.length,
+    closed: allApps.filter((a) => CLOSED_STATUSES_DASH.has(a.status)).length,
+  };
+  for (const s of DASHBOARD_STAGES) {
+    if (s.value === "all" || s.value === "closed") continue;
+    // Treat legacy "interview" rows under "trial_scheduled" too so
+    // the count matches the pipeline page filter behaviour.
+    stageCounts[s.value] = allApps.filter((a) => {
+      if (s.value === "trial_scheduled") {
+        return a.status === "trial_scheduled" || a.status === "interview";
+      }
+      return a.status === s.value;
+    }).length;
+  }
 
   const firstName = me?.name?.split(" ")[0] || "there";
 
@@ -217,44 +265,60 @@ export default function AtsDashboardPage() {
         />
       </section>
 
-      {/* Recent applicants */}
-      {recent.length > 0 && (
+      {/* Pipeline overview — replaces the old Recent applicants list.
+          Manager (Divya) 2026-06-10: "instead of recent application
+          show this in dashboard". Mirrors the chip row at the top of
+          /ats/employer/pipeline so HR can scan the hiring funnel in
+          one glance and tap any stage to drill in. */}
+      {allApps.length > 0 && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
           <div className="flex items-baseline justify-between mb-3">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Recent applicants
+              Pipeline overview
             </h2>
             <Link
-              href="/ats/employer/applicants"
+              href="/ats/employer/pipeline"
               className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
             >
-              View all →
+              Open pipeline →
             </Link>
           </div>
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-            {recent.map((a) => {
-              const name = a.candidate?.name?.trim() || "(no name)";
-              const jobTitle = a.job?.title?.trim();
+          <div className="flex flex-wrap gap-2">
+            {DASHBOARD_STAGES.map((s) => {
+              const count = stageCounts[s.value] ?? 0;
+              // Mute the chip when the stage has zero candidates so the
+              // eye is drawn to the stages that actually have someone
+              // waiting on action.
+              const muted = count === 0;
               return (
-                <li key={a.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <Link
-                    href={`/ats/employer/applicants/${a.id}`}
-                    className="flex-1 min-w-0 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+                <Link
+                  key={s.value}
+                  href={
+                    s.value === "all"
+                      ? "/ats/employer/pipeline"
+                      : `/ats/employer/pipeline?stage=${s.value}`
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition hover:scale-[1.03] hover:shadow-sm ${
+                    muted
+                      ? "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-500"
+                      : s.pill
+                  }`}
+                  title={`${s.label}: ${count} candidate${count === 1 ? "" : "s"}`}
+                >
+                  <span>{s.label}</span>
+                  <span
+                    className={`min-w-[1.25rem] rounded-full px-1.5 text-center text-[10px] font-bold tabular-nums ${
+                      muted
+                        ? "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400"
+                        : "bg-white/70 dark:bg-black/30 text-slate-900 dark:text-slate-100"
+                    }`}
                   >
-                    <div className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
-                      {name}
-                    </div>
-                    {jobTitle && (
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {jobTitle}
-                      </div>
-                    )}
-                  </Link>
-                  <StatusPill status={a.status} />
-                </li>
+                    {count}
+                  </span>
+                </Link>
               );
             })}
-          </ul>
+          </div>
         </section>
       )}
     </div>

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { WhatsAppPhone } from "@/components/wa-phone";
 import { whatsAppMessageForStage } from "@/lib/ats-whatsapp-templates";
@@ -84,10 +85,28 @@ const CLOSED_STATUSES = new Set([
 ]);
 
 export default function PipelinePage() {
+  // useSearchParams must be used inside a Suspense boundary in
+  // Next.js App Router. Wrap the page in a Suspense fallback so
+  // landing on /pipeline?stage=trial_scheduled from the dashboard
+  // (Divya 2026-06-10) hydrates with the correct filter pre-applied.
+  return (
+    <Suspense fallback={<div className="text-sm text-slate-500">Loading…</div>}>
+      <PipelineInner />
+    </Suspense>
+  );
+}
+
+function PipelineInner() {
+  const searchParams = useSearchParams();
+  // Honour ?stage= when present so the dashboard chip links land in
+  // the filtered view. Defaults to "all" otherwise. We don't keep the
+  // URL in sync on subsequent chip clicks — the local state is enough.
+  const initialStage = searchParams?.get("stage") || "all";
+
   const [applicants, setApplicants] = useState<Applicant[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobFilter, setJobFilter] = useState("");
-  const [stageFilter, setStageFilter] = useState("all");
+  const [stageFilter, setStageFilter] = useState(initialStage);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
