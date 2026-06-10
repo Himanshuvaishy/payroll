@@ -704,17 +704,27 @@ defmodule ThnWeb.Employer.ImportController do
     {"+910" <> seq, true}
   end
 
-  # Look up by phone first (E.164 normalized by the extractor).
-  # If found → reuse the User row and update name/email if either was
-  # blank (don't overwrite real data the candidate already filled in).
-  # If not found → create a fresh candidate User.
+  # Look up by phone first (E.164 normalized by the extractor), then
+  # fall back to email. The email fallback matters when a previous
+  # import extracted a WRONG phone (Harshit Kansal 2026-06-10: OCR
+  # fabricated +919196759101; the corrected re-import extracts
+  # +919675911111, phone lookup misses, and without this fallback the
+  # create hits the email unique constraint → 422). Matching by email
+  # reuses the row AND corrects the stored phone via the overwrite
+  # patch below. If neither matches → create a fresh candidate User.
   defp find_or_create_candidate(extracted, phone) do
-    case Repo.get_by(User, phone: phone) do
+    email = normalize_email(extracted.email)
+
+    found =
+      Repo.get_by(User, phone: phone) ||
+        (email && Repo.get_by(User, email: email))
+
+    case found do
       nil ->
         attrs = %{
           phone: phone,
           name: extracted.name,
-          email: normalize_email(extracted.email),
+          email: email,
           roles: ["candidate"],
           active_role: "candidate",
           active: true
@@ -745,7 +755,16 @@ defmodule ThnWeb.Employer.ImportController do
         patch =
           %{}
           |> overwrite_if_present(:name, extracted.name)
-          |> overwrite_if_present(:email, normalize_email(extracted.email))
+          |> overwrite_if_present(:email, email)
+          # Correct the stored phone too — but only with a REAL
+          # extracted mobile, never a synthesized "+910…" placeholder
+          # (those exist only to satisfy the not-null constraint when
+          # the resume had no phone).
+          |> then(fn p ->
+            if String.match?(phone, ~r/^\+91[6-9]\d{9}$/),
+              do: Map.put(p, :phone, phone),
+              else: p
+          end)
 
         # Re-importing a resume for an inactive candidate should bring
         # them back into the pool — the employer just received their
