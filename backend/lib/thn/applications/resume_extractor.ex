@@ -320,8 +320,8 @@ defmodule Thn.Applications.ResumeExtractor do
     }
 
     {fields, source} =
-      case extract_via_gemini(text) do
-        {:ok, ai} ->
+      case extract_via_ai(text) do
+        {:ok, ai, src} ->
           merged = %{
             # LLM wins by default; heuristic fills only when the LLM left
             # the field null (rare — usually means the data wasn't in the
@@ -331,10 +331,10 @@ defmodule Thn.Applications.ResumeExtractor do
             email: ai.email || heuristic.email,
             college: ai.college || heuristic.college
           }
-          {merged, :gemini}
+          {merged, src}
 
         {:error, reason} ->
-          Logger.info("[ResumeExtractor] Gemini unavailable (#{inspect(reason)}) — using heuristic")
+          Logger.info("[ResumeExtractor] AI unavailable (#{inspect(reason)}) — using heuristic")
           {heuristic, :heuristic}
       end
 
@@ -361,15 +361,70 @@ defmodule Thn.Applications.ResumeExtractor do
     result
   end
 
-  # Ask Gemini for the 4 fields, parse the JSON it returns, validate +
+  # Ask an LLM for the 4 fields, parse the JSON it returns, validate +
   # normalize each piece. Truncate the resume to a generous 12k chars so
-  # the prompt stays well under the free-tier context window without
-  # losing the candidate's actual contact info (which is almost always
-  # in the top 1k).
-  defp extract_via_gemini(text) do
+  # the prompt stays well within context without losing the candidate's
+  # actual contact info (which is almost always in the top 1k).
+  #
+  # Provider order (Himanshu 2026-06-10, friend's funded Anthropic key):
+  #   1. Claude Haiku via Thn.Anthropic — primary. Paid, no daily caps.
+  #   2. Gemini flash-lite — fallback if the Anthropic org runs out of
+  #      credits or the API errors. Free tier, per-model daily quota.
+  #   3. (caller falls back to the regex heuristic when both fail)
+  defp extract_via_ai(text) do
+    prompt = build_extraction_prompt(text)
+
+    sys =
+      "You are a precise structured-data extractor. You always return " <>
+        "valid JSON exactly matching the requested schema, with null for " <>
+        "missing fields. Never include explanations or markdown fences."
+
+    case Thn.Anthropic.message(prompt, system: sys, max_tokens: 400) do
+      {:ok, raw} ->
+        with {:ok, parsed} <- parse_ai_json(raw, "Claude") do
+          {:ok, parsed, :claude}
+        end
+
+      {:error, reason} ->
+        Logger.info("[ResumeExtractor] Claude unavailable (#{inspect(reason)}) — trying Gemini")
+
+        # flash-lite: structured extraction is an easy task for the lite
+        # tier, and Gemini free-tier quotas are PER MODEL — separate
+        # daily pool from the Auto-Articulate button (2.5-flash).
+        case Thn.Gemini.message(prompt,
+               system: sys,
+               max_tokens: 400,
+               model: "gemini-2.5-flash-lite"
+             ) do
+          {:ok, raw} ->
+            with {:ok, parsed} <- parse_ai_json(raw, "Gemini") do
+              {:ok, parsed, :gemini}
+            end
+
+          {:error, _} = err ->
+            err
+        end
+    end
+  end
+
+  defp parse_ai_json(raw, provider) do
+    with {:ok, json_str} <- strip_json_fence(raw),
+         {:ok, decoded} <- Jason.decode(json_str) do
+      {:ok, validate_and_normalize(decoded)}
+    else
+      err ->
+        Logger.warning(
+          "[ResumeExtractor] #{provider} returned unparseable JSON: #{inspect(raw)} (#{inspect(err)})"
+        )
+
+        {:error, :bad_json}
+    end
+  end
+
+  defp build_extraction_prompt(text) do
     snippet = String.slice(text, 0, 12_000)
 
-    prompt = """
+    """
     Extract the candidate's contact details from this resume.
 
     Return ONLY a single JSON object — no markdown fences, no commentary,
@@ -406,38 +461,9 @@ defmodule Thn.Applications.ResumeExtractor do
     #{snippet}
     ---
     """
-
-    sys =
-      "You are a precise structured-data extractor. You always return " <>
-      "valid JSON exactly matching the requested schema, with null for " <>
-      "missing fields. Never include explanations or markdown fences."
-
-    # flash-lite: structured extraction is an easy task for the lite
-    # tier, and Gemini free-tier quotas are PER MODEL — this keeps
-    # resume imports on a separate (larger) daily pool than the
-    # Auto-Articulate button, which uses the default 2.5-flash.
-    # Observed 2026-06-10: 2.5-flash free tier = only 20 req/day.
-    case Thn.Gemini.message(prompt,
-           system: sys,
-           max_tokens: 400,
-           model: "gemini-2.5-flash-lite"
-         ) do
-      {:ok, raw} ->
-        with {:ok, json_str} <- strip_json_fence(raw),
-             {:ok, decoded} <- Jason.decode(json_str) do
-          {:ok, validate_and_normalize(decoded)}
-        else
-          err ->
-            Logger.warning("[ResumeExtractor] Gemini returned unparseable JSON: #{inspect(raw)} (#{inspect(err)})")
-            {:error, :bad_json}
-        end
-
-      {:error, _} = err ->
-        err
-    end
   end
 
-  # Gemini sometimes wraps JSON in ```json ... ``` despite the prompt
+  # LLMs sometimes wrap JSON in ```json ... ``` despite the prompt
   # forbidding it. Strip the fences and trim before decoding.
   defp strip_json_fence(text) do
     cleaned =
