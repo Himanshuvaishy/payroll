@@ -77,6 +77,31 @@ const STATUS_OPTIONS = [
   { value: "withdrawn", label: "Withdrawn" },
 ];
 
+// Stage priority for the Pipeline list sort — Divya 2026-06-10:
+// "Sort by applied first | trail | on hold | no show". Applied,
+// Shortlisted, Trial Scheduled sit at the top because they're the
+// active-action rows HR works on day-to-day. Hired/Joined sink to
+// mid because those are already done. Onhold + no-shows sit lower
+// because they need a decision but aren't blocking new hires.
+// Blacklisted statuses (Rejected / Withdrawn) go last — HR rarely
+// re-engages with these. Lower number = higher in the list.
+const STAGE_PRIORITY: Record<string, number> = {
+  applied: 0,
+  shortlisted: 1,
+  trial_scheduled: 2,
+  interview: 2,
+  offered: 3,
+  accepted: 4,
+  hired: 5,
+  joined: 6,
+  on_hold: 7,
+  no_show_for_trial: 8,
+  no_show: 9,
+  rejected_post_trial: 10,
+  rejected: 11,
+  withdrawn: 12,
+};
+
 // All rejection-flavoured terminal states. The "Closed" tab matches
 // any of these so admin can review every dead-end candidate in one
 // place. Legacy "no_show" + "interview" stay in the map for old DB
@@ -205,11 +230,17 @@ function PipelineInner() {
           (a.job?.title || "").toLowerCase().includes(q)
       );
     }
-    // Newest applications first — Divya's day starts with whoever
-    // applied overnight, not whoever applied 3 months ago.
-    return [...rows].sort((a, b) =>
-      (b.inserted_at || "").localeCompare(a.inserted_at || "")
-    );
+    // Stage priority first (Applied → Trial Scheduled → Onhold →
+    // No Show), newest applied second as tie-break. Divya 2026-06-10
+    // — wants the most-actionable rows at the top so HR's morning
+    // scan starts with the people who actually need a decision.
+    // Within each stage tier, newest inserted_at wins.
+    return [...rows].sort((a, b) => {
+      const pa = STAGE_PRIORITY[a.status] ?? 99;
+      const pb = STAGE_PRIORITY[b.status] ?? 99;
+      if (pa !== pb) return pa - pb;
+      return (b.inserted_at || "").localeCompare(a.inserted_at || "");
+    });
   }, [jobScoped, stageFilter, search]);
 
   async function changeStatus(id: string, status: string) {
