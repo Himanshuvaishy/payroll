@@ -1,6 +1,7 @@
 defmodule ThnWeb.Employer.ApplicantController do
   use Phoenix.Controller, formats: [:json]
   alias Thn.{Applications, Companies, Candidates}
+  alias Payroll.Repo
   alias ThnWeb.JSONHelpers
 
   def index(conn, params) do
@@ -141,6 +142,62 @@ defmodule ThnWeb.Employer.ApplicantController do
           end
         end)
     end
+  end
+
+  @doc """
+  Reassign an application to a different job within the same company.
+  Useful for candidates added through the "Other (Decide later)" bucket —
+  HR sources them first, picks the actual role later. Also covers the
+  general "I assigned the wrong job" mistake.
+
+  PUT /api/ats/employer/applicants/:id/job
+    { "job_id": "<uuid>" }
+
+  Constraints:
+    * target job must belong to the SAME company (defense vs cross-tenant)
+    * target job must exist
+    * no-op (200 OK) if it's the same job — keeps the UI's save-only-when-changed
+      flow cheap
+  """
+  def reassign_job(conn, %{"id" => id, "job_id" => job_id}) do
+    case Applications.get(id) do
+      nil ->
+        conn |> put_status(404) |> json(%{error: "not_found"})
+
+      a ->
+        guard(conn, a, fn ->
+          cond do
+            a.job_id == job_id ->
+              json(conn, %{data: JSONHelpers.application(a)})
+
+            true ->
+              case Repo.get(Thn.Jobs.Job, job_id) do
+                nil ->
+                  conn |> put_status(404) |> json(%{error: "job_not_found"})
+
+                %{company_id: target_cid} when target_cid != a.job.company_id ->
+                  conn |> put_status(403) |> json(%{error: "cross_company"})
+
+                _job ->
+                  a
+                  |> Ecto.Changeset.change(%{job_id: job_id})
+                  |> Repo.update()
+                  |> case do
+                    {:ok, updated} ->
+                      updated = Repo.preload(updated, [:job, candidate: [:profile]], force: true)
+                      json(conn, %{data: JSONHelpers.application(updated)})
+
+                    {:error, cs} ->
+                      conn |> put_status(422) |> json(%{error: "validation", details: errors(cs)})
+                  end
+              end
+          end
+        end)
+    end
+  end
+
+  def reassign_job(conn, _params) do
+    conn |> put_status(422) |> json(%{error: "job_id_required"})
   end
 
   @doc """

@@ -163,6 +163,11 @@ defmodule ThnWeb.Router do
     get "/applicants/:id", ApplicantController, :show
     put "/applicants/:id/status", ApplicantController, :update_status
     put "/applicants/:id/note", ApplicantController, :update_note
+    # Reassign an applicant to a different job within the same company.
+    # Primary use case: "Other (Decide later)" bucket — HR sources first,
+    # picks the actual role later via the Edit form's Job dropdown.
+    # Divya 2026-06-10.
+    put "/applicants/:id/job", ApplicantController, :reassign_job
     # Phase 4 Hire→Onboard handoff — see lib/payroll/ats_bridge.ex
     post "/applicants/:id/onboard", ApplicantController, :onboard
 

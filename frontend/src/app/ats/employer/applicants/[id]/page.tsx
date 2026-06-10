@@ -45,9 +45,18 @@ export default function ApplicantDetailPage() {
   const [editEmail, setEditEmail] = useState("");
   const [editStatus, setEditStatus] = useState("");
   const [editNotes, setEditNotes] = useState("");
+  const [editJobId, setEditJobId] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Jobs list for the Edit-mode Job dropdown. Lazy-loaded on first
+  // openEdit() so we don't pay a request for candidates HR never
+  // edits. Includes the "Other (Decide later)" catch-all so HR can
+  // park someone there or move them out of it.
+  // Divya 2026-06-10.
+  const [jobs, setJobs] = useState<Array<{ id: string; title: string }>>([]);
+  const [jobsLoaded, setJobsLoaded] = useState(false);
 
   // 2026-06-09 — manager-requested pipeline rename. Each entry is a
   // [enum_value, display_label] tuple so the dropdown shows the
@@ -89,6 +98,8 @@ export default function ApplicantDetailPage() {
   }, [params.id]);
 
   // When entering edit mode, seed the form fields from the current row.
+  // Also lazy-load the company's job list for the Job dropdown so HR
+  // can reassign a "Decide later" candidate to a specific role.
   function openEdit() {
     if (!applicant) return;
     setEditName(applicant.candidate?.name || "");
@@ -96,7 +107,22 @@ export default function ApplicantDetailPage() {
     setEditEmail(applicant.candidate?.email || "");
     setEditStatus(applicant.status);
     setEditNotes(applicant.notes || "");
+    setEditJobId(applicant.job?.id || "");
     setEditing(true);
+
+    if (!jobsLoaded) {
+      void api<{ data: Array<{ id: string; title: string }> }>(
+        "/ats/employer/jobs"
+      )
+        .then((r) => {
+          setJobs(r.data || []);
+          setJobsLoaded(true);
+        })
+        .catch(() => {
+          // Soft-fail: dropdown will show only the current job. HR can
+          // retry by re-opening the edit form.
+        });
+    }
   }
 
   // Save: parallelize candidate-patch + status-change + notes-change
@@ -139,6 +165,18 @@ export default function ApplicantDetailPage() {
           api(`/ats/employer/applicants/${applicant.id}/note`, {
             method: "PUT",
             body: { notes: editNotes },
+          })
+        );
+      }
+
+      // Job reassignment — only if HR picked a different job in the
+      // dropdown (mainly used to move "Other (Decide later)" candidates
+      // to the real role once decided).
+      if (editJobId && editJobId !== (applicant.job?.id || "")) {
+        requests.push(
+          api(`/ats/employer/applicants/${applicant.id}/job`, {
+            method: "PUT",
+            body: { job_id: editJobId },
           })
         );
       }
@@ -214,6 +252,41 @@ export default function ApplicantDetailPage() {
               <EditField label="Name" value={editName} onChange={setEditName} />
               <EditField label="Phone" value={editPhone} onChange={setEditPhone} placeholder="+91…" />
               <EditField label="Email" value={editEmail} onChange={setEditEmail} type="email" span2 />
+              {/* Job — lets HR reassign the applicant to a different
+                  role. Main use case: candidates added via "Other
+                  (Decide later)" bucket from the talent pool. */}
+              <label className="block sm:col-span-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Job
+                </span>
+                <select
+                  value={editJobId}
+                  onChange={(e) => setEditJobId(e.target.value)}
+                  disabled={alreadyJoined}
+                  title={alreadyJoined ? "Cannot change job after candidate joined" : undefined}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {/* Always include the current job so the dropdown
+                      isn't blank if /jobs hasn't loaded or doesn't
+                      include this job (e.g. closed job). */}
+                  {applicant?.job?.id &&
+                    !jobs.some((j) => j.id === applicant.job?.id) && (
+                      <option value={applicant.job.id}>
+                        {applicant.job.title || "(current job)"}
+                      </option>
+                    )}
+                  {jobs.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {j.title}
+                    </option>
+                  ))}
+                </select>
+                {!jobsLoaded && (
+                  <span className="mt-1 block text-[10px] text-slate-500">
+                    Loading jobs…
+                  </span>
+                )}
+              </label>
               <label className="block sm:col-span-2">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                   Status
@@ -320,9 +393,12 @@ export default function ApplicantDetailPage() {
                   </button>
                   <button
                     onClick={() => setConfirmDelete(true)}
-                    disabled={alreadyJoined}
-                    className="rounded-md border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-2.5 py-1 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30 disabled:opacity-50"
-                    title={alreadyJoined ? "Already joined — cannot delete" : "Remove from this job's pipeline"}
+                    className="rounded-md border border-rose-300 dark:border-rose-700 bg-white dark:bg-rose-950/20 px-2.5 py-1 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30"
+                    title={
+                      alreadyJoined
+                        ? "Remove from ATS pipeline — the payroll employee record stays"
+                        : "Remove from this job's pipeline"
+                    }
                   >
                     🗑 Delete
                   </button>
@@ -410,7 +486,10 @@ export default function ApplicantDetailPage() {
 
       {/* Delete-confirm overlay. Soft-delete: flips status to
           "withdrawn" so the row drops off active lists but stays
-          for audit. */}
+          for audit. Joined candidates can also be removed from the
+          ATS pipeline here — their payroll employee record is
+          untouched (lives in /admin/employees, not in the ATS row).
+          Divya 2026-06-10. */}
       {confirmDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
@@ -423,6 +502,15 @@ export default function ApplicantDetailPage() {
               will disappear from active lists. The record stays for audit
               and can be reactivated by changing status back.
             </p>
+            {alreadyJoined && (
+              <p className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                <strong>Note:</strong> this candidate has already joined.
+                Removing them here only cleans up the ATS pipeline — their
+                payroll employee record stays intact in{" "}
+                <em>/admin/employees</em>. Use that page if you also need to
+                resign / archive the employee.
+              </p>
+            )}
             <div className="flex justify-end gap-2 pt-1">
               <button
                 onClick={() => setConfirmDelete(false)}
