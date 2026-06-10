@@ -301,8 +301,13 @@ defmodule ThnWeb.Employer.ApplicantController do
 
   DELETE /api/ats/employer/applicants/:id
   """
-  def delete(conn, %{"id" => id}) do
+  def delete(conn, %{"id" => id} = params) do
     user = Guardian.Plug.current_resource(conn)
+    # ?mode=permanent → hard-delete (no trace in Previous applications).
+    # Default stays the soft withdraw so accidental deletes are
+    # recoverable. Divya 2026-06-10: multiple statuses of the same
+    # candidate look messy after demo/test imports.
+    permanent? = params["mode"] == "permanent"
 
     case Applications.get(id) do
       nil ->
@@ -310,13 +315,23 @@ defmodule ThnWeb.Employer.ApplicantController do
 
       a ->
         guard(conn, a, fn ->
-          case Applications.update_status(a, "withdrawn", user.id) do
-            {:ok, _} -> json(conn, %{data: %{id: a.id, status: "withdrawn"}})
+          if permanent? do
+            case Applications.hard_delete(a) do
+              {:ok, _} ->
+                json(conn, %{data: %{id: a.id, deleted: true}})
 
-            {:error, cs} ->
-              conn
-              |> put_status(422)
-              |> json(%{error: "validation", details: errors(cs)})
+              {:error, _} ->
+                conn |> put_status(422) |> json(%{error: "could_not_delete"})
+            end
+          else
+            case Applications.update_status(a, "withdrawn", user.id) do
+              {:ok, _} -> json(conn, %{data: %{id: a.id, status: "withdrawn"}})
+
+              {:error, cs} ->
+                conn
+                |> put_status(422)
+                |> json(%{error: "validation", details: errors(cs)})
+            end
           end
         end)
     end

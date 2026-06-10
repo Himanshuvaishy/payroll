@@ -192,11 +192,19 @@ export default function ApplicantDetailPage() {
     }
   }
 
-  async function deleteApplication() {
+  // permanent=false → soft remove (status=withdrawn, stays in the
+  // candidate's history). permanent=true → hard delete: the
+  // application + its interviews/answers vanish entirely, so the
+  // candidate's "Previous applications" stays clean. Candidate
+  // profile + resume are never touched either way.
+  async function deleteApplication(permanent = false) {
     if (!applicant) return;
     setDeleting(true);
     try {
-      await api(`/ats/employer/applicants/${applicant.id}`, { method: "DELETE" });
+      await api(
+        `/ats/employer/applicants/${applicant.id}${permanent ? "?mode=permanent" : ""}`,
+        { method: "DELETE" }
+      );
       router.push("/ats/employer/applicants");
     } catch (e: unknown) {
       const err = e as { body?: { error?: string }; message?: string };
@@ -505,24 +513,33 @@ export default function ApplicantDetailPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              Remove from pipeline?
+              Remove {a.candidate?.name || "this candidate"}?
             </h3>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              {a.candidate?.name || "This candidate"} will be marked{" "}
-              <strong>withdrawn</strong> for the job &quot;{a.job?.title}&quot; and
-              will disappear from active lists. The record stays for audit
-              and can be reactivated by changing status back.
-            </p>
+            <div className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
+              <p>
+                <strong className="text-slate-800 dark:text-slate-200">Mark withdrawn</strong>{" "}
+                — drops off active lists but stays in the candidate&apos;s
+                history (&quot;Previous applications&quot;). Reversible by
+                changing status back.
+              </p>
+              <p>
+                <strong className="text-rose-700 dark:text-rose-400">Delete permanently</strong>{" "}
+                — erases this application + its interviews completely. No
+                trace in history. Use for demo/test imports or true
+                mistakes. The candidate&apos;s profile and resume stay in
+                the system.
+              </p>
+            </div>
             {alreadyJoined && (
               <p className="rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
                 <strong>Note:</strong> this candidate has already joined.
-                Removing them here only cleans up the ATS pipeline — their
+                Either option only cleans up the ATS pipeline — their
                 payroll employee record stays intact in{" "}
                 <em>/admin/employees</em>. Use that page if you also need to
                 resign / archive the employee.
               </p>
             )}
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
               <button
                 onClick={() => setConfirmDelete(false)}
                 disabled={deleting}
@@ -531,11 +548,18 @@ export default function ApplicantDetailPage() {
                 Cancel
               </button>
               <button
-                onClick={deleteApplication}
+                onClick={() => deleteApplication(false)}
                 disabled={deleting}
-                className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-60"
+                className="rounded-lg border border-slate-400 dark:border-slate-500 bg-slate-100 dark:bg-slate-800 px-4 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60"
               >
-                {deleting ? "Removing…" : "Remove"}
+                {deleting ? "Working…" : "Mark withdrawn"}
+              </button>
+              <button
+                onClick={() => deleteApplication(true)}
+                disabled={deleting}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-60"
+              >
+                {deleting ? "Working…" : "Delete permanently"}
               </button>
             </div>
           </div>

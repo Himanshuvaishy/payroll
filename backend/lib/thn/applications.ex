@@ -183,6 +183,29 @@ defmodule Thn.Applications do
     |> Repo.update()
   end
 
+  @doc """
+  Hard-delete an application + its dependents (answers, interviews).
+  No audit trail remains — the row vanishes from "Previous applications
+  by this candidate" entirely. Used by HR for demo/test cleanups and
+  true mistakes; the default Remove flow stays soft (status=withdrawn).
+  The candidate User / profile / resume are NOT touched — only the
+  job-application link. Divya 2026-06-10.
+  """
+  def hard_delete(%Application{} = a) do
+    Repo.transaction(fn ->
+      from(ans in ApplicationAnswer, where: ans.application_id == ^a.id)
+      |> Repo.delete_all()
+
+      from(iv in Thn.Interviews.Interview, where: iv.application_id == ^a.id)
+      |> Repo.delete_all()
+
+      case Repo.delete(a) do
+        {:ok, deleted} -> deleted
+        {:error, cs} -> Repo.rollback(cs)
+      end
+    end)
+  end
+
   # Revised 2026-06-09 — no-show no longer auto-blacklists. Manager
   # changed the rule: the candidate CAN re-apply, but the admin
   # should see prior trial outcomes in the applicant detail so they
