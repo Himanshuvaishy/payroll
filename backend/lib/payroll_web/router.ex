@@ -233,6 +233,11 @@ defmodule PayrollWeb.Router do
     # Payroll.HR.shift_for_date/2.
     post "/employees/:id/shift-override", EmployeeController, :set_shift_override
     delete "/employees/:id/shift-override", EmployeeController, :clear_shift_override
+    # Per-employee feature toggles (Amigo PayRoll / Task Manager / Recipe
+    # Calculator). Surgical endpoint so HR (Om) can flip toggles across
+    # teams without admin rights on the full employee record.
+    # Divya 2026-06-10.
+    put "/employees/:id/tool-access", EmployeeController, :update_tool_access
 
     # Admin invitation management
     get "/invitations", InvitationController, :index

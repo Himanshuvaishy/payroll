@@ -79,35 +79,47 @@ defmodule PayrollWeb.ReimbursementController do
         conn |> put_status(:unprocessable_entity) |> json(%{error: "no_employee_record"})
 
       emp ->
-        attrs =
-          %{
-            "employee_id" => emp.id,
-            "reimbursement_type_id" => parse_int(params["reimbursement_type_id"]),
-            "category" => params["category"],
-            "amount" => params["amount"],
-            "description" => params["description"],
-            "expense_date" => params["expense_date"],
-            "details" => parse_details(params["details"])
-          }
-          |> Enum.reject(fn {_k, v} -> is_nil(v) end)
-          |> Map.new()
+        # Bill attachment is MANDATORY — Divya 2026-06-10. Frontend guards
+        # this too but keep the server-side check so direct API calls
+        # can't bypass it. Defense in depth.
+        if attachment_count(params["attachments"]) == 0 do
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{
+            error: "bill_required",
+            message: "Please attach at least one bill / receipt for the expense."
+          })
+        else
+          attrs =
+            %{
+              "employee_id" => emp.id,
+              "reimbursement_type_id" => parse_int(params["reimbursement_type_id"]),
+              "category" => params["category"],
+              "amount" => params["amount"],
+              "description" => params["description"],
+              "expense_date" => params["expense_date"],
+              "details" => parse_details(params["details"])
+            }
+            |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+            |> Map.new()
 
-        case Reimbursements.create_claim(scope, attrs) do
-          {:ok, c} ->
-            saved_atts = save_uploads(scope, c, params["attachments"])
+          case Reimbursements.create_claim(scope, attrs) do
+            {:ok, c} ->
+              saved_atts = save_uploads(scope, c, params["attachments"])
 
-            full = Reimbursements.get_claim(scope, c.id) || Repo.preload(c, [employee: :user])
-            spawn_notify_reimbursement(scope, full)
+              full = Reimbursements.get_claim(scope, c.id) || Repo.preload(c, [employee: :user])
+              spawn_notify_reimbursement(scope, full)
 
-            conn
-            |> put_status(:created)
-            |> json(%{
-              data: render_claim(full),
-              attachment_errors: Enum.filter(saved_atts, &match?({:error, _}, &1)) |> Enum.map(fn {:error, e} -> e end)
-            })
+              conn
+              |> put_status(:created)
+              |> json(%{
+                data: render_claim(full),
+                attachment_errors: Enum.filter(saved_atts, &match?({:error, _}, &1)) |> Enum.map(fn {:error, e} -> e end)
+              })
 
-          {:error, cs} ->
-            conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+            {:error, cs} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+          end
         end
     end
   end
@@ -162,10 +174,20 @@ defmodule PayrollWeb.ReimbursementController do
   end
 
   def approve(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
-    else
-      do_transition(conn, scope, id, "approved", %{})
+    cond do
+      not Scope.admin?(scope) ->
+        conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+
+      not claim_has_attachment?(scope, id) ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "bill_required",
+          message: "Cannot approve: the employee has not uploaded a bill / receipt."
+        })
+
+      true ->
+        do_transition(conn, scope, id, "approved", %{})
     end
   end
 
@@ -178,10 +200,30 @@ defmodule PayrollWeb.ReimbursementController do
   end
 
   def pay(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
-    else
-      do_transition(conn, scope, id, "paid", %{})
+    cond do
+      not Scope.admin?(scope) ->
+        conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+
+      not claim_has_attachment?(scope, id) ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{
+          error: "bill_required",
+          message: "Cannot mark paid: the employee has not uploaded a bill / receipt."
+        })
+
+      true ->
+        do_transition(conn, scope, id, "paid", %{})
+    end
+  end
+
+  # True iff the claim has at least one attachment row. Returns false on
+  # not-found so the downstream do_transition returns the canonical 404.
+  defp claim_has_attachment?(scope, id) do
+    case Reimbursements.get_claim(scope, id) do
+      nil -> true
+      %{attachments: atts} when is_list(atts) -> atts != []
+      _ -> false
     end
   end
 
@@ -428,6 +470,21 @@ defmodule PayrollWeb.ReimbursementController do
   # ---------------------------------------------------------------------
   # Attachments (multipart) and notifications
   # ---------------------------------------------------------------------
+
+  # Count the actual file attachments in the params, regardless of which
+  # multipart shape Phoenix decoded them into (single Plug.Upload, list, or
+  # indexed map). 0 = no bill attached → reject the claim.
+  defp attachment_count(nil), do: 0
+  defp attachment_count(%Plug.Upload{}), do: 1
+  defp attachment_count(list) when is_list(list), do: Enum.count(list, &match?(%Plug.Upload{}, &1))
+
+  defp attachment_count(%{} = m) do
+    m
+    |> Map.values()
+    |> Enum.count(&match?(%Plug.Upload{}, &1))
+  end
+
+  defp attachment_count(_), do: 0
 
   defp save_uploads(_scope, _claim, nil), do: []
 

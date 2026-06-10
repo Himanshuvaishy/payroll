@@ -798,6 +798,48 @@ defmodule PayrollWeb.EmployeeController do
     end
   end
 
+  # PUT /employees/:id/tool-access — surgical endpoint for flipping the
+  # per-employee feature toggles (Amigo PayRoll / Task Manager / Recipe
+  # Calculator). Gated on viewer?/1 (admin OR hr) so Om can update access
+  # across kitchen + tech + admin teams without unlocking the rest of the
+  # employee record. Divya 2026-06-10.
+  @tool_access_keys ~w(amigo_payroll task_manager recipe_calculator)
+
+  def update_tool_access(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+    else
+      emp = HR.get_employee!(scope, id)
+
+      raw =
+        case params["tool_access"] do
+          %{} = m -> m
+          _ -> %{}
+        end
+
+      # Whitelist keys + coerce to bool. Anything else is dropped silently
+      # so a malformed body can't write garbage into the jsonb column.
+      next_access =
+        Enum.reduce(@tool_access_keys, %{}, fn key, acc ->
+          case Map.get(raw, key) do
+            v when is_boolean(v) -> Map.put(acc, key, v)
+            "true" -> Map.put(acc, key, true)
+            "false" -> Map.put(acc, key, false)
+            _ -> Map.put(acc, key, Map.get(emp.tool_access || %{}, key, false))
+          end
+        end)
+
+      case HR.update_employee(scope, emp, %{"tool_access" => next_access}) do
+        {:ok, updated} ->
+          updated = Repo.preload(updated, [:user, :department, :designation, :manager], force: true)
+          json(conn, %{data: render_employee(updated)})
+
+        {:error, cs} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{errors: changeset_errors(cs)})
+      end
+    end
+  end
+
   # Find-or-create a Department by name within the company; merge its id
   # into `attrs`. Empty / nil name clears the assignment (sets to nil).
   defp maybe_resolve_department(attrs, nil, _scope), do: attrs

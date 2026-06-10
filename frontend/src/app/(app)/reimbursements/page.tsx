@@ -1926,12 +1926,24 @@ function NewClaimForm({
 
       <div>
         <span className="text-xs text-slate-600 dark:text-slate-400">
-          Supporting images or documents (maximum 5 MB each){" "}
+          Upload bill / receipt (maximum 5 MB each){" "}
           <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
-        <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-indigo-300 bg-indigo-50/40 px-4 py-3 text-sm text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50">
-          <span aria-hidden>📤</span>
-          <span>Choose file(s)…</span>
+        <label
+          className={`mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-3 text-sm transition ${
+            files.length === 0
+              ? "border-rose-300 bg-rose-50/60 text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:bg-rose-950/30 dark:text-rose-300"
+              : "border-emerald-300 bg-emerald-50/60 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"
+          }`}
+        >
+          <span aria-hidden>{files.length === 0 ? "📤" : "✓"}</span>
+          <span>
+            {files.length === 0
+              ? "Choose bill / receipt (required)"
+              : files.length === 1
+                ? "1 bill attached — change?"
+                : `${files.length} bills attached — change?`}
+          </span>
           <input
             type="file"
             multiple
@@ -1940,6 +1952,11 @@ function NewClaimForm({
             className="hidden"
           />
         </label>
+        {files.length === 0 && (
+          <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+            A bill or receipt is required — the claim can&apos;t be settled without it.
+          </p>
+        )}
         {files.length > 0 && (
           <ul className="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-300">
             {files.map((f, i) => (
@@ -1971,8 +1988,15 @@ function NewClaimForm({
 
       <div>
         <button
-          disabled={busy}
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+          disabled={busy || files.length === 0}
+          title={
+            files.length === 0
+              ? "Attach a bill / receipt first"
+              : busy
+                ? "Submitting…"
+                : "Submit claim"
+          }
+          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {busy ? "Submitting…" : "Request Reimbursement"}
         </button>

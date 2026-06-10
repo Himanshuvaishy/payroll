@@ -1660,7 +1660,10 @@ function ToolAccessSection({
 
     const nextAccess = { ...access, [key]: nextValue };
     try {
-      await api<Employee>(`/employees/${employeeId}`, {
+      // Surgical endpoint — gated on viewer? (admin OR hr) so Om can flip
+      // these toggles too. The catch-all PUT /employees/:id is admin-only.
+      // Divya 2026-06-10.
+      await api<{ data: Employee }>(`/employees/${employeeId}/tool-access`, {
         method: "PUT",
         body: { tool_access: nextAccess },
       });
