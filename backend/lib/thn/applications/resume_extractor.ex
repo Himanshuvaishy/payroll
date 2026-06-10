@@ -215,15 +215,21 @@ defmodule Thn.Applications.ResumeExtractor do
   # OCR pipeline for image-only PDFs: rasterize each page to a PNG via
   # pdftoppm, then run tesseract on each PNG and concatenate. Capped
   # at 5 pages because resumes are typically 1-3 and we don't want a
-  # malicious 200-page PDF to consume the CPU. -r 200 = 200 DPI, the
-  # sweet spot between OCR accuracy and runtime for typed resumes.
+  # malicious 200-page PDF to consume the CPU.
+  #
+  # -r 300 = 300 DPI. Was 200, but 200 mangles thin digit glyphs:
+  # Harshit Kansal 2026-06-10 — his "+91-9675911111" OCR'd as
+  # "+91-96759101" (two of the five trailing 1s merged away), and the
+  # phone regex then glued the country code on to fabricate a wrong
+  # number. At 300 DPI tesseract reads the same line perfectly.
+  # ~2x CPU per page, acceptable for <=5 pages.
   defp ocr_pdf(pdf_path) do
     work_dir = Path.join(System.tmp_dir!(), "ocr-#{System.unique_integer([:positive])}")
     File.mkdir_p!(work_dir)
     prefix = Path.join(work_dir, "page")
 
     try do
-      case System.cmd("pdftoppm", ["-png", "-r", "200", "-l", "5", pdf_path, prefix],
+      case System.cmd("pdftoppm", ["-png", "-r", "300", "-l", "5", pdf_path, prefix],
              stderr_to_stdout: true) do
         {_, 0} ->
           pngs = Path.wildcard(prefix <> "-*.png") |> Enum.sort()
@@ -383,6 +389,9 @@ defmodule Thn.Applications.ResumeExtractor do
       number, NOT a reference's number, NOT a college coordinator's
       number, NOT a landline. If the resume lists multiple phones,
       pick the one closest to the candidate's name in the header.
+      If the visible number has FEWER than 10 digits after the country
+      code (OCR sometimes drops digits), return null — NEVER merge the
+      country code into the number, never pad, never guess digits.
 
     - "email": the candidate's primary personal email. NOT a reference's
       email. NOT a college / company HR email. Lowercase.
@@ -403,7 +412,16 @@ defmodule Thn.Applications.ResumeExtractor do
       "valid JSON exactly matching the requested schema, with null for " <>
       "missing fields. Never include explanations or markdown fences."
 
-    case Thn.Gemini.message(prompt, system: sys, max_tokens: 400) do
+    # flash-lite: structured extraction is an easy task for the lite
+    # tier, and Gemini free-tier quotas are PER MODEL — this keeps
+    # resume imports on a separate (larger) daily pool than the
+    # Auto-Articulate button, which uses the default 2.5-flash.
+    # Observed 2026-06-10: 2.5-flash free tier = only 20 req/day.
+    case Thn.Gemini.message(prompt,
+           system: sys,
+           max_tokens: 400,
+           model: "gemini-2.5-flash-lite"
+         ) do
       {:ok, raw} ->
         with {:ok, json_str} <- strip_json_fence(raw),
              {:ok, decoded} <- Jason.decode(json_str) do
@@ -472,13 +490,24 @@ defmodule Thn.Applications.ResumeExtractor do
   defp normalize_phone(""), do: nil
 
   defp normalize_phone(p) when is_binary(p) do
+    # Explicit country-code marker in the raw string ("+91" or a
+    # leading "91-"/"91 "). When present, the subscriber number must
+    # be a FULL 10 digits — total 12 with the code. A 10-digit total
+    # alongside an explicit "+91" means OCR/LLM dropped subscriber
+    # digits; reinterpreting code+8-digits as a bare mobile fabricates
+    # a number (Harshit Kansal 2026-06-10).
+    has_cc = String.contains?(p, "+91") or String.match?(p, ~r/^\s*91[\s\-]/)
     digits = String.replace(p, ~r/[^\d]/, "")
 
     cond do
-      # +91 prefixed
+      # +91 prefixed, complete
       String.starts_with?(digits, "91") and String.length(digits) == 12 ->
         ten = String.slice(digits, 2, 10)
         if String.match?(ten, ~r/^[6-9]\d{9}$/), do: "+91" <> ten, else: nil
+
+      # explicit country code but wrong total length → incomplete number
+      has_cc ->
+        nil
 
       # bare 10-digit
       String.length(digits) == 10 and String.match?(digits, ~r/^[6-9]\d{9}$/) ->
@@ -533,13 +562,31 @@ defmodule Thn.Applications.ResumeExtractor do
   #   (+91) 98765-43210
   # Strategy: collapse all whitespace/dash/paren noise from the text,
   # then match the country-code + 10-digit body. Only Indian mobile
-  # numbers (10 digits starting 6/7/8/9) are accepted.
+  # numbers (10 digits starting 6/9/8/7) are accepted.
+  #
+  # COUNTRY-CODE GLUING GUARD (Harshit Kansal 2026-06-10): when OCR
+  # drops digits from the subscriber number (e.g. "+91-96759101" — only
+  # 8 digits), a naive regex backtracks and reuses the country code's
+  # "91" as the first two subscriber digits, fabricating "9196759101".
+  # So: when a 91 prefix is present, require a FULL 10-digit body after
+  # it; when falling back to a bare scan, first strip "+91" tokens so
+  # their digits can't be absorbed into the window, and reject digit
+  # runs longer than 10 (Aadhaar numbers, concatenated numbers).
   defp extract_phone(text) do
     cleaned = String.replace(text, ~r/[\s\-()]+/, "")
 
-    case Regex.run(~r/(?:\+?91)?([6-9]\d{9})/, cleaned) do
-      [_, ten] -> "+91" <> ten
-      _ -> nil
+    case Regex.run(~r/\+?91([6-9]\d{9})(?!\d)/, cleaned) do
+      [_, ten] ->
+        "+91" <> ten
+
+      _ ->
+        cleaned
+        |> String.replace("+91", "#")
+        |> then(&Regex.run(~r/(?<!\d)([6-9]\d{9})(?!\d)/, &1))
+        |> case do
+          [_, ten] -> "+91" <> ten
+          _ -> nil
+        end
     end
   end
 
