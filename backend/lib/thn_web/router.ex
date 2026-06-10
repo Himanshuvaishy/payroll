@@ -153,6 +153,11 @@ defmodule ThnWeb.Router do
     # Body: %{"job_id" => "<uuid>"}. Creates the Application row,
     # candidate drops off the talent-pool list + appears in Applicants.
     post "/talent-pool/:id/add-to-job", ImportController, :add_to_job
+    # "Other / Decide later" bucket — auto-creates a catch-all draft
+    # job per company and adds the candidate to it. For when HR wants
+    # to source the candidate but hasn't decided on the specific
+    # role yet. Divya 2026-06-10.
+    post "/talent-pool/:id/add-to-other", ImportController, :add_to_other
     # NOTE: more-specific routes BEFORE :id catch-all
     get "/applicants/preview-employee-code", ApplicantController, :preview_employee_code
     get "/applicants/:id", ApplicantController, :show

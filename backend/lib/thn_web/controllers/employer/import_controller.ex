@@ -412,6 +412,75 @@ defmodule ThnWeb.Employer.ImportController do
 
   def add_to_job(conn, _), do: conn |> put_status(400) |> json(%{error: "job_id_required"})
 
+  # ---------------------------------------------------------------
+  # POST /api/ats/employer/talent-pool/:id/add-to-other
+  #
+  # Adds the candidate to an auto-managed "Other (Decide later)"
+  # catch-all job per company. Useful when HR wants to source the
+  # candidate but hasn't decided which specific role yet — the row
+  # still shows up in Pipeline + Applicants so it doesn't get
+  # forgotten in the talent pool. Divya 2026-06-10.
+  #
+  # The Other job is created lazily on first use (one per company,
+  # status="draft" so it doesn't appear on the public job board) and
+  # reused thereafter. Title matches are scoped by company_id, so
+  # different companies get their own Other bucket.
+  # ---------------------------------------------------------------
+  @other_job_title "Other (Decide later)"
+
+  def add_to_other(conn, %{"id" => candidate_id}) do
+    with %{} = company <- current_company(conn) || :no_company,
+         %User{} = candidate <- Repo.get(User, candidate_id),
+         true <- "candidate" in (candidate.roles || []),
+         {:ok, job} <- ensure_other_job(company.id),
+         {:ok, app} <- do_add_to_job(candidate, job) do
+      json(conn, %{
+        data: %{application_id: app.id, job_id: job.id, candidate_id: candidate.id}
+      })
+    else
+      :no_company ->
+        conn |> put_status(403) |> json(%{error: "no_employer_company"})
+
+      nil ->
+        conn |> put_status(404) |> json(%{error: "candidate_not_found"})
+
+      false ->
+        conn |> put_status(422) |> json(%{error: "not_a_candidate"})
+
+      {:error, :already_applied} ->
+        conn
+        |> put_status(409)
+        |> json(%{
+          error: "already_applied",
+          message: "This candidate is already on the Other bucket pipeline."
+        })
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        conn |> put_status(422) |> json(%{errors: traverse(cs)})
+
+      {:error, reason} ->
+        conn |> put_status(422) |> json(%{error: to_string(reason)})
+    end
+  end
+
+  defp ensure_other_job(company_id) do
+    case Repo.get_by(Thn.Jobs.Job, company_id: company_id, title: @other_job_title) do
+      %Thn.Jobs.Job{} = job ->
+        {:ok, job}
+
+      nil ->
+        Thn.Jobs.create_job(%{
+          "company_id" => company_id,
+          "title" => @other_job_title,
+          "status" => "draft",
+          "description" =>
+            "Catch-all bucket for candidates whose specific role hasn't been decided yet. " <>
+              "HR can re-assign each candidate to a real job from the Pipeline once the role is clear. " <>
+              "Stays as a draft so it doesn't surface on the public job board."
+        })
+    end
+  end
+
   # Statuses considered "closed" / terminal — having one of these
   # in your past doesn't block you from re-applying. Manager (Divya)
   # 2026-06-10: "Once marked no show trail, the candidate can apply

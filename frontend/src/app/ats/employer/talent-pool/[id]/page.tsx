@@ -230,33 +230,47 @@ export default function TalentPoolDetailPage() {
     if (!pickedJob || !id) return;
     setAdding(true);
     setAddError(null);
+
+    // "Other (Decide later)" sentinel hits a dedicated endpoint that
+    // get-or-creates the per-company catch-all draft job and adds
+    // the candidate to it in one round trip. Same response shape as
+    // /add-to-job so the success branch below is unchanged.
+    const path =
+      pickedJob === "__other__"
+        ? `${apiBase}/employer/talent-pool/${id}/add-to-other`
+        : `${apiBase}/employer/talent-pool/${id}/add-to-job`;
+    const body =
+      pickedJob === "__other__"
+        ? JSON.stringify({})
+        : JSON.stringify({ job_id: pickedJob });
+
     try {
-      const r = await fetch(`${apiBase}/employer/talent-pool/${id}/add-to-job`, {
+      const r = await fetch(path, {
         method: "POST",
         headers: {
           authorization: `Bearer ${getAtsToken() || ""}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ job_id: pickedJob }),
+        body,
       });
       if (!r.ok) {
         let msg = `Couldn't add to job (HTTP ${r.status})`;
         try {
-          const body = await r.json();
-          msg = (body.message as string) || (body.error as string) || msg;
+          const errBody = await r.json();
+          msg = (errBody.message as string) || (errBody.error as string) || msg;
         } catch {
           // fall through
         }
         setAddError(msg);
         return;
       }
-      const body = (await r.json()) as {
+      const respBody = (await r.json()) as {
         data: { application_id: string; job_id: string; candidate_id: string };
       };
       // Jump straight to the application detail — that's the new
       // canonical home for this candidate now that they're a real
       // applicant.
-      router.push(`/ats/employer/applicants/${body.data.application_id}`);
+      router.push(`/ats/employer/applicants/${respBody.data.application_id}`);
     } catch (e) {
       setAddError((e as Error).message || "Couldn't add to job");
     } finally {
@@ -551,9 +565,17 @@ export default function TalentPoolDetailPage() {
                     {j.status === "draft" ? " (draft)" : ""}
                   </option>
                 ))}
+                {/* "Other / Decide later" bucket — backend lazily
+                    creates a catch-all per-company draft job the
+                    first time it's picked. Useful when HR wants to
+                    source the candidate but hasn't decided on the
+                    specific role yet. The applicant still shows up
+                    on Pipeline + Applicants (under "Other") so it
+                    doesn't get lost. Divya 2026-06-10. */}
+                <option value="__other__">🤷 Other (Decide later)</option>
                 <option value="__create_new__">➕ Create new job…</option>
               </select>
-              {jobs.length > 0 && (
+              {(jobs.length > 0 || pickedJob === "__other__") && (
                 <button
                   onClick={addToJob}
                   disabled={!pickedJob || adding}
