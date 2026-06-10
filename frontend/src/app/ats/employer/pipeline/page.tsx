@@ -16,6 +16,12 @@ type Applicant = {
   // Surfaced as a tooltip on hover (via title attr) + edited via the
   // NotesModal that opens when admin clicks the candidate name.
   notes?: string | null;
+  // True when this candidate has at least one OTHER no-show
+  // application at this company. Surfaced as an inline ⚠ chip on
+  // the Pipeline row so HR sees the history without clicking the
+  // profile. Divya 2026-06-10 — wanted the warning visible at the
+  // list level, not just on the applicant detail page.
+  has_prior_no_show?: boolean;
 };
 
 type Job = {
@@ -344,6 +350,7 @@ export default function PipelinePage() {
                             notes={a.notes}
                             onClick={() => setNotesTarget(a)}
                           />
+                          {a.has_prior_no_show && <PriorNoShowChip />}
                         </div>
                       </div>
                     </td>
@@ -411,12 +418,15 @@ export default function PipelinePage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <Link
-                      href={`/ats/employer/applicants/${a.id}`}
-                      className="font-semibold text-sm text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400"
-                    >
-                      {a.candidate?.name || "(no name)"}
-                    </Link>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Link
+                        href={`/ats/employer/applicants/${a.id}`}
+                        className="font-semibold text-sm text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400"
+                      >
+                        {a.candidate?.name || "(no name)"}
+                      </Link>
+                      {a.has_prior_no_show && <PriorNoShowChip />}
+                    </div>
                     <div className="text-xs text-slate-500 mt-0.5 truncate">
                       {a.job?.title || "—"}
                     </div>
@@ -906,6 +916,23 @@ function NameWithNotesHover({
         </div>
       )}
     </div>
+  );
+}
+
+// Amber warning chip surfaced next to the candidate's name when they
+// have at least one OTHER no-show application at this company.
+// Tooltip on hover spells out the manager's exact instruction so HR
+// doesn't have to remember the convention. Divya 2026-06-10 — "admin
+// should know his history that his trial was scheduled and he did not
+// turn up".
+function PriorNoShowChip() {
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full border border-amber-400 dark:border-amber-700 bg-amber-100 dark:bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300 whitespace-nowrap shrink-0"
+      title="This candidate previously no-showed for a trial on a different application. Review the history before scheduling another trial."
+    >
+      ⚠ Prior no-show
+    </span>
   );
 }
 

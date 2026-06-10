@@ -9,8 +9,30 @@ defmodule ThnWeb.Employer.ApplicantController do
         json(conn, %{data: []})
 
       company ->
-        list = Applications.list_for_company(company.id, status: params["status"], job_id: params["job_id"])
-        json(conn, %{data: Enum.map(list, &JSONHelpers.application/1)})
+        list =
+          Applications.list_for_company(company.id,
+            status: params["status"],
+            job_id: params["job_id"]
+          )
+
+        # Pre-compute the set of candidates with any no-show application
+        # at this company in one query so each row's has_prior_no_show
+        # flag is O(1) lookup rather than N+1. Powers the ⚠ chip on
+        # Pipeline + Applicants list views (Divya 2026-06-10).
+        no_show_ids = Applications.candidate_ids_with_no_show(company.id)
+
+        json(conn, %{
+          data:
+            Enum.map(list, fn a ->
+              has_prior =
+                a.candidate_user_id != nil and
+                  MapSet.member?(no_show_ids, a.candidate_user_id) and
+                  a.status not in ["no_show_for_trial", "no_show"]
+
+              JSONHelpers.application(a)
+              |> Map.put(:has_prior_no_show, has_prior)
+            end)
+        })
     end
   end
 

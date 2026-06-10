@@ -17,6 +17,11 @@ type Applicant = {
   candidate?: { id: string; name: string; phone: string; email?: string };
   job?: { id: string; title: string };
   inserted_at?: string;
+  // Set by backend when this candidate has another no-show
+  // application at this company. Surfaced as a ⚠ chip next to the
+  // name so HR sees the history without clicking into the profile.
+  // Divya 2026-06-10.
+  has_prior_no_show?: boolean;
 };
 
 type Job = {
@@ -245,8 +250,18 @@ function ApplicantsPageInner() {
                   className="group cursor-pointer transition hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20"
                 >
                   <td className="px-4 py-3">
-                    <div className="font-medium text-slate-900 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
-                      {a.candidate?.name || "—"}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-medium text-slate-900 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition">
+                        {a.candidate?.name || "—"}
+                      </span>
+                      {a.has_prior_no_show && (
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full border border-amber-400 dark:border-amber-700 bg-amber-100 dark:bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300 whitespace-nowrap"
+                          title="This candidate previously no-showed for a trial on a different application. Review the history before scheduling another trial."
+                        >
+                          ⚠ Prior no-show
+                        </span>
+                      )}
                     </div>
                     <div className="mt-0.5">
                       <WhatsAppPhone phone={a.candidate?.phone} />

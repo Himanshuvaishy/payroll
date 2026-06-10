@@ -197,6 +197,32 @@ defmodule Thn.Applications do
   Trial" / etc. from past attempts before deciding what to do with
   this one.
   """
+  @doc """
+  Returns a MapSet of candidate_user_ids who have at least one
+  no-show application at this company. Used by the Pipeline /
+  Applicants list views to surface a ⚠ "prior no-show" chip next
+  to the candidate's name so HR sees the history without having
+  to click into each profile. Manager (Divya) 2026-06-10 — "admin
+  should know his history that his trial was scheduled and he did
+  not turn up".
+
+  Single query — O(1) on the response building side regardless of
+  applicant count. Statuses checked: no_show_for_trial (kitchen
+  trial flow) + no_show (lateral check-in no-show).
+  """
+  def candidate_ids_with_no_show(company_id) when is_integer(company_id) do
+    from(a in Application,
+      join: j in assoc(a, :job),
+      where:
+        j.company_id == ^company_id and
+          a.status in ["no_show_for_trial", "no_show"],
+      distinct: a.candidate_user_id,
+      select: a.candidate_user_id
+    )
+    |> Repo.all()
+    |> MapSet.new()
+  end
+
   def candidate_history(%Application{} = current) do
     current = Repo.preload(current, job: [])
     company_id = current.job && current.job.company_id
