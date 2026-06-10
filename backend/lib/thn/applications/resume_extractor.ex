@@ -64,6 +64,36 @@ defmodule Thn.Applications.ResumeExtractor do
     ext = filename |> Path.extname() |> String.downcase()
 
     case extract_text(tmp_path, ext) do
+      {:ok, text, method} ->
+        fields = extract_fields(text)
+
+        # Contact-block rescue (Ravi Kumar 2026-06-10): some PDFs have a
+        # PARTIAL text layer — body paragraphs extract fine (so the
+        # meaningful_text? gate passes and OCR never runs) but the
+        # name/contact header is an image or a broken-encoding font and
+        # is simply absent from the text. Result: no phone, no email,
+        # synthetic +910… placeholder. When the text layer gave us
+        # neither contact field, re-run the page through OCR and prefer
+        # that result if it found contact info.
+        fields =
+          if method == :text_layer and ext == ".pdf" and
+               is_nil(fields.phone) and is_nil(fields.email) do
+            Logger.info("[ResumeExtractor] text layer had no phone/email — OCR rescue pass")
+
+            case ocr_pdf(tmp_path) do
+              {:ok, ocr_text} ->
+                ocr_fields = extract_fields(ocr_text)
+                if ocr_fields.phone || ocr_fields.email, do: ocr_fields, else: fields
+
+              _ ->
+                fields
+            end
+          else
+            fields
+          end
+
+        {:ok, fields}
+
       {:ok, text} ->
         {:ok, extract_fields(text)}
 
@@ -74,17 +104,24 @@ defmodule Thn.Applications.ResumeExtractor do
 
   # ---------- Text extraction (PDF / DOCX) ----------
 
+  # Returns {:ok, text, :text_layer | :ocr} for PDFs so extract/1 can
+  # tell whether an OCR rescue pass is still worth attempting (it isn't
+  # when the text already CAME from OCR).
   defp extract_text(path, ".pdf") do
     case System.cmd("pdftotext", ["-layout", "-nopgbrk", path, "-"], stderr_to_stdout: true) do
       {text, 0} ->
         if meaningful_text?(text) do
-          {:ok, text}
+          {:ok, text, :text_layer}
         else
           # pdftotext succeeded but produced almost nothing — the PDF
           # is image-based (scan, Canva-style export, screenshot CV).
           # Fall through to OCR.
           Logger.info("[ResumeExtractor] pdftotext returned empty — trying OCR")
-          ocr_pdf(path)
+
+          case ocr_pdf(path) do
+            {:ok, ocr_text} -> {:ok, ocr_text, :ocr}
+            err -> err
+          end
         end
 
       {err, _} ->
