@@ -412,36 +412,77 @@ defmodule ThnWeb.Employer.ImportController do
 
   def add_to_job(conn, _), do: conn |> put_status(400) |> json(%{error: "job_id_required"})
 
+  # Statuses considered "closed" / terminal — having one of these
+  # in your past doesn't block you from re-applying. Manager (Divya)
+  # 2026-06-10: "Once marked no show trail, the candidate can apply
+  # again but the admin should know his history."
+  @closed_statuses ~w(no_show_for_trial no_show rejected rejected_post_trial withdrawn)
+
   defp do_add_to_job(%User{} = candidate, %Thn.Jobs.Job{} = job) do
-    profile = Candidates.get_profile_by_user(candidate.id)
-    resume_snapshot = profile && profile.resume_url
+    cond do
+      has_open_application?(candidate.id, job.id) ->
+        # There's an active application for this pair already — adding
+        # another would create a real duplicate. Block. Closed apps
+        # (no-show, rejected, withdrawn) don't trip this — the
+        # candidate is "free" to apply again.
+        {:error, :already_applied}
 
-    attrs = %{
-      job_id: job.id,
-      candidate_user_id: candidate.id,
-      resume_url_snapshot: resume_snapshot,
-      status: "applied",
-      notes: "Added from talent pool by employer."
-    }
+      true ->
+        profile = Candidates.get_profile_by_user(candidate.id)
+        resume_snapshot = profile && profile.resume_url
 
-    case %Thn.Applications.Application{}
-         |> Thn.Applications.Application.changeset(attrs)
-         |> Repo.insert() do
-      {:ok, _} = ok ->
-        ok
+        # If we got here, any prior applications for this (candidate,
+        # job) pair are in @closed_statuses. Surface that in the notes
+        # so HR opening the fresh application sees the context without
+        # clicking through history. The ⚠ Prior no-show chip on
+        # Pipeline + Applicants does the at-a-glance signaling.
+        prior_count = count_prior_apps(candidate.id, job.id)
 
-      {:error, %Ecto.Changeset{errors: errors} = cs} ->
-        # Unique violation on (job_id, candidate_user_id) means the
-        # candidate is already on this pipeline. Surface a friendlier
-        # error code than "validation".
-        cond do
-          Enum.any?(errors, fn {_, {_, opts}} -> opts[:constraint] == :unique end) ->
-            {:error, :already_applied}
+        notes =
+          if prior_count > 0 do
+            "Re-added from talent pool (#{prior_count} prior application#{if prior_count > 1, do: "s"} for this job)."
+          else
+            "Added from talent pool by employer."
+          end
 
-          true ->
-            {:error, cs}
+        attrs = %{
+          job_id: job.id,
+          candidate_user_id: candidate.id,
+          resume_url_snapshot: resume_snapshot,
+          status: "applied",
+          notes: notes
+        }
+
+        case %Thn.Applications.Application{}
+             |> Thn.Applications.Application.changeset(attrs)
+             |> Repo.insert() do
+          {:ok, _} = ok -> ok
+          {:error, _} = err -> err
         end
     end
+  end
+
+  defp has_open_application?(candidate_id, job_id) do
+    import Ecto.Query
+
+    from(a in Thn.Applications.Application,
+      where:
+        a.candidate_user_id == ^candidate_id and
+          a.job_id == ^job_id and
+          a.status not in ^@closed_statuses,
+      limit: 1
+    )
+    |> Repo.exists?()
+  end
+
+  defp count_prior_apps(candidate_id, job_id) do
+    import Ecto.Query
+
+    from(a in Thn.Applications.Application,
+      where: a.candidate_user_id == ^candidate_id and a.job_id == ^job_id,
+      select: count(a.id)
+    )
+    |> Repo.one()
   end
 
   defp list_pool_for_company(_company_id, opts \\ []) do

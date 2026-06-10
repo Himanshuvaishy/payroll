@@ -68,7 +68,15 @@ defmodule Thn.Applications.Application do
     # interview feedback / reference notes / etc. and stops a careless or
     # malicious caller from bloating the row with megabytes.
     |> validate_length(:notes, max: 10_000)
-    |> unique_constraint([:job_id, :candidate_user_id])
+
+    # NOTE: (job_id, candidate_user_id) unique constraint was DROPPED
+    # in migration 20260610050000_allow_reapply_after_no_show. A
+    # candidate can have multiple applications to the same job now,
+    # provided no MORE than one is in an "open" stage at any time.
+    # The duplicate check moved to the controller (do_add_to_job/2)
+    # — see ImportController + has_open_application?/2.
+    # Divya 2026-06-10: "Once marked no show trail, the candidate
+    # can apply again."
   end
 
   def statuses, do: @statuses
