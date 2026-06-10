@@ -51,6 +51,14 @@ defmodule Thn.Applications.ResumeExtractor do
     {:ok, %{name, phone, email, college, raw_text}}
     {:error, :unsupported_type}
     {:error, :extraction_failed}
+
+  Strategy: text extraction first (pdftotext / pandoc / OCR), then field
+  extraction via Gemini if available, with the regex heuristic as a
+  fallback. The LLM nails the cases that broke regex — multi-name
+  resumes (parent phones, reference emails), section headings parsed
+  as names, "Software Engineer" as a name, two-college candidates,
+  templates from Canva / Naukri / LinkedIn. Repro: Harshit Kumar
+  2026-06-10. Per Divya 2026-06-10.
   """
   def extract(%Plug.Upload{filename: filename, path: tmp_path}) do
     ext = filename |> Path.extname() |> String.downcase()
@@ -291,21 +299,50 @@ defmodule Thn.Applications.ResumeExtractor do
 
   # ---------- Field extraction ----------
 
+  # Public entrypoint. Tries Gemini (much better accuracy on heavily
+  # templated CVs, reference-email-vs-candidate-email disambiguation,
+  # parent-phone-vs-candidate-phone, multi-college selection) and only
+  # falls back to the regex heuristic if the LLM is unavailable. Always
+  # returns the regex-derived `raw_text` field for callers (e.g. the
+  # talent-pool detail page logs first 2KB so HR can spot-check).
   def extract_fields(text) when is_binary(text) do
-    fields = %{
+    heuristic = %{
       name: extract_name(text),
       phone: extract_phone(text),
       email: extract_email(text),
-      college: extract_college(text),
-      raw_text: String.slice(text, 0, 2000)
+      college: extract_college(text)
     }
 
-    # Log every extraction so droplet logs show what we pulled out.
-    # Helps diagnose mis-extracted resumes without needing the raw file.
+    {fields, source} =
+      case extract_via_gemini(text) do
+        {:ok, ai} ->
+          merged = %{
+            # LLM wins by default; heuristic fills only when the LLM left
+            # the field null (rare — usually means the data wasn't in the
+            # resume at all).
+            name: ai.name || heuristic.name,
+            phone: ai.phone || heuristic.phone,
+            email: ai.email || heuristic.email,
+            college: ai.college || heuristic.college
+          }
+          {merged, :gemini}
+
+        {:error, reason} ->
+          Logger.info("[ResumeExtractor] Gemini unavailable (#{inspect(reason)}) — using heuristic")
+          {heuristic, :heuristic}
+      end
+
+    result = Map.put(fields, :raw_text, String.slice(text, 0, 2000))
+
+    # Log both extractions so droplet logs show where LLM and regex
+    # disagree. Lets us tune the prompt when production drifts.
     Logger.info(
-      "[ResumeExtractor] extracted: name=#{inspect(fields.name)} " <>
-        "phone=#{inspect(fields.phone)} email=#{inspect(fields.email)} " <>
-        "college=#{inspect(fields.college)}"
+      "[ResumeExtractor] source=#{source} " <>
+        "name=#{inspect(fields.name)} phone=#{inspect(fields.phone)} " <>
+        "email=#{inspect(fields.email)} college=#{inspect(fields.college)} " <>
+        "(heuristic was: name=#{inspect(heuristic.name)} " <>
+        "phone=#{inspect(heuristic.phone)} email=#{inspect(heuristic.email)} " <>
+        "college=#{inspect(heuristic.college)})"
     )
 
     if is_nil(fields.name) and is_nil(fields.phone) and is_nil(fields.email) do
@@ -315,8 +352,169 @@ defmodule Thn.Applications.ResumeExtractor do
       )
     end
 
-    fields
+    result
   end
+
+  # Ask Gemini for the 4 fields, parse the JSON it returns, validate +
+  # normalize each piece. Truncate the resume to a generous 12k chars so
+  # the prompt stays well under the free-tier context window without
+  # losing the candidate's actual contact info (which is almost always
+  # in the top 1k).
+  defp extract_via_gemini(text) do
+    snippet = String.slice(text, 0, 12_000)
+
+    prompt = """
+    Extract the candidate's contact details from this resume.
+
+    Return ONLY a single JSON object — no markdown fences, no commentary,
+    no leading text. Exact shape:
+    {"name": "...", "phone": "...", "email": "...", "college": "..."}
+
+    Rules for each field — set to null if the resume doesn't contain it.
+    DO NOT GUESS, DO NOT INFER from the filename.
+
+    - "name": the candidate's full name (the person whose resume this is).
+      NOT a section heading like "CURRICULUM VITAE" / "RESUME" / "PROFILE".
+      NOT a job title like "Software Engineer". NOT a hiring manager or
+      reference. 2-4 words, Title Case as written on the resume.
+
+    - "phone": the candidate's OWN mobile number. Format strictly as
+      +91XXXXXXXXXX (10 digits starting with 6/7/8/9). NOT a parent's
+      number, NOT a reference's number, NOT a college coordinator's
+      number, NOT a landline. If the resume lists multiple phones,
+      pick the one closest to the candidate's name in the header.
+
+    - "email": the candidate's primary personal email. NOT a reference's
+      email. NOT a college / company HR email. Lowercase.
+
+    - "college": the candidate's HIGHEST or MOST RECENT degree-granting
+      institute (e.g. "IIT Delhi", "Amity University Noida", "Delhi
+      Public School" only if no university is listed). One short phrase,
+      no surrounding sentence, no degree name.
+
+    Resume text follows:
+    ---
+    #{snippet}
+    ---
+    """
+
+    sys =
+      "You are a precise structured-data extractor. You always return " <>
+      "valid JSON exactly matching the requested schema, with null for " <>
+      "missing fields. Never include explanations or markdown fences."
+
+    case Thn.Gemini.message(prompt, system: sys, max_tokens: 400) do
+      {:ok, raw} ->
+        with {:ok, json_str} <- strip_json_fence(raw),
+             {:ok, decoded} <- Jason.decode(json_str) do
+          {:ok, validate_and_normalize(decoded)}
+        else
+          err ->
+            Logger.warning("[ResumeExtractor] Gemini returned unparseable JSON: #{inspect(raw)} (#{inspect(err)})")
+            {:error, :bad_json}
+        end
+
+      {:error, _} = err ->
+        err
+    end
+  end
+
+  # Gemini sometimes wraps JSON in ```json ... ``` despite the prompt
+  # forbidding it. Strip the fences and trim before decoding.
+  defp strip_json_fence(text) do
+    cleaned =
+      text
+      |> String.trim()
+      |> String.replace(~r/^```(?:json)?\s*/i, "")
+      |> String.replace(~r/```\s*$/, "")
+      |> String.trim()
+
+    # First {…} block — defensive against any preamble that slipped past.
+    case Regex.run(~r/\{.*\}/s, cleaned) do
+      [json] -> {:ok, json}
+      _ -> {:error, :no_json_object}
+    end
+  end
+
+  # Coerce the LLM dict to our %{name, phone, email, college} shape with
+  # each field type-checked + normalized. Same validation rules as the
+  # regex helpers below — so an LLM that hallucinates "Software Engineer"
+  # as a name still gets rejected here.
+  defp validate_and_normalize(%{} = m) do
+    %{
+      name: normalize_name(Map.get(m, "name")),
+      phone: normalize_phone(Map.get(m, "phone")),
+      email: normalize_email_value(Map.get(m, "email")),
+      college: normalize_college(Map.get(m, "college"))
+    }
+  end
+
+  defp normalize_name(nil), do: nil
+  defp normalize_name(""), do: nil
+
+  defp normalize_name(n) when is_binary(n) do
+    cleaned = n |> String.trim() |> String.replace(~r/\s+/, " ")
+    words = String.split(cleaned, ~r/\s+/, trim: true)
+    lc_words = Enum.map(words, &String.downcase/1)
+
+    cond do
+      cleaned == "" -> nil
+      String.match?(cleaned, ~r/\d/) -> nil
+      Enum.any?(lc_words, &(&1 in @name_blocklist)) -> nil
+      length(words) < 1 or length(words) > 5 -> nil
+      true -> cleaned
+    end
+  end
+
+  defp normalize_name(_), do: nil
+
+  defp normalize_phone(nil), do: nil
+  defp normalize_phone(""), do: nil
+
+  defp normalize_phone(p) when is_binary(p) do
+    digits = String.replace(p, ~r/[^\d]/, "")
+
+    cond do
+      # +91 prefixed
+      String.starts_with?(digits, "91") and String.length(digits) == 12 ->
+        ten = String.slice(digits, 2, 10)
+        if String.match?(ten, ~r/^[6-9]\d{9}$/), do: "+91" <> ten, else: nil
+
+      # bare 10-digit
+      String.length(digits) == 10 and String.match?(digits, ~r/^[6-9]\d{9}$/) ->
+        "+91" <> digits
+
+      true ->
+        nil
+    end
+  end
+
+  defp normalize_phone(_), do: nil
+
+  defp normalize_email_value(nil), do: nil
+  defp normalize_email_value(""), do: nil
+
+  defp normalize_email_value(e) when is_binary(e) do
+    trimmed = e |> String.trim() |> String.downcase()
+
+    if String.match?(trimmed, ~r/^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/),
+      do: trimmed,
+      else: nil
+  end
+
+  defp normalize_email_value(_), do: nil
+
+  defp normalize_college(nil), do: nil
+  defp normalize_college(""), do: nil
+
+  defp normalize_college(c) when is_binary(c) do
+    c |> String.trim() |> String.slice(0, 200) |> case do
+      "" -> nil
+      v -> v
+    end
+  end
+
+  defp normalize_college(_), do: nil
 
   # Email — first occurrence wins. We accept the broad RFC-ish form but
   # don't validate deliverability here; the caller can do that later.
