@@ -87,7 +87,9 @@ const DASHBOARD_STAGES: { value: string; label: string; pill: string }[] = [
   { value: "hired",           label: "Hired",           pill: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300" },
   { value: "joined",          label: "Joined",          pill: "bg-emerald-200 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200" },
   { value: "on_hold",         label: "Onhold",          pill: "bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300" },
-  { value: "closed",          label: "Closed",          pill: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300" },
+  // Same "Blacklisted" rename as the Pipeline chip row — Divya
+  // 2026-06-10. URL param stays `closed` for compat.
+  { value: "closed",          label: "Blacklisted",     pill: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300" },
 ];
 
 // "Closed" tab on the pipeline page rolls up these terminal states.
