@@ -210,13 +210,17 @@ defmodule Thn.Applications do
   applicant count. Statuses checked: no_show_for_trial (kitchen
   trial flow) + no_show (lateral check-in no-show).
   """
-  def candidate_ids_with_no_show(company_id) when is_integer(company_id) do
+  def candidate_ids_with_no_show(company_id) do
+    # company_id is a UUID (binary) in the Thn schemas, not an integer
+    # like the payroll-side employees table. The is_integer guard I
+    # had here originally was wrong and broke the Pipeline + Applicants
+    # endpoints. Removed 2026-06-10.
     from(a in Application,
       join: j in assoc(a, :job),
       where:
         j.company_id == ^company_id and
           a.status in ["no_show_for_trial", "no_show"],
-      distinct: a.candidate_user_id,
+      distinct: true,
       select: a.candidate_user_id
     )
     |> Repo.all()
