@@ -726,14 +726,26 @@ defmodule ThnWeb.Employer.ImportController do
         end
 
       %User{} = user ->
-        # Backfill name + email if they were blank — but never clobber
-        # candidate-supplied values. A WhatsApp resume drop is the
-        # employer's data, not the candidate's, so the candidate's own
-        # profile values stay authoritative.
+        # Re-import policy (Divya 2026-06-10): when the new extraction
+        # provides a non-null value, OVERWRITE the existing User field.
+        #
+        # Background: the old policy was "fill blanks only, never clobber
+        # candidate-supplied". But candidates don't actually sign up to
+        # the ATS — employers do. The only thing in user.name today is
+        # either the auto-extracted value from a PREVIOUS import or an
+        # HR manual edit. Re-importing a resume is an EXPLICIT signal
+        # that HR wants the new extraction's data — used today to verify
+        # the upgraded Gemini extractor by deleting + re-importing the
+        # candidate. The old "never clobber" rule made that verification
+        # impossible (stale wrong name persisted forever).
+        #
+        # If HR manually corrects something via the ATS Edit form AFTER
+        # an import, that correction stays — until the next re-import,
+        # which by definition supersedes it.
         patch =
           %{}
-          |> maybe_put(:name, user.name, extracted.name)
-          |> maybe_put(:email, user.email, normalize_email(extracted.email))
+          |> overwrite_if_present(:name, extracted.name)
+          |> overwrite_if_present(:email, normalize_email(extracted.email))
 
         # Re-importing a resume for an inactive candidate should bring
         # them back into the pool — the employer just received their
@@ -760,6 +772,14 @@ defmodule ThnWeb.Employer.ImportController do
   defp maybe_put(map, _key, _current, nil), do: map
   defp maybe_put(map, _key, _current, ""), do: map
   defp maybe_put(map, key, _current, new) when is_binary(new), do: Map.put(map, key, new)
+
+  # Re-import variant: overwrite the field whenever the new extraction
+  # gave us a non-null value. Used by find_or_create_candidate/2 to fix
+  # stale name/email left over from earlier bad regex extractions.
+  # Divya 2026-06-10.
+  defp overwrite_if_present(map, _key, nil), do: map
+  defp overwrite_if_present(map, _key, ""), do: map
+  defp overwrite_if_present(map, key, new) when is_binary(new), do: Map.put(map, key, new)
 
   defp normalize_email(nil), do: nil
   defp normalize_email(""), do: nil
