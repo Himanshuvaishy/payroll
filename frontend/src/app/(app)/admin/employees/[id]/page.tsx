@@ -1327,13 +1327,18 @@ export default function EmployeeDetailPage({
         })()}
       </section>
 
-      {/* Tool access — only rendered for kitchen-team employees whose
+      {/* Tool access — rendered for kitchen-team employees whose
           designation is NOT "Kitchen Support" (junior bucket has no
-          tool access by policy). Admin can flip each toggle to grant
-          / revoke access to the three off-payroll kitchen tools.
-          Per Himanshu 2026-06-09. */}
+          tool access by policy — Himanshu 2026-06-09), PLUS any
+          Kitchen Support employee whose tool_access map already has
+          toggles in it. That second clause is the per-person
+          exception path: seed the flags once in the DB (e.g. Hanif,
+          TSH-009 — Himanshu 2026-06-11) and the section shows up for
+          them without code changes, while the rest of Kitchen
+          Support stays hidden. */}
       {emp.department?.name?.toLowerCase() === "kitchen" &&
-        emp.designation?.title?.toLowerCase() !== "kitchen support" && (
+        (emp.designation?.title?.toLowerCase() !== "kitchen support" ||
+          Object.keys(emp.tool_access || {}).length > 0) && (
           <ToolAccessSection
             employeeId={emp.id}
             initial={emp.tool_access || {}}
