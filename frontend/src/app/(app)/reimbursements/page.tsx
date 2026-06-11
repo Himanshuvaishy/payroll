@@ -16,6 +16,28 @@ import { type DateRange, rangeForPreset, formatIndianDate } from "@/lib/dates";
 
 type View = "all" | "mine";
 
+// Status filter for the admin "By employee" rollup. "all" shows the
+// untouched rollup; any other value narrows rows + expanded claims.
+type StatusFilter = "all" | "pending" | "approved" | "paid" | "rejected";
+
+function countFor(r: EmployeeRollup, s: Exclude<StatusFilter, "all">): number {
+  return {
+    pending: r.pending_count,
+    approved: r.approved_count,
+    paid: r.paid_count,
+    rejected: r.rejected_count,
+  }[s];
+}
+
+function amountFor(r: EmployeeRollup, s: Exclude<StatusFilter, "all">): string | number {
+  return {
+    pending: r.pending_amount,
+    approved: r.approved_amount,
+    paid: r.paid_amount,
+    rejected: r.rejected_amount,
+  }[s];
+}
+
 // ---------------------------------------------------------------------
 // Per-category sub-field configs.
 // Keyed by the reimbursement type's `code` (the slug from the backend).
@@ -781,14 +803,100 @@ function EmployeeRollupTable({
   onCancelReject: () => void;
   onReject: (id: number, reason: string) => void;
 }) {
+  // Admin-side filters. Status narrows both the employee rows (hide
+  // anyone with 0 claims in that bucket) and the expanded claim lists;
+  // search matches employee name or code. Both are pure client-side —
+  // the rollup payload already carries per-status counts/amounts.
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [query, setQuery] = useState("");
+
+  const totals = useMemo(
+    () => ({
+      all: rollups.reduce((s, r) => s + r.total_count, 0),
+      pending: rollups.reduce((s, r) => s + r.pending_count, 0),
+      approved: rollups.reduce((s, r) => s + r.approved_count, 0),
+      paid: rollups.reduce((s, r) => s + r.paid_count, 0),
+      rejected: rollups.reduce((s, r) => s + r.rejected_count, 0),
+    }),
+    [rollups]
+  );
+
+  const visibleRollups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rollups.filter((r) => {
+      if (statusFilter !== "all" && countFor(r, statusFilter) === 0) return false;
+      if (!q) return true;
+      return (
+        (r.employee_name || "").toLowerCase().includes(q) ||
+        (r.employee_code || "").toLowerCase().includes(q)
+      );
+    });
+  }, [rollups, statusFilter, query]);
+
+  const filterClaims = (claims: Claim[]) =>
+    statusFilter === "all" ? claims : claims.filter((c) => c.status === statusFilter);
+
   return (
     <section id={id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">By employee</h2>
-        <span className="text-xs text-slate-500">{rollups.length} employee(s)</span>
+        <span className="text-xs text-slate-500">
+          {visibleRollups.length === rollups.length
+            ? `${rollups.length} employee(s)`
+            : `${visibleRollups.length} of ${rollups.length} employee(s)`}
+        </span>
       </div>
+
+      {rollups.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {(["all", "pending", "approved", "paid", "rejected"] as StatusFilter[]).map((s) => {
+              const active = statusFilter === s;
+              const palette: Record<StatusFilter, string> = {
+                all: active
+                  ? "bg-slate-700 text-white dark:bg-slate-200 dark:text-slate-900"
+                  : "bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600",
+                pending: active
+                  ? "bg-amber-500 text-white"
+                  : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900",
+                approved: active
+                  ? "bg-emerald-600 text-white"
+                  : "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-900",
+                paid: active
+                  ? "bg-indigo-600 text-white"
+                  : "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200 dark:hover:bg-indigo-900",
+                rejected: active
+                  ? "bg-rose-600 text-white"
+                  : "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-900",
+              };
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setStatusFilter(s)}
+                  className={`rounded-full px-3 py-1 text-[11px] font-medium uppercase tracking-wider transition ${palette[s]}`}
+                >
+                  {s === "all" ? "All" : s} · {totals[s]}
+                </button>
+              );
+            })}
+          </div>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search employee…"
+            className="ml-auto w-full sm:w-52 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+          />
+        </div>
+      )}
+
       {rollups.length === 0 ? (
         <p className="text-sm text-slate-600 dark:text-slate-400">No claims submitted yet.</p>
+      ) : visibleRollups.length === 0 ? (
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          No employees match this filter. Clear the search or click &quot;All&quot;.
+        </p>
       ) : (
         <>
           {/* Desktop ≥md: table layout */}
@@ -805,9 +913,14 @@ function EmployeeRollupTable({
                 </tr>
               </thead>
               <tbody>
-                {rollups.map((r) => {
+                {visibleRollups.map((r) => {
                   const isOpen = expanded[r.employee_id] !== undefined;
-                  const claims = expanded[r.employee_id];
+                  const raw = expanded[r.employee_id];
+                  const claims = Array.isArray(raw) ? filterClaims(raw) : raw;
+                  const shownCount =
+                    statusFilter === "all" ? r.total_count : countFor(r, statusFilter);
+                  const shownAmount =
+                    statusFilter === "all" ? r.total_amount : amountFor(r, statusFilter);
                   return (
                     <Fragment key={r.employee_id}>
                       <tr
@@ -826,11 +939,11 @@ function EmployeeRollupTable({
                           </div>
                         </td>
                         <td className="py-2">
-                          <RollupChips r={r} />
+                          <RollupChips r={r} only={statusFilter} />
                         </td>
-                        <td className="py-2 text-right font-medium">{r.total_count}</td>
+                        <td className="py-2 text-right font-medium">{shownCount}</td>
                         <td className="py-2 text-right font-medium">
-                          ₹{inr(r.total_amount)}
+                          ₹{inr(shownAmount)}
                         </td>
                         <td className="py-2 text-right text-sm text-slate-500">
                           {formatDate(r.last_claim_at)}
@@ -872,9 +985,14 @@ function EmployeeRollupTable({
           {/* Mobile <md: card list — same data, vertical stack so it
               never forces horizontal scroll on a phone. */}
           <ul className="md:hidden space-y-3">
-            {rollups.map((r) => {
+            {visibleRollups.map((r) => {
               const isOpen = expanded[r.employee_id] !== undefined;
-              const claims = expanded[r.employee_id];
+              const raw = expanded[r.employee_id];
+              const claims = Array.isArray(raw) ? filterClaims(raw) : raw;
+              const shownCount =
+                statusFilter === "all" ? r.total_count : countFor(r, statusFilter);
+              const shownAmount =
+                statusFilter === "all" ? r.total_amount : amountFor(r, statusFilter);
               return (
                 <li
                   key={r.employee_id}
@@ -903,15 +1021,15 @@ function EmployeeRollupTable({
                       </div>
                       <div className="text-right shrink-0">
                         <div className="text-sm font-semibold">
-                          ₹{inr(r.total_amount)}
+                          ₹{inr(shownAmount)}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {r.total_count} claim{r.total_count === 1 ? "" : "s"}
+                          {shownCount} claim{shownCount === 1 ? "" : "s"}
                         </div>
                       </div>
                     </div>
                     <div className="mt-2">
-                      <RollupChips r={r} />
+                      <RollupChips r={r} only={statusFilter} />
                     </div>
                     <div className="mt-1 text-[11px] text-slate-500">
                       Last claim: {formatDate(r.last_claim_at)}
@@ -947,13 +1065,14 @@ function EmployeeRollupTable({
   );
 }
 
-function RollupChips({ r }: { r: EmployeeRollup }) {
-  const chips: { label: string; count: number; amount: string | number; tone: string }[] = [
+function RollupChips({ r, only = "all" }: { r: EmployeeRollup; only?: StatusFilter }) {
+  let chips: { label: string; count: number; amount: string | number; tone: string }[] = [
     { label: "pending", count: r.pending_count, amount: r.pending_amount, tone: "amber" },
     { label: "approved", count: r.approved_count, amount: r.approved_amount, tone: "emerald" },
     { label: "paid", count: r.paid_count, amount: r.paid_amount, tone: "indigo" },
     { label: "rejected", count: r.rejected_count, amount: r.rejected_amount, tone: "rose" },
   ];
+  if (only !== "all") chips = chips.filter((c) => c.label === only);
   const palette: Record<string, string> = {
     amber: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
     emerald: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
