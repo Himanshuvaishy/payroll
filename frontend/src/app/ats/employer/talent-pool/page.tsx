@@ -351,7 +351,10 @@ function TalentPoolInner() {
       )}
 
       {!loading && visibleRows.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+        <>
+        {/* Desktop ≥md: table. Mobile gets the card list below — same
+            data + actions, vertical stack, no horizontal scroll. */}
+        <div className="hidden md:block overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800 text-left text-xs uppercase tracking-wider text-slate-500">
               <tr>
@@ -450,6 +453,82 @@ function TalentPoolInner() {
             </tbody>
           </table>
         </div>
+
+        {/* Mobile <md: card list */}
+        <ul className="md:hidden space-y-3">
+          {visibleRows.map((r) => (
+            <li
+              key={r.id}
+              onClick={() => router.push(`/ats/employer/talent-pool/${r.id}`)}
+              className={`cursor-pointer rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 transition hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
+                highlight === r.id ? "bg-indigo-50 dark:bg-indigo-950/30" : ""
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-slate-900 dark:text-slate-100">
+                    {r.name || <span className="italic text-slate-400">(no name)</span>}
+                  </div>
+                  <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+                    <WhatsAppPhone phone={r.phone} />
+                  </div>
+                  {r.email && (
+                    <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400 break-all">
+                      {r.email}
+                    </div>
+                  )}
+                  {r.college && (
+                    <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                      {r.college}
+                    </div>
+                  )}
+                </div>
+                <div className="text-right shrink-0">
+                  <StatusPill
+                    status={r.latest_status}
+                    job={r.latest_job_title}
+                    count={r.active_applications}
+                  />
+                  <div className="mt-1 text-[11px] text-slate-500">
+                    {new Date(r.inserted_at).toLocaleDateString("en-IN", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800 pt-2.5">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditTarget(r);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition"
+                >
+                  <span>✏️</span> Edit
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDeleteTarget(r);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition"
+                >
+                  <span>🗑️</span> Delete
+                </button>
+                <Link
+                  href={`/ats/employer/talent-pool/${r.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white transition"
+                >
+                  Open →
+                </Link>
+              </div>
+            </li>
+          ))}
+        </ul>
+        </>
       )}
 
       {/* Inline edit modal — same name/phone/email PUT as the

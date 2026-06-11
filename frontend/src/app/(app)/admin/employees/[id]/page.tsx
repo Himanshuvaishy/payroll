@@ -2697,7 +2697,7 @@ function RecentAttendanceCard({
                 <th className="pb-2">Date</th>
                 <th className="pb-2">In</th>
                 <th className="pb-2">Out</th>
-                <th className="pb-2 text-right">Hours</th>
+                <th className="pb-2 pr-5 text-right">Hours</th>
                 <th className="pb-2">Location</th>
                 <th className="pb-2">Note</th>
               </tr>
@@ -2986,7 +2986,7 @@ function RecentAttendanceCard({
                       "—"
                     )}
                   </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{fmtDuration(l.hours)}</td>
+                  <td className="py-2 pr-5 text-right tabular-nums">{fmtDuration(l.hours)}</td>
                   <td className="py-2 pr-2">
                     {l.check_in_latitude != null && l.check_in_longitude != null ? (
                       <a

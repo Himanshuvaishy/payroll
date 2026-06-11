@@ -225,7 +225,10 @@ function ApplicantsPageInner() {
           </p>
         </div>
       ) : (
-        <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+        <>
+        {/* Desktop ≥md: table. Mobile gets the card list below — same
+            data, vertical stack, no horizontal scroll on phones. */}
+        <div className="hidden md:block rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase tracking-wider text-slate-500">
               <tr>
@@ -294,6 +297,56 @@ function ApplicantsPageInner() {
             </tbody>
           </table>
         </div>
+
+        {/* Mobile <md: card list */}
+        <ul className="md:hidden space-y-3">
+          {visible.map((a) => (
+            <li
+              key={a.id}
+              onClick={() => router.push(`/ats/employer/applicants/${a.id}`)}
+              className="cursor-pointer rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 transition hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-medium text-slate-900 dark:text-slate-100">
+                      {a.candidate?.name || "—"}
+                    </span>
+                    {a.has_prior_no_show && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-400 dark:border-amber-700 bg-amber-100 dark:bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300 whitespace-nowrap">
+                        ⚠ Prior no-show
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    {a.job?.title || "—"}
+                  </div>
+                  <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+                    <WhatsAppPhone phone={a.candidate?.phone} />
+                  </div>
+                </div>
+                <Link
+                  href={`/ats/employer/applicants/${a.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="shrink-0 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Open →
+                </Link>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_BADGE[a.status] || "bg-slate-100 text-slate-700"}`}>
+                  {a.status === "joined"
+                    ? `✓ Joined · ${a.payroll_employee_code || ""}`
+                    : (STATUS_LABEL[a.status] || a.status)}
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {formatDateLong(a.inserted_at)}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+        </>
       )}
     </div>
   );
