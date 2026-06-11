@@ -39,11 +39,10 @@ export default function AtsEmployerLayout({ children }: { children: React.ReactN
   const navItems: { href: string; label: string; icon: string }[] = [
     // Dashboard removed per Himanshu 2026-06-10 (kept in git at
     // ad187d2 for re-adding later — see dashboard/page.tsx stub).
-    { href: "/ats/employer/jobs", label: "Jobs", icon: "💼" },
-    // Pipeline above Applicants per Om 2026-06-09 — kitchen HR works
-    // top-down through the active pipeline first; applicants is a
-    // broader read-only listing they hit less often.
+    // Pipeline first — it's the ATS landing page and the screen HR
+    // lives in. Himanshu 2026-06-10 "move pipeline up".
     { href: "/ats/employer/pipeline", label: "Pipeline", icon: "📋" },
+    { href: "/ats/employer/jobs", label: "Jobs", icon: "💼" },
     { href: "/ats/employer/applicants", label: "Applicants", icon: "👥" },
     { href: "/ats/employer/interviews", label: "Interviews", icon: "🎯" },
     { href: "/ats/employer/talent-pool", label: "Talent pool", icon: "🗂️" },
