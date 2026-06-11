@@ -79,6 +79,9 @@ defmodule ThnWeb.Router do
     scope "/jobs/:slug" do
       pipe_through :rate_limit_apply_started
       post "/apply-started", JobController, :apply_started
+      # Anonymous application: name+phone+email+resume, no account/OTP.
+      # Same IP rate limit as apply-started. Himanshu 2026-06-11.
+      post "/apply-public", PublicApplyController, :create
     end
 
     # Company public profile
