@@ -2819,32 +2819,23 @@ function RecentAttendanceCard({
                   );
                 }
 
-                if (l.review_status === "half_day") {
-                  const hasRealCheckIn = !!l.check_in_selfie_url;
+                // Half-day rows: only ADMIN-MARKED half-days (no real
+                // check-in, so no times to show) get the collapsed
+                // badge row. Someone who actually came in late and
+                // tapped in/out falls through to the rich row below —
+                // their real check-in, checkout, hours and map stay
+                // visible, and the Note column carries the half-day
+                // badge. Per Himanshu 2026-06-11.
+                if (l.review_status === "half_day" && !l.check_in_selfie_url) {
                   return (
                     <tr
                       key={l.id}
                       className="border-b border-slate-200/50 align-top bg-amber-50/40 dark:bg-amber-950/15"
                     >
                       <td className="py-2 pr-2">
-                        {hasRealCheckIn && l.check_in_selfie_url ? (
-                          <a
-                            href={l.check_in_selfie_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Open full size"
-                          >
-                            <img
-                              src={l.check_in_selfie_url}
-                              alt={`Selfie ${l.work_date}`}
-                              className="h-10 w-10 rounded-md object-cover ring-1 ring-amber-300 dark:ring-amber-700"
-                            />
-                          </a>
-                        ) : (
-                          <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-                            ½
-                          </span>
-                        )}
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
+                          ½
+                        </span>
                       </td>
                       <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base text-slate-700 dark:text-slate-300">
                         {formatIndianDate(l.work_date)}
@@ -2852,13 +2843,9 @@ function RecentAttendanceCard({
                       <td className="py-2 pr-2" colSpan={5}>
                         <span
                           className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300"
-                          title={
-                            hasRealCheckIn
-                              ? "Came in but auto-marked half-day (3+ hours past shift start) — see the late reason."
-                              : "Admin marked this day as half-day on /admin/attendance."
-                          }
+                          title="Admin marked this day as half-day on /admin/attendance."
                         >
-                          {hasRealCheckIn ? "Half-day (late)" : "Admin marked Half-day"}
+                          Admin marked Half-day
                         </span>
                         {l.late_reason ? (
                           <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">
@@ -2873,7 +2860,14 @@ function RecentAttendanceCard({
                 }
 
                 return (
-                <tr key={l.id} className="border-b border-slate-200/50 align-top">
+                <tr
+                  key={l.id}
+                  className={`border-b border-slate-200/50 align-top ${
+                    l.review_status === "half_day"
+                      ? "bg-amber-50/40 dark:bg-amber-950/15"
+                      : ""
+                  }`}
+                >
                   <td className="py-2 pr-2">
                     {l.check_in_selfie_url ? (
                       <a
@@ -3007,8 +3001,19 @@ function RecentAttendanceCard({
                         early-checkout reason in the same cell, stacked,
                         so the admin sees the full why-the-day-was-off
                         story in one column without expanding rows. */}
-                    {l.late_reason || l.early_checkout_reason || l.emergency_checkout_reason ? (
+                    {l.review_status === "half_day" ||
+                    l.late_reason ||
+                    l.early_checkout_reason ||
+                    l.emergency_checkout_reason ? (
                       <div className="flex flex-col gap-1">
+                        {l.review_status === "half_day" && (
+                          <span
+                            className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                            title="Came in late — auto-marked half-day (3+ hours past shift start). Times shown are the real check-in / checkout."
+                          >
+                            ½ Half-day (late)
+                          </span>
+                        )}
                         {l.late_reason && (
                           <span title={l.late_reason}>
                             {l.review_status === "pending" && (
