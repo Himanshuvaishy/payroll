@@ -12,7 +12,9 @@ import { api, setAtsToken } from "@/lib/api";
  *   1. POST /api/v1/ats/sso-handoff (uses payroll_token)
  *   2. Backend mints a Guardian JWT for the matching thn_user
  *   3. We stash it as `ats_token` in localStorage
- *   4. router.push("/ats/employer/dashboard")
+ *   4. router.push("/ats/employer/pipeline")  ← ATS landing page
+ *      (was /dashboard until 2026-06-10 — dashboard removed, stub
+ *      there now redirects here anyway)
  *
  * From then on every /api/ats/* call uses `ats_token` and every
  * /api/v1/* call uses `payroll_token`. Switching back to Payroll is a
@@ -36,7 +38,7 @@ export function ModeToggle() {
         { method: "POST" }
       );
       setAtsToken(res.token);
-      router.push("/ats/employer/dashboard");
+      router.push("/ats/employer/pipeline");
     } catch (err) {
       console.error("ATS handoff failed", err);
       alert("Couldn't open ATS — please refresh and try again.");
