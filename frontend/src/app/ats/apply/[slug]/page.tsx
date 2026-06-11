@@ -39,6 +39,13 @@ export default function ApplyPage() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Resume autofill: picking a file immediately sends it through the
+  // same AI extraction the employer import uses; name/phone/email
+  // fill in IF the candidate hasn't typed them already. Non-blocking —
+  // they can keep typing or even submit while it runs.
+  const [extracting, setExtracting] = useState(false);
+  const [autofilled, setAutofilled] = useState(false);
+
   useEffect(() => {
     if (!params?.slug) return;
     api<{ data: Job }>(`/ats/jobs/${params.slug}`, { auth: false })
@@ -58,6 +65,34 @@ export default function ApplyPage() {
     const digits = p.replace(/\D/g, "");
     const ten = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
     return ten.length === 10 && /^[6-9]/.test(ten);
+  }
+
+  async function onResumePicked(f: File | null) {
+    setResume(f);
+    setAutofilled(false);
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) return; // submit() shows the size error
+
+    setExtracting(true);
+    try {
+      const fd = new FormData();
+      fd.append("resume", f);
+      const r = await api<{
+        data: { name?: string | null; phone?: string | null; email?: string | null };
+      }>("/ats/resume-extract", { method: "POST", body: fd, auth: false });
+
+      const d = r.data || {};
+      // Fill only fields the candidate hasn't typed yet — their input
+      // always wins over the extraction.
+      if (d.name) setName((prev) => (prev.trim() ? prev : (d.name as string)));
+      if (d.phone) setPhone((prev) => (prev.trim() ? prev : (d.phone as string)));
+      if (d.email) setEmail((prev) => (prev.trim() ? prev : (d.email as string)));
+      if (d.name || d.phone || d.email) setAutofilled(true);
+    } catch {
+      // Soft-fail: candidate just fills the form manually.
+    } finally {
+      setExtracting(false);
+    }
   }
 
   async function submit(e: React.FormEvent) {
@@ -162,8 +197,47 @@ export default function ApplyPage() {
           className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4"
         >
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            Fill in your details below — no account needed.
+            Upload your resume — we&apos;ll fill in your details automatically. No
+            account needed.
           </p>
+
+          {/* Resume FIRST — picking it triggers the AI autofill below. */}
+          <div>
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Resume <span className="text-rose-500">*</span>{" "}
+              <span className="font-normal text-slate-400">(PDF or Word, max 5 MB)</span>
+            </span>
+            <label
+              className={`mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-3 text-sm transition ${
+                resume
+                  ? "border-emerald-300 bg-emerald-50/60 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"
+                  : "border-indigo-300 bg-indigo-50/40 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:bg-indigo-950/30 dark:text-indigo-300"
+              }`}
+            >
+              <span aria-hidden>{resume ? "✓" : "📄"}</span>
+              <span className="truncate">
+                {resume ? `${resume.name} — change?` : "Upload your resume"}
+              </span>
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                onChange={(e) => void onResumePicked(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+            </label>
+            {extracting && (
+              <p className="mt-1.5 flex items-center gap-1.5 text-xs text-indigo-600 dark:text-indigo-400">
+                <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent" />
+                Reading your resume to fill the form… you can keep typing.
+              </p>
+            )}
+            {!extracting && autofilled && (
+              <p className="mt-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                ✨ Details filled from your resume — please check them before
+                submitting.
+              </p>
+            )}
+          </div>
 
           <label className="block">
             <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -204,31 +278,6 @@ export default function ApplyPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
                 className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
-              />
-            </label>
-          </div>
-
-          <div>
-            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Resume <span className="text-rose-500">*</span>{" "}
-              <span className="font-normal text-slate-400">(PDF or Word, max 5 MB)</span>
-            </span>
-            <label
-              className={`mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-3 text-sm transition ${
-                resume
-                  ? "border-emerald-300 bg-emerald-50/60 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"
-                  : "border-indigo-300 bg-indigo-50/40 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:bg-indigo-950/30 dark:text-indigo-300"
-              }`}
-            >
-              <span aria-hidden>{resume ? "✓" : "📄"}</span>
-              <span className="truncate">
-                {resume ? `${resume.name} — change?` : "Upload your resume"}
-              </span>
-              <input
-                type="file"
-                accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                onChange={(e) => setResume(e.target.files?.[0] || null)}
-                className="hidden"
               />
             </label>
           </div>

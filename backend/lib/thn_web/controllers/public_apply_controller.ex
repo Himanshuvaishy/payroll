@@ -40,6 +40,36 @@ defmodule ThnWeb.PublicApplyController do
 
   @closed_statuses ~w(no_show_for_trial no_show rejected rejected_post_trial withdrawn)
 
+  @doc """
+  POST /resume-extract — anonymous helper for the public apply form:
+  candidate picks their resume FIRST, we run the same AI extraction the
+  employer import uses (Claude → Gemini → regex, OCR rescue included)
+  and return {name, phone, email} so the form auto-fills. No DB writes,
+  no candidate created — pure function. Same IP rate limit as apply.
+  Himanshu 2026-06-11.
+  """
+  def extract(conn, %{"resume" => %Plug.Upload{} = upload}) do
+    case Thn.Applications.ResumeExtractor.extract(upload) do
+      {:ok, fields} ->
+        json(conn, %{
+          data: %{
+            name: fields.name,
+            # Strip the +91 for the form's 10-digit input. nil stays nil.
+            phone: fields.phone && String.replace_prefix(fields.phone, "+91", ""),
+            email: fields.email
+          }
+        })
+
+      {:error, reason} ->
+        # Soft failure — the form just doesn't autofill.
+        conn |> put_status(422) |> json(%{error: to_string(reason)})
+    end
+  end
+
+  def extract(conn, _params) do
+    conn |> put_status(422) |> json(%{error: "resume_required"})
+  end
+
   def create(conn, %{"slug" => slug} = params) do
     name = (params["name"] || "") |> String.trim()
     phone = normalize_phone(params["phone"])

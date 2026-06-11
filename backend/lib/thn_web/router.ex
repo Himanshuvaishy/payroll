@@ -84,6 +84,14 @@ defmodule ThnWeb.Router do
       post "/apply-public", PublicApplyController, :create
     end
 
+    # Resume → {name, phone, email} extraction for the public apply
+    # form's autofill. Anonymous; costs an AI call per hit, so it sits
+    # behind the same IP rate-limit bucket as apply-started.
+    scope "/" do
+      pipe_through :rate_limit_apply_started
+      post "/resume-extract", PublicApplyController, :extract
+    end
+
     # Company public profile
     get "/companies/:slug", CompanyController, :show
   end
