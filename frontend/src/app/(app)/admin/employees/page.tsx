@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, type Employee } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
+import { AddManualForm } from "./add-manual-form";
 
 type EmployeeFilter = "active" | "kitchen" | "tech" | "ops" | "ex";
 
@@ -99,6 +100,11 @@ export default function EmployeesAdminPage() {
   const [inviting, setInviting] = useState<InviteFormState | null>(null);
   const [success, setSuccess] = useState<InviteSuccess | null>(null);
   const [busy, setBusy] = useState(false);
+  // Manual add — for employees WITHOUT their own phone (kitchen staff
+  // who mark attendance on the shared kiosk). No invite link involved;
+  // the owner/admin types their details and the employee exists
+  // immediately. Himanshu 2026-06-11.
+  const [addingManual, setAddingManual] = useState(false);
   // Which slice of employees the list is showing. "active" (default)
   // is everyone with status=active; team filters narrow further by
   // shift code; "ex" shows former employees (status != active).
@@ -365,6 +371,13 @@ export default function EmployeesAdminPage() {
           >
             👥 Teams
           </Link>
+          <button
+            onClick={() => setAddingManual(true)}
+            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+            title="For employees without their own phone — no invite link needed"
+          >
+            ✍️ Add manually
+          </button>
           <Link
             href="/admin/employees/invite"
             className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
@@ -375,6 +388,16 @@ export default function EmployeesAdminPage() {
       </div>
 
       {success && <SuccessBanner success={success} onClose={() => setSuccess(null)} />}
+
+      {addingManual && (
+        <AddManualForm
+          onClose={() => setAddingManual(false)}
+          onCreated={() => {
+            setAddingManual(false);
+            void load();
+          }}
+        />
+      )}
 
       {inviting && (
         <InviteForm

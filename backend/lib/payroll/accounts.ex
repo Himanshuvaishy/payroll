@@ -87,6 +87,18 @@ defmodule Payroll.Accounts do
     |> Repo.insert()
   end
 
+  @doc """
+  Admin-panel manual employee creation. Unlike register_user/1 this
+  allows users with NEITHER phone NOR email — display-only accounts
+  for kitchen staff who mark attendance on the shared kiosk and can't
+  receive an invite link. Himanshu 2026-06-11.
+  """
+  def register_user_by_admin(attrs) do
+    %User{}
+    |> User.admin_create_changeset(attrs)
+    |> Repo.insert()
+  end
+
   def authenticate_user(email, password) do
     user = get_user_by_email(email)
 

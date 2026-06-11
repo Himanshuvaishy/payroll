@@ -640,18 +640,24 @@ defmodule PayrollWeb.EmployeeController do
     else
       result =
         Repo.transaction(fn ->
-          email = params["email"]
+          email = presence(params["email"])
+          phone = presence(params["phone"])
 
-          # Check if a user with this email already exists in our system.
-          # If yes: they're an existing person joining this company too — reuse the user.
-          # If no:  create a brand new user account.
+          # Reuse an existing user when the email OR phone matches —
+          # they're an existing person joining this company too.
+          # Otherwise create a fresh account. register_user_by_admin
+          # allows BOTH email and phone to be absent: display-only
+          # accounts for kitchen staff without their own phone — they
+          # mark attendance on the shared kiosk and can't receive an
+          # invite link. Himanshu 2026-06-11.
           user_result =
-            case email && Accounts.get_user_by_email(email) do
+            case (email && Accounts.get_user_by_email(email)) ||
+                   (phone && Accounts.get_user_by_phone(phone)) do
               nil ->
-                Accounts.register_user(%{
+                Accounts.register_user_by_admin(%{
                   "email" => email,
                   "name" => params["name"],
-                  "phone" => params["phone"],
+                  "phone" => phone,
                   "password" => params["password"] || random_password()
                 })
 
@@ -659,21 +665,35 @@ defmodule PayrollWeb.EmployeeController do
                 {:ok, existing_user}
             end
 
+          emp_attrs =
+            %{
+              "user_id" => nil,
+              # Auto-suggest the next TSH-NNN when the form leaves the
+              # code blank — same generator the ATS Mark-as-Joined
+              # dialog previews.
+              "employee_code" =>
+                presence(params["employee_code"]) ||
+                  Payroll.AtsBridge.preview_next_employee_code(),
+              "date_of_joining" => params["date_of_joining"],
+              "date_of_birth" => params["date_of_birth"],
+              "gender" => params["gender"],
+              "pan" => params["pan"],
+              "department_id" => params["department_id"],
+              "designation_id" => params["designation_id"],
+              "manager_id" => params["manager_id"],
+              # Shift matters for the kiosk roster + snapshots/auto-absent.
+              "shift" => params["shift"]
+            }
+            # Free-text "Kitchen" / "Commis Chef" from the manual-add
+            # form resolve to find-or-create rows, same as the edit path.
+            |> maybe_resolve_department(params["department_name"], scope)
+            |> maybe_resolve_designation(params["designation_title"], scope)
+
           with {:ok, user} <- user_result,
                :ok <- ensure_not_already_employee(scope, user.id),
                {:ok, _m} <- find_or_create_membership(scope.company.id, user.id, "employee"),
                {:ok, emp} <-
-                 HR.create_employee(scope, %{
-                   "user_id" => user.id,
-                   "employee_code" => params["employee_code"],
-                   "date_of_joining" => params["date_of_joining"],
-                   "date_of_birth" => params["date_of_birth"],
-                   "gender" => params["gender"],
-                   "pan" => params["pan"],
-                   "department_id" => params["department_id"],
-                   "designation_id" => params["designation_id"],
-                   "manager_id" => params["manager_id"]
-                 }) do
+                 HR.create_employee(scope, Map.put(emp_attrs, "user_id", user.id)) do
             emp
           else
             {:error, :already_employed} ->
@@ -927,6 +947,10 @@ defmodule PayrollWeb.EmployeeController do
   end
 
   defp random_password, do: :crypto.strong_rand_bytes(12) |> Base.url_encode64(padding: false)
+
+  defp presence(nil), do: nil
+  defp presence(s) when is_binary(s), do: if(String.trim(s) == "", do: nil, else: String.trim(s))
+  defp presence(other), do: other
 
   defp render_employee(e) do
     %{

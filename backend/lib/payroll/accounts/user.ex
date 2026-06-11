@@ -88,6 +88,27 @@ defmodule Payroll.Accounts.User do
   end
 
   @doc """
+  Admin-panel MANUAL employee creation — for staff who own neither a
+  phone nor an email (kitchen team marking attendance on the shared
+  kiosk). Only name is required; the row is a "display-only" account
+  that cannot log in anywhere until an admin later fills in a phone
+  or email. Phone/email still normalize + validate when present, so
+  the same form works for employees who DO have one. Himanshu
+  2026-06-11.
+  """
+  def admin_create_changeset(user, attrs) do
+    user
+    |> cast(attrs, [:email, :password, :name, :phone])
+    |> validate_required([:name])
+    |> normalize_email()
+    |> normalize_phone()
+    |> validate_email_format()
+    |> validate_password_when_present()
+    |> unique_constraint(:email)
+    |> hash_password()
+  end
+
+  @doc """
   Permissive changeset used by admins when editing an employee's linked
   User from the admin panel. Unlike `changeset/2` this does NOT require
   email — so admins can fill in contact details for "display-only" users
