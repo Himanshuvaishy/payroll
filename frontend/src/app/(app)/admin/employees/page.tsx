@@ -374,9 +374,9 @@ export default function EmployeesAdminPage() {
           <button
             onClick={() => setAddingManual(true)}
             className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-            title="For employees without their own phone — no invite link needed"
+            title="Register a new employee directly — for staff without their own phone, no invite link needed"
           >
-            ✍️ Add manually
+            ✍️ Add new employee
           </button>
           <Link
             href="/admin/employees/invite"

@@ -110,6 +110,7 @@ class _KioskScreenState extends State<KioskScreen> {
             checkInAt: e['check_in_at'] as String?,
             checkOutAt: e['check_out_at'] as String?,
             status: e['status'] as String?,
+            source: e['source'] as String?,
           );
         }
         _statuses = map;
@@ -851,6 +852,11 @@ class _KioskScreenState extends State<KioskScreen> {
     final me = Auth.instance.me;
     return Scaffold(
       backgroundColor: context.pBg,
+      // The late/early-reason dialog pads itself above the keyboard
+      // (insetPadding + viewInsets). Without this flag the WHOLE
+      // roster grid also squeezed up every time the keyboard opened —
+      // jarring on the shared kitchen phone. Himanshu 2026-06-11.
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         backgroundColor: context.pCard,
         elevation: 0,
@@ -1176,13 +1182,24 @@ _EmpState _derivedState(_TodayStatus? s) {
   if (s == null) return _EmpState.notYet;
   switch (s.status) {
     case 'absent':
-      return _EmpState.markedAbsent;
+      // Leave-trumps-absent (Divya 2026-06-11): an "absent" produced by
+      // an APPROVED LEAVE (source == "leave") is a holiday, not a
+      // no-show — render the indigo ON LEAVE badge, not the rose
+      // override one.
+      return s.source == 'leave'
+          ? _EmpState.onLeave
+          : _EmpState.markedAbsent;
     case 'half_day':
       return _EmpState.markedHalf;
     case 'leave':
-    case 'pending_leave':
     case 'half_day_leave':
       return _EmpState.onLeave;
+    case 'pending_leave':
+    case 'pending_half_leave':
+      // Leave filed but NOT approved yet — the request may still be
+      // rejected and the employee may well turn up. Keep the card
+      // tappable like a normal not-yet check-in.
+      return _EmpState.notYet;
     default:
       // Real check-in path: status was "present" or "pending_review" or
       // "no_record". Use check_in_at / check_out_at to pick the tile.
@@ -1239,11 +1256,15 @@ class _TodayStatus {
     this.checkInAt,
     this.checkOutAt,
     this.status,
+    this.source,
   });
   final int employeeId;
   final String? checkInAt;
   final String? checkOutAt;
   final String? status;
+  // "log" | "leave" | "none" — who produced the status. "absent" with
+  // source "leave" = APPROVED LEAVE day, not a no-show.
+  final String? source;
 }
 
 // ─── Sub-widgets ─────────────────────────────────────────────────────────

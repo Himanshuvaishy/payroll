@@ -60,6 +60,11 @@ type TodayStatus = {
   check_out_at: string | null;
   // "approved" | "pending" | "half_day" | "absent" | nil
   status: string | null;
+  // "log" | "leave" | "none" — WHO produced the status. status="absent"
+  // with source="leave" means an APPROVED LEAVE day, not a no-show.
+  // Leave-trumps-absent must hold on the kiosk too (Divya 2026-06-11
+  // showed MARKED ABSENT while on approved leave).
+  source?: string | null;
 };
 
 type Step =
@@ -145,6 +150,7 @@ export default function KioskModePage() {
               check_in_at: string | null;
               check_out_at: string | null;
               status: string | null;
+              source: string | null;
             }>;
           };
         }>("/admin/attendance/roll-call"),
@@ -167,6 +173,7 @@ export default function KioskModePage() {
             check_in_at: entry.check_in_at,
             check_out_at: entry.check_out_at,
             status: entry.status,
+            source: entry.source,
           };
         }
         setStatuses(map);
@@ -418,6 +425,7 @@ function PickedView({
               <>✓ Worked {formatTime(status.check_in_at)} → {formatTime(status.check_out_at)}</>
             )}
             {state === "absent" && <>❌ Marked absent for today</>}
+            {state === "on_leave" && <>🌴 On approved leave today</>}
           </div>
         )}
 
@@ -441,6 +449,18 @@ function PickedView({
           {state === "completed" && (
             <div className="rounded-xl bg-slate-800 border border-slate-700 px-4 py-4 text-sm text-slate-300">
               ✓ Already completed today. See you tomorrow!
+            </div>
+          )}
+          {state === "on_leave" && (
+            // Approved leave — there is nothing to do at the kiosk.
+            // Deliberately NO override button here: leave-trumps-absent
+            // means this mark is the OWNER'S decision, not a mistake to
+            // self-heal. If the employee genuinely reports to work on a
+            // leave day, the admin cancels the leave from the dashboard
+            // first. Divya 2026-06-11.
+            <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/40 px-4 py-4 text-sm text-indigo-200">
+              🌴 On approved leave today — no check-in needed. Enjoy the
+              day off!
             </div>
           )}
           {state === "absent" && (
@@ -989,10 +1009,17 @@ function Avatar({
 //   checked_in → has check_in_at, no check_out_at, show Check Out
 //   completed  → has both timestamps, show "already done" message
 //   absent     → admin-marked absent, show "talk to owner"
-type EmpState = "fresh" | "checked_in" | "completed" | "absent";
+type EmpState = "fresh" | "checked_in" | "completed" | "absent" | "on_leave";
 
 function derivedState(s: TodayStatus | undefined): EmpState {
   if (!s) return "fresh";
+  // Leave-trumps-absent: status="absent" produced by an APPROVED LEAVE
+  // (source="leave") is a holiday, not a no-show. Only APPROVED leave
+  // maps here — pending leave stays tappable (the request may still be
+  // rejected and the employee may well turn up; see daily_roll_call's
+  // pending_leave note). Half-day leave also stays tappable — the
+  // employee works the other half.
+  if (s.status === "absent" && s.source === "leave") return "on_leave";
   if (s.status === "absent") return "absent";
   if (s.check_in_at && s.check_out_at) return "completed";
   if (s.check_in_at) return "checked_in";
@@ -1029,6 +1056,13 @@ function StatusBadge({
     return (
       <span className={`${base} bg-rose-500/20 text-rose-300`}>
         marked absent · tap to override
+      </span>
+    );
+  }
+  if (state === "on_leave") {
+    return (
+      <span className={`${base} bg-indigo-500/20 text-indigo-300`}>
+        🌴 on leave today
       </span>
     );
   }
