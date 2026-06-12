@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ApiError, getAtsToken } from "@/lib/api";
+import { api, ApiError, getAtsToken } from "@/lib/api";
 
 // PDFs preview natively in a new tab; .docx / .doc download by default
 // because the MIME type has no inline support in Chrome. Wrap those in
@@ -246,15 +246,19 @@ export default function ImportResumesPage() {
           stay attached to the profile; sheet rows create the candidate without a resume.
         </p>
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-500">
-          No application is created at import — candidates only become applicants once
-          you add them to a job from the{" "}
+          No application is created at file import — candidates only become applicants
+          once you add them to a job from the{" "}
           <Link
             href="/ats/employer/applicants"
             className="text-indigo-600 dark:text-indigo-400 hover:underline"
           >
             Applicants
           </Link>{" "}
-          page.
+          page. No resume on hand? Use{" "}
+          <a href="#manual-add" className="text-indigo-600 dark:text-indigo-400 hover:underline">
+            Add candidate manually
+          </a>{" "}
+          below — pick a job there and they land straight on the Pipeline.
         </p>
       </div>
 
@@ -303,6 +307,12 @@ export default function ImportResumesPage() {
           PDF · DOCX · XLSX · CSV · ODS — max 5 MB each
         </p>
       </div>
+
+      {/* Manual entry — no resume file. Walk-ins / WhatsApp-text
+          candidates get typed in here; picking a job creates the
+          Application immediately so they show on Pipeline instead of
+          parking in the talent pool. Himanshu 2026-06-12. */}
+      <ManualAddCard />
 
       {/* Action bar */}
       {files.length > 0 && (
@@ -504,6 +514,197 @@ export default function ImportResumesPage() {
         ))}
       </ul>
     </div>
+  );
+}
+
+// Manual no-resume entry. POSTs to /ats/employer/applicants/manual —
+// same find-or-create-by-phone the file imports use, plus an optional
+// job target ("other" = the Other (Decide later) bucket) that creates
+// the Application row so the candidate lands straight on Pipeline.
+function ManualAddCard() {
+  type JobOpt = { id: string; title: string; status: string };
+  type ManualResult = {
+    candidate: { id: string; name: string | null };
+    existing: boolean;
+    application: { id: string; job_id: string; job_title: string } | null;
+  };
+
+  const [jobs, setJobs] = useState<JobOpt[]>([]);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [college, setCollege] = useState("");
+  const [jobId, setJobId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<ManualResult | null>(null);
+
+  useEffect(() => {
+    api<{ data: JobOpt[] }>(`/ats/employer/jobs`)
+      .then((r) =>
+        // The auto-managed Other bucket is a draft job — it gets its
+        // own fixed option below, so keep it out of the real-job list.
+        setJobs(
+          (r.data || []).filter(
+            (j) => j.status !== "closed" && j.title !== "Other (Decide later)"
+          )
+        )
+      )
+      .catch(() => setJobs([]));
+  }, []);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    setDone(null);
+    if (!name.trim()) {
+      setErr("Name is required.");
+      return;
+    }
+    if (!phone.trim()) {
+      setErr("Phone is required.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api<{ data: ManualResult }>(`/ats/employer/applicants/manual`, {
+        method: "POST",
+        body: { name, phone, email, college, job_id: jobId },
+      });
+      setDone(r.data);
+      setName("");
+      setPhone("");
+      setEmail("");
+      setCollege("");
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.message : (e as Error).message;
+      setErr(msg || "Could not add candidate");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section
+      id="manual-add"
+      className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5"
+    >
+      <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+        ✍️ Add candidate manually (no resume)
+      </h2>
+      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+        For walk-ins or candidates who sent details over WhatsApp without a file.
+        Pick a job and they appear on the Pipeline immediately; leave it on
+        &ldquo;Talent pool only&rdquo; to just save the profile.
+      </p>
+
+      <form onSubmit={submit} className="mt-4 space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-xs text-slate-600 dark:text-slate-400">
+              Name <span className="text-rose-600 dark:text-rose-400">*</span>
+            </span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Rajat Kumar"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-600 dark:text-slate-400">
+              Phone <span className="text-rose-600 dark:text-rose-400">*</span>
+            </span>
+            <input
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="10-digit mobile"
+              inputMode="tel"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-600 dark:text-slate-400">Email</span>
+            <input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              type="email"
+              placeholder="optional"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-600 dark:text-slate-400">College</span>
+            <input
+              value={college}
+              onChange={(e) => setCollege(e.target.value)}
+              placeholder="optional"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+        </div>
+
+        <label className="block">
+          <span className="text-xs text-slate-600 dark:text-slate-400">Add to job</span>
+          <select
+            value={jobId}
+            onChange={(e) => setJobId(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none sm:w-80"
+          >
+            <option value="">Talent pool only (decide job later)</option>
+            <option value="other">Other (Decide later) — shows on Pipeline</option>
+            {jobs.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.title}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {err && (
+          <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+            {err}
+          </div>
+        )}
+
+        {done && (
+          <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300">
+            {done.application ? (
+              <>
+                ✓ {done.candidate.name || "Candidate"} added to{" "}
+                <span className="font-semibold">{done.application.job_title}</span>
+                {done.existing ? " (matched an existing profile)" : ""}.{" "}
+                <Link
+                  href="/ats/employer/pipeline"
+                  className="font-semibold underline hover:text-emerald-900 dark:hover:text-emerald-200"
+                >
+                  View on Pipeline →
+                </Link>
+              </>
+            ) : (
+              <>
+                ✓ {done.candidate.name || "Candidate"} saved to the talent pool
+                {done.existing ? " (matched an existing profile)" : ""}.{" "}
+                <Link
+                  href={`/ats/employer/talent-pool/${done.candidate.id}`}
+                  className="font-semibold underline hover:text-emerald-900 dark:hover:text-emerald-200"
+                >
+                  Open profile →
+                </Link>
+              </>
+            )}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+        >
+          {busy ? "Adding…" : "Add candidate"}
+        </button>
+      </form>
+    </section>
   );
 }
 

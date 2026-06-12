@@ -155,6 +155,12 @@ defmodule ThnWeb.Router do
     # User + Profile with the file attached. No application row created
     # (sits in talent pool until pushed to a job's pipeline).
     post "/applicants/import-resume", ImportController, :create
+    # Manual no-resume entry — walk-ins / WhatsApp-text candidates.
+    # Creates the candidate (same find-or-create-by-phone as imports)
+    # and, when job_id is given, an Application row so the person
+    # lands directly on Pipeline. job_id="other" targets the
+    # "Other (Decide later)" bucket. Himanshu 2026-06-12.
+    post "/applicants/manual", ImportController, :manual_add
     # Talent pool — list view + detail view of every imported candidate
     # that hasn't been added to a job yet. The import success card
     # links to /talent-pool/:id so HR can verify what landed.

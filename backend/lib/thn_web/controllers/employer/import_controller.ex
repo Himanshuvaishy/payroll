@@ -118,6 +118,174 @@ defmodule ThnWeb.Employer.ImportController do
     conn |> put_status(400) |> json(%{error: "file_required"})
   end
 
+  @doc """
+  POST /api/ats/employer/applicants/manual
+  Body: %{
+    "name"    => required,
+    "phone"   => required (Indian mobile, any common format),
+    "email"   => optional,
+    "college" => optional,
+    "job_id"  => optional — UUID of one of this company's jobs, or the
+                 literal "other" for the catch-all "Other (Decide
+                 later)" bucket. Omit/blank → talent pool only.
+  }
+
+  Manual no-resume entry. Walk-ins and WhatsApp-text candidates often
+  have no resume file to import — this creates the same candidate
+  User + CandidateProfile the resume path does (reusing
+  find_or_create_candidate, so phone-match merging applies), and when
+  job_id is given immediately creates the Application row via
+  do_add_to_job so the candidate shows up on Pipeline without the
+  separate talent-pool → add-to-job hop. Himanshu 2026-06-12.
+  """
+  def manual_add(conn, params) do
+    name = trim_or_nil(params["name"])
+
+    with %{} = company <- current_company(conn) || :no_company,
+         {:ok, _} <- (if name, do: {:ok, name}, else: {:error, :name_required}),
+         {:ok, phone} <- normalize_manual_phone(params["phone"]),
+         extracted = %{
+           name: name,
+           phone: phone,
+           email: trim_or_nil(params["email"]),
+           college: trim_or_nil(params["college"])
+         },
+         {:ok, %{user: user, existing?: existing?}} <-
+           find_or_create_candidate(extracted, phone),
+         {:ok, profile} <- upsert_manual_profile(user, extracted.college) do
+      candidate = %{
+        id: user.id,
+        name: user.name,
+        phone: user.phone,
+        email: user.email,
+        college: profile.college_other,
+        resume_url: profile.resume_url
+      }
+
+      case resolve_target_job(company, params["job_id"]) do
+        :none ->
+          json(conn, %{data: %{candidate: candidate, existing: existing?, application: nil}})
+
+        {:ok, %Thn.Jobs.Job{} = job} ->
+          case do_add_to_job(user, job) do
+            {:ok, app} ->
+              json(conn, %{
+                data: %{
+                  candidate: candidate,
+                  existing: existing?,
+                  application: %{id: app.id, job_id: job.id, job_title: job.title}
+                }
+              })
+
+            {:error, :already_applied} ->
+              conn
+              |> put_status(409)
+              |> json(%{
+                error: "already_applied",
+                message:
+                  "#{user.name || "This candidate"} is already on that job's pipeline. " <>
+                    "Their details were still saved/updated."
+              })
+
+            {:error, %Ecto.Changeset{} = cs} ->
+              conn |> put_status(422) |> json(%{errors: traverse(cs)})
+          end
+
+        {:error, :job_not_found} ->
+          conn |> put_status(404) |> json(%{error: "job_not_found"})
+
+        {:error, :forbidden} ->
+          conn |> put_status(403) |> json(%{error: "forbidden"})
+
+        {:error, %Ecto.Changeset{} = cs} ->
+          conn |> put_status(422) |> json(%{errors: traverse(cs)})
+      end
+    else
+      :no_company ->
+        conn |> put_status(403) |> json(%{error: "no_employer_company"})
+
+      {:error, :name_required} ->
+        conn
+        |> put_status(422)
+        |> json(%{error: "name_required", message: "Please enter the candidate's name."})
+
+      {:error, :invalid_phone} ->
+        conn
+        |> put_status(422)
+        |> json(%{
+          error: "invalid_phone",
+          message: "Enter a valid Indian mobile number (10 digits starting 6-9)."
+        })
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        conn |> put_status(422) |> json(%{errors: traverse(cs)})
+
+      other ->
+        Logger.error("[ImportController.manual_add] unexpected: #{inspect(other)}")
+        conn |> put_status(500) |> json(%{error: "manual_add_failed"})
+    end
+  end
+
+  defp trim_or_nil(nil), do: nil
+
+  defp trim_or_nil(s) when is_binary(s) do
+    case String.trim(s) do
+      "" -> nil
+      t -> t
+    end
+  end
+
+  defp trim_or_nil(_), do: nil
+
+  # Manual entry accepts whatever format HR types — "98765 43210",
+  # "+91-9876543210", "09876543210" — and normalizes to the +91
+  # E.164 the rest of the system keys on.
+  defp normalize_manual_phone(raw) when is_binary(raw) do
+    digits = String.replace(raw, ~r/\D/, "")
+
+    cond do
+      String.match?(digits, ~r/^[6-9]\d{9}$/) -> {:ok, "+91" <> digits}
+      String.match?(digits, ~r/^91[6-9]\d{9}$/) -> {:ok, "+" <> digits}
+      String.match?(digits, ~r/^0[6-9]\d{9}$/) -> {:ok, "+91" <> String.slice(digits, 1, 10)}
+      true -> {:error, :invalid_phone}
+    end
+  end
+
+  defp normalize_manual_phone(_), do: {:error, :invalid_phone}
+
+  # Profile upsert for manual entries: no resume file, so preserve any
+  # resume_url already on the profile (the person may have been resume-
+  # imported earlier); only set college when HR typed one.
+  defp upsert_manual_profile(user, college) do
+    existing = Candidates.get_profile_by_user(user.id)
+
+    attrs = %{
+      user_id: user.id,
+      college_other: college || (existing && existing.college_other),
+      resume_url: existing && existing.resume_url
+    }
+
+    upsert_profile_attrs(existing, attrs)
+  end
+
+  # nil/"" → talent pool only; "other" → lazy catch-all bucket;
+  # anything else must be a job belonging to this company.
+  defp resolve_target_job(_company, nil), do: :none
+  defp resolve_target_job(_company, ""), do: :none
+  defp resolve_target_job(company, "other"), do: ensure_other_job(company.id)
+
+  defp resolve_target_job(company, job_id) when is_binary(job_id) do
+    case Thn.Jobs.get_job(job_id) do
+      %Thn.Jobs.Job{} = job ->
+        if job.company_id == company.id, do: {:ok, job}, else: {:error, :forbidden}
+
+      _ ->
+        {:error, :job_not_found}
+    end
+  end
+
+  defp resolve_target_job(_company, _), do: {:error, :job_not_found}
+
   # ---------- Spreadsheet bulk import (XLSX / CSV / ODS) ----------
 
   # Each row in the sheet becomes one candidate. Skips rows with no
