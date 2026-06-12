@@ -321,12 +321,12 @@ function PipelineInner() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="🔍 Search by name, phone, email, or job…"
-          className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-base text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+          className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
         />
         <select
           value={jobFilter}
           onChange={(e) => setJobFilter(e.target.value)}
-          className="sm:w-72 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-base text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none font-medium"
+          className="sm:w-72 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none font-medium"
         >
           <option value="">All jobs</option>
           {jobs.map((j) => (
@@ -390,7 +390,7 @@ function PipelineInner() {
                     key={a.id}
                     className="border-t border-slate-200 dark:border-slate-700/60 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 transition group"
                   >
-                    <td className="px-4 py-3.5">
+                    <td className="px-4 py-2">
                       <div className="flex items-center gap-3">
                         <CandidateAvatar name={a.candidate?.name} />
                         <div className="min-w-0">
@@ -409,12 +409,12 @@ function PipelineInner() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td className="px-4 py-2">
                       <span className="inline-flex rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300">
                         {a.job?.title || "—"}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 whitespace-nowrap">
+                    <td className="px-4 py-2 whitespace-nowrap">
                       {/* Click-to-WhatsApp with stage-aware template
                           pre-filled in the message body. Trial Scheduled
                           → "your trial is confirmed, reach by [TIME]";
@@ -433,14 +433,14 @@ function PipelineInner() {
                         <span className="text-xs text-slate-400">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3.5">
+                    <td className="px-4 py-2">
                       <StageCell
                         status={a.status}
                         disabled={updating === a.id}
                         onChange={(s) => changeStatus(a.id, s)}
                       />
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                    <td className="px-4 py-2 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                       {a.inserted_at
                         ? new Date(a.inserted_at).toLocaleDateString("en-IN", {
                             day: "2-digit",
@@ -449,7 +449,7 @@ function PipelineInner() {
                           })
                         : "—"}
                     </td>
-                    <td className="px-4 py-3.5 text-right">
+                    <td className="px-4 py-2 text-right">
                       <Link
                         href={`/ats/employer/applicants/${a.id}`}
                         className="inline-flex items-center rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-semibold transition opacity-70 group-hover:opacity-100"
@@ -469,7 +469,7 @@ function PipelineInner() {
             {visible.map((a) => (
               <div
                 key={a.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-2"
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -564,7 +564,11 @@ function StageCell({
   disabled: boolean;
 }) {
   return (
-    <div className="flex flex-col items-start gap-1.5">
+    // Pill + Move select sit side-by-side (wrap on narrow tables)
+    // instead of stacked — stacking made every pipeline row twice as
+    // tall as it needed to be. Per Divya 2026-06-11 — "reduce the
+    // white space in each row. Make it narrow."
+    <div className="flex flex-wrap items-center gap-1.5">
       <StagePill status={status} />
       <select
         value={status}
@@ -704,7 +708,7 @@ function CandidateAvatar({ name }: { name?: string | null }) {
 
   return (
     <div
-      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${grad} text-xs font-bold text-white shadow-sm`}
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${grad} text-[10px] font-bold text-white shadow-sm`}
     >
       {initials}
     </div>
