@@ -510,9 +510,9 @@ function PipelineInner() {
                     <td className="px-4 py-2 text-right">
                       <Link
                         href={`/ats/employer/applicants/${a.id}`}
-                        className="inline-flex items-center rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-semibold transition opacity-70 group-hover:opacity-100"
+                        className="inline-flex items-center whitespace-nowrap rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-semibold transition opacity-70 group-hover:opacity-100"
                       >
-                        Open →
+                        Open&nbsp;→
                       </Link>
                     </td>
                   </tr>
