@@ -175,6 +175,10 @@ defmodule ThnWeb.Router do
     # to source the candidate but hasn't decided on the specific
     # role yet. Divya 2026-06-10.
     post "/talent-pool/:id/add-to-other", ImportController, :add_to_other
+    # Bulk WhatsApp from the Pipeline multi-select — one item per
+    # selected applicant, fanned out via Payroll.SMS (WhatsApp-first,
+    # SMS fallback). Himanshu 2026-06-12.
+    post "/applicants/bulk-whatsapp", ApplicantController, :bulk_whatsapp
     # NOTE: more-specific routes BEFORE :id catch-all
     get "/applicants/preview-employee-code", ApplicantController, :preview_employee_code
     get "/applicants/:id", ApplicantController, :show

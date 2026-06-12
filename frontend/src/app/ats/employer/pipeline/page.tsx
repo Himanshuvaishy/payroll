@@ -145,6 +145,10 @@ function PipelineInner() {
   // the candidate name in the table opens the modal. Per Divya
   // 2026-06-09 — "by clicking on names, notes should open."
   const [notesTarget, setNotesTarget] = useState<Applicant | null>(null);
+  // Multi-select for bulk WhatsApp. Holds application ids; only rows
+  // with a real phone are selectable. Himanshu 2026-06-12.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
   // HR-customized WhatsApp templates keyed by ATS stage. Fetched once
   // on mount from /ats/employer/whatsapp-templates; whatsAppMessage-
   // ForStage prefers these over the hardcoded English defaults when a
@@ -263,6 +267,35 @@ function PipelineInner() {
     }
   }
 
+  function toggleSelect(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  // Only rows with a phone can receive WhatsApp — select-all skips
+  // the phoneless ones rather than selecting rows we can't message.
+  const selectableVisible = visible.filter((a) => a.candidate?.phone);
+  const allVisibleSelected =
+    selectableVisible.length > 0 &&
+    selectableVisible.every((a) => selected.has(a.id));
+
+  function toggleSelectAll() {
+    setSelected((prev) => {
+      if (allVisibleSelected) {
+        const next = new Set(prev);
+        selectableVisible.forEach((a) => next.delete(a.id));
+        return next;
+      }
+      return new Set([...prev, ...selectableVisible.map((a) => a.id)]);
+    });
+  }
+
+  const selectedApplicants = applicants.filter((a) => selected.has(a.id));
+
   return (
     <div className="space-y-5">
       {/* Page header */}
@@ -376,6 +409,15 @@ function PipelineInner() {
             <table className="w-full text-sm">
               <thead className="bg-slate-50 dark:bg-slate-800 text-left text-xs uppercase tracking-wider text-slate-500 [&_th:first-child]:rounded-tl-xl [&_th:last-child]:rounded-tr-xl">
                 <tr>
+                  <th className="pl-4 pr-1 py-2.5 w-8">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAll}
+                      title="Select all (rows with a phone number)"
+                      className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 cursor-pointer"
+                    />
+                  </th>
                   <th className="px-4 py-2.5">Candidate</th>
                   <th className="px-4 py-2.5">Job</th>
                   <th className="px-4 py-2.5 whitespace-nowrap">Phone</th>
@@ -388,8 +430,24 @@ function PipelineInner() {
                 {visible.map((a) => (
                   <tr
                     key={a.id}
-                    className="border-t border-slate-200 dark:border-slate-700/60 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 transition group"
+                    className={`border-t border-slate-200 dark:border-slate-700/60 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 transition group ${
+                      selected.has(a.id) ? "bg-indigo-50/60 dark:bg-indigo-950/30" : ""
+                    }`}
                   >
+                    <td className="pl-4 pr-1 py-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(a.id)}
+                        disabled={!a.candidate?.phone}
+                        onChange={() => toggleSelect(a.id)}
+                        title={
+                          a.candidate?.phone
+                            ? "Select for bulk WhatsApp"
+                            : "No phone number on this profile"
+                        }
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                      />
+                    </td>
                     <td className="px-4 py-2">
                       <div className="flex items-center gap-3">
                         <CandidateAvatar name={a.candidate?.name} />
@@ -472,7 +530,16 @@ function PipelineInner() {
                 className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex items-start gap-2">
+                    {a.candidate?.phone && (
+                      <input
+                        type="checkbox"
+                        checked={selected.has(a.id)}
+                        onChange={() => toggleSelect(a.id)}
+                        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 dark:border-slate-600 text-indigo-600"
+                      />
+                    )}
+                    <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <Link
                         href={`/ats/employer/applicants/${a.id}`}
@@ -484,6 +551,7 @@ function PipelineInner() {
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5 truncate">
                       {a.job?.title || "—"}
+                    </div>
                     </div>
                   </div>
                   <StagePill status={a.status} />
@@ -527,6 +595,41 @@ function PipelineInner() {
         </>
       )}
 
+      {/* Floating bulk-action bar — appears when rows are selected.
+          Fixed to the bottom so it stays reachable however long the
+          table is. */}
+      {selected.size > 0 && (
+        <div className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 px-4 py-2 shadow-xl">
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+            {selected.size} selected
+          </span>
+          <button
+            onClick={() => setBulkOpen(true)}
+            className="rounded-full bg-emerald-600 hover:bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-white transition whitespace-nowrap"
+          >
+            💬 Send WhatsApp
+          </button>
+          <button
+            onClick={() => setSelected(new Set())}
+            className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {bulkOpen && selectedApplicants.length > 0 && (
+        <BulkWhatsAppModal
+          applicants={selectedApplicants}
+          hrTemplates={hrTemplates}
+          onClose={() => setBulkOpen(false)}
+          onSent={() => {
+            setBulkOpen(false);
+            setSelected(new Set());
+          }}
+        />
+      )}
+
       {notesTarget && (
         <NotesModal
           applicant={notesTarget}
@@ -543,6 +646,216 @@ function PipelineInner() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+// Bulk WhatsApp modal. Two message modes:
+//   • stage — each candidate gets their own stage-aware template (the
+//     same text the per-row WhatsApp chip pre-fills), personalized
+//     server-independently here on the client.
+//   • custom — one message for everyone, with [NAME] and [JOB]
+//     replaced per candidate before sending.
+// POST /ats/employer/applicants/bulk-whatsapp does the actual fan-out
+// through the backend's Twilio WhatsApp channel (SMS fallback), so
+// this really SENDS — unlike the per-row chip which opens wa.me for a
+// manual send. Results render per-candidate. Himanshu 2026-06-12.
+function BulkWhatsAppModal({
+  applicants,
+  hrTemplates,
+  onClose,
+  onSent,
+}: {
+  applicants: Applicant[];
+  hrTemplates: Record<string, string>;
+  onClose: () => void;
+  onSent: () => void;
+}) {
+  type SendResult = {
+    application_id: string | null;
+    name?: string | null;
+    status: string;
+    reason?: string;
+  };
+
+  const [mode, setMode] = useState<"stage" | "custom">("stage");
+  const [custom, setCustom] = useState(
+    "Hi [NAME], this is regarding your application for [JOB]. "
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    sent: number;
+    failed: number;
+    results: SendResult[];
+  } | null>(null);
+
+  function messageFor(a: Applicant): string {
+    if (mode === "stage") {
+      return whatsAppMessageForStage(a.status, a, hrTemplates);
+    }
+    return custom
+      .replaceAll("[NAME]", a.candidate?.name || "there")
+      .replaceAll("[JOB]", a.job?.title || "the role");
+  }
+
+  const previewMsg = applicants.length > 0 ? messageFor(applicants[0]) : "";
+  // Stage templates carry intentional [TIME]/[LOCATION] blanks that HR
+  // fills before a manual wa.me send. A bulk send ships them as-is, so
+  // surface a loud warning when any outgoing message still has one.
+  // [NAME]/[JOB] don't count — those are substituted above.
+  const hasBlanks = applicants.some((a) => /\[[A-Z_ ]+\]/.test(messageFor(a)));
+
+  async function send() {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api<{
+        data: { sent: number; failed: number; results: SendResult[] };
+      }>(`/ats/employer/applicants/bulk-whatsapp`, {
+        method: "POST",
+        body: {
+          messages: applicants.map((a) => ({
+            application_id: a.id,
+            message: messageFor(a),
+          })),
+        },
+      });
+      setResult(r.data);
+    } catch (e: unknown) {
+      const error = e as { message?: string };
+      setErr(error?.message || "Send failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            💬 Send WhatsApp to {applicants.length} candidate
+            {applicants.length === 1 ? "" : "s"}
+          </h2>
+          <button
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        {result ? (
+          <div className="mt-4 space-y-3">
+            <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300">
+              ✓ Sent to {result.sent} of {result.sent + result.failed}
+            </div>
+            {result.failed > 0 && (
+              <ul className="space-y-1 text-xs text-rose-700 dark:text-rose-300">
+                {result.results
+                  .filter((x) => x.status !== "sent")
+                  .map((x, i) => (
+                    <li key={i}>
+                      ✗ {x.name || x.application_id || "?"} — {x.reason}
+                    </li>
+                  ))}
+              </ul>
+            )}
+            <div className="flex justify-end">
+              <button
+                onClick={onSent}
+                className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-sm font-medium text-white"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <div className="flex flex-wrap gap-2 text-xs">
+              <button
+                onClick={() => setMode("stage")}
+                className={`rounded-full px-3 py-1.5 font-medium transition ${
+                  mode === "stage"
+                    ? "bg-indigo-600 text-white"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                }`}
+              >
+                Stage template (per candidate)
+              </button>
+              <button
+                onClick={() => setMode("custom")}
+                className={`rounded-full px-3 py-1.5 font-medium transition ${
+                  mode === "custom"
+                    ? "bg-indigo-600 text-white"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                }`}
+              >
+                Custom message
+              </button>
+            </div>
+
+            {mode === "custom" && (
+              <div>
+                <textarea
+                  value={custom}
+                  onChange={(e) => setCustom(e.target.value)}
+                  rows={4}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  [NAME] and [JOB] are replaced per candidate.
+                </p>
+              </div>
+            )}
+
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1">
+                Preview — {applicants[0]?.candidate?.name || "first candidate"}
+                {applicants.length > 1 ? ` (+${applicants.length - 1} more)` : ""}
+              </div>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap max-h-40 overflow-y-auto">
+                {previewMsg || "(empty message)"}
+              </div>
+            </div>
+
+            {hasBlanks && (
+              <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                ⚠ Some messages still contain [PLACEHOLDERS] (e.g. [TIME],
+                [LOCATION]). They&apos;ll be sent exactly as shown — switch to a
+                custom message or pick candidates from one stage if that&apos;s
+                not what you want.
+              </div>
+            )}
+
+            {err && (
+              <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                {err}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={onClose}
+                disabled={busy}
+                className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={send}
+                disabled={busy || (mode === "custom" && !custom.trim())}
+                className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {busy
+                  ? "Sending…"
+                  : `Send to ${applicants.length} candidate${applicants.length === 1 ? "" : "s"}`}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

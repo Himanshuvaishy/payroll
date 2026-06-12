@@ -345,6 +345,79 @@ defmodule ThnWeb.Employer.ApplicantController do
     end
   end
 
+  @doc """
+  POST /api/ats/employer/applicants/bulk-whatsapp
+  Body: %{"messages" => [%{"application_id" => id, "message" => text}, ...]}
+
+  Bulk WhatsApp from the Pipeline multi-select. The frontend resolves
+  the message text per candidate (stage template or custom with
+  [NAME]/[JOB] substituted) and sends one item per selected row; we
+  validate company ownership per application and fan out through
+  Payroll.SMS.send (WhatsApp-first, SMS fallback — the same channel
+  the finance-contact notifications use). Per-item failures don't
+  abort the batch; the response carries a result per item so the UI
+  can show exactly who got the message. Capped at 100 per request.
+  Himanshu 2026-06-12.
+  """
+  def bulk_whatsapp(conn, %{"messages" => messages}) when is_list(messages) do
+    case current_company(conn) do
+      nil ->
+        conn |> put_status(403) |> json(%{error: "no_employer_company"})
+
+      %{id: cid} ->
+        results =
+          messages
+          |> Enum.take(100)
+          |> Enum.map(&bulk_send_one(cid, &1))
+
+        sent = Enum.count(results, &(&1.status == "sent"))
+
+        json(conn, %{
+          data: %{results: results, sent: sent, failed: length(results) - sent}
+        })
+    end
+  end
+
+  def bulk_whatsapp(conn, _),
+    do: conn |> put_status(400) |> json(%{error: "messages_required"})
+
+  defp bulk_send_one(cid, %{"application_id" => id, "message" => msg}) when is_binary(msg) do
+    msg = String.trim(msg)
+
+    with {:msg, true} <- {:msg, msg != ""},
+         {:app, %{} = a} <- {:app, Applications.get(id)},
+         {:owner, true} <- {:owner, a.job && a.job.company_id == cid},
+         phone = a.candidate && a.candidate.phone,
+         {:phone, true} <- {:phone, real_phone?(phone)} do
+      case Payroll.SMS.send(phone, msg) do
+        ok when ok == :ok or (is_tuple(ok) and elem(ok, 0) == :ok) ->
+          %{application_id: id, name: a.candidate.name, status: "sent"}
+
+        err ->
+          %{
+            application_id: id,
+            name: a.candidate && a.candidate.name,
+            status: "failed",
+            reason: "send failed: #{inspect(err)}"
+          }
+      end
+    else
+      {:msg, false} -> %{application_id: id, status: "failed", reason: "empty message"}
+      {:app, nil} -> %{application_id: id, status: "failed", reason: "application not found"}
+      {:owner, _} -> %{application_id: id, status: "failed", reason: "not your applicant"}
+      {:phone, false} -> %{application_id: id, status: "failed", reason: "no real phone on profile"}
+    end
+  end
+
+  defp bulk_send_one(_cid, _), do: %{application_id: nil, status: "failed", reason: "bad item"}
+
+  # Synthesized import placeholders are "+910…" (real Indian mobiles
+  # are +91 then 6-9) — never send to those.
+  defp real_phone?(phone) when is_binary(phone),
+    do: String.match?(phone, ~r/^\+91[6-9]\d{9}$/)
+
+  defp real_phone?(_), do: false
+
   defp guard(conn, a, fun) do
     case current_company(conn) do
       %{id: cid} ->
