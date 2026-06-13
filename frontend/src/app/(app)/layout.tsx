@@ -17,17 +17,6 @@ type ApprovalsSummary = {
   reimbursements: number;
 };
 
-const navItems = [
-  { href: "/dashboard", labelKey: "nav_dashboard", icon: "▦" },
-  { href: "/my-pay", labelKey: "nav_my_pay", icon: "₹" },
-  { href: "/attendance", labelKey: "nav_attendance", icon: "🕒" },
-  { href: "/reimbursements", labelKey: "nav_reimbursements", icon: "🧾" },
-  { href: "/tax", labelKey: "nav_tax", icon: "%" },
-  { href: "/compliance", labelKey: "nav_compliance", icon: "⚖" },
-  { href: "/documents", labelKey: "nav_documents", icon: "📄" },
-  { href: "/leave-policy", labelKey: "nav_leave_policy", icon: "📘" },
-];
-
 // Admin / HR sidebar items. `hrSafe: true` means HR can see + open
 // the link (read-only); without that flag, only admin/owner see it.
 // Mutating-actions inside each page still gate on isOwner/isAdmin
@@ -246,8 +235,13 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-2">
-        {isOwner ? (
-          // Owners only get the management views — no self-service items.
+        {isOwner || isAdmin ? (
+          // Owners AND admins get the management views only — no employee
+          // self-service section (My Pay / Attendance / Documents / Leave
+          // Policy). A pure management login isn't on payroll, so those
+          // pages are empty/irrelevant for them. Admins used to get the
+          // full self-service section, which made a management-only
+          // account (Arbaz) show employee nav. Himanshu 2026-06-13.
           <>
             {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_admin_section")}</SectionLabel>}
             <NavLink href="/dashboard" label={t("nav_dashboard")} icon="▦" active={pathname === "/dashboard"} collapsed={mode === "desktop" && collapsed} />
@@ -272,35 +266,6 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               badge={reimbursementsBadge}
             />
             <NavLink href="/compliance" label={t("nav_compliance")} icon="⚖" active={pathname === "/compliance"} collapsed={mode === "desktop" && collapsed} />
-          </>
-        ) : isAdmin ? (
-          // Admin (not owner) — full self-service + admin sections.
-          <>
-            {!(mode === "desktop" && collapsed) && <SectionLabel>{t("nav_self_service")}</SectionLabel>}
-            {navItems.map((it) => (
-              <NavLink
-                key={it.href}
-                href={it.href}
-                label={t(it.labelKey)}
-                icon={it.icon}
-                active={pathname === it.href}
-                badge={it.href === "/reimbursements" ? reimbursementsBadge : undefined}
-              />
-            ))}
-
-            {!(mode === "desktop" && collapsed) && (
-              <SectionLabel className="mt-6">{t("nav_admin_section")}</SectionLabel>
-            )}
-            {adminItems.filter((it) => !it.hidden).map((it) => (
-              <NavLink
-                key={it.href}
-                href={it.href}
-                label={t(it.labelKey)}
-                icon={it.icon}
-                active={pathname.startsWith(it.href)}
-                badge={it.href === "/admin/attendance" ? dailyAttendanceBadge : undefined}
-              />
-            ))}
           </>
         ) : isHr ? (
           // HR — minimal self-service (matches the kitchen-staff
