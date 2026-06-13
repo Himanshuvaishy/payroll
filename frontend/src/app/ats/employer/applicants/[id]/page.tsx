@@ -7,6 +7,25 @@ import { api } from "@/lib/api";
 import { formatDateLong } from "@/lib/dates";
 import { WhatsAppPhone } from "@/components/wa-phone";
 
+// PDFs preview natively in a new tab; .docx / .doc download by default
+// because the MIME type has no inline support in Chrome. Wrap those in
+// the Microsoft Office Online viewer so the recruiter reads the resume
+// in-browser. Mirrors the talent-pool detail page so the "📎 Resume"
+// button behaves the same everywhere. /uploads/* is served without auth.
+function viewableResumeUrl(resumeUrl: string): string {
+  const ext = resumeUrl.split("?")[0].toLowerCase().split(".").pop() || "";
+  if (ext === "docx" || ext === "doc") {
+    const fullUrl = resumeUrl.startsWith("http")
+      ? resumeUrl
+      : (typeof window !== "undefined" ? window.location.origin : "") + resumeUrl;
+    return (
+      "https://view.officeapps.live.com/op/view.aspx?src=" +
+      encodeURIComponent(fullUrl)
+    );
+  }
+  return resumeUrl;
+}
+
 type Applicant = {
   id: string;
   status: string;
@@ -15,10 +34,19 @@ type Applicant = {
   joined_at?: string | null;
   payroll_employee_id?: number | null;
   payroll_employee_code?: string | null;
+  // Snapshot of the resume the candidate applied with — copied onto the
+  // application at apply / add-to-job time so it survives even if the
+  // candidate later re-uploads a different file on their profile.
+  resume_url_snapshot?: string | null;
   candidate?: { id: string; name: string; phone: string; email?: string };
   job?: { id: string; title: string };
   inserted_at?: string;
 };
+
+// Candidate profile blob from the /show endpoint. Carries the live
+// resume_url, used as a fallback when the application has no snapshot
+// (e.g. older rows added before the snapshot field existed).
+type CandidateProfile = { resume_url?: string | null };
 
 const ONBOARDABLE = ["accepted", "offered", "hired"];
 
@@ -32,6 +60,7 @@ export default function ApplicantDetailPage() {
   // with the current row. Added 2026-06-09 (replaces the reverted
   // auto-blacklist rule).
   const [history, setHistory] = useState<Applicant[]>([]);
+  const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showDialog, setShowDialog] = useState(false);
@@ -79,11 +108,14 @@ export default function ApplicantDetailPage() {
   async function reload() {
     setLoading(true);
     try {
-      const r = await api<{ data: Applicant; history?: Applicant[] }>(
-        `/ats/employer/applicants/${params.id}`
-      );
+      const r = await api<{
+        data: Applicant;
+        history?: Applicant[];
+        candidate_profile?: CandidateProfile | null;
+      }>(`/ats/employer/applicants/${params.id}`);
       setApplicant(r.data);
       setHistory(r.history || []);
+      setProfile(r.candidate_profile || null);
     } catch (e: unknown) {
       const err = e as { body?: { error?: string } };
       setError(err?.body?.error || "Could not load applicant");
@@ -399,6 +431,25 @@ export default function ApplicantDetailPage() {
                     : historyStatusLabel(a.status)}
                 </span>
                 <div className="flex items-center gap-1.5 text-xs">
+                  {(() => {
+                    // Prefer the application's resume snapshot; fall back
+                    // to the candidate profile's current resume. Same
+                    // "📎 Resume" affordance as the talent-pool page so
+                    // HR can open the resume from Applicants / Pipeline
+                    // too. Himanshu 2026-06-13.
+                    const resumeUrl = a.resume_url_snapshot || profile?.resume_url;
+                    return resumeUrl ? (
+                      <a
+                        href={viewableResumeUrl(resumeUrl)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                        title="Open the candidate's resume"
+                      >
+                        📎 Resume
+                      </a>
+                    ) : null;
+                  })()}
                   <button
                     onClick={openEdit}
                     className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
