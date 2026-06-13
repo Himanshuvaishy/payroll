@@ -710,6 +710,26 @@ function BulkWhatsAppModal({
     setOpened((prev) => new Set(prev).add(i));
   }
 
+  // One-click: open EVERY selected candidate's WhatsApp chat at once.
+  // All window.open calls fire synchronously inside this single click so
+  // the browser treats them as one user gesture — but most browsers still
+  // pop-up-block all tabs after the first until the user allows pop-ups
+  // for this site. We open them anyway (the allowed ones go through) and
+  // the note below tells HR to click "Allow" once so it's truly one-click
+  // every time after. Himanshu 2026-06-13.
+  function openAll() {
+    const next = new Set(opened);
+    applicants.forEach((a, i) => {
+      if (!a.candidate?.phone) return;
+      window.open(waLink(a.candidate.phone, messageFor(a)), "_blank", "noopener");
+      next.add(i);
+    });
+    setOpened(next);
+  }
+
+  // Count of selectable (phone-bearing) candidates — the openAll target.
+  const sendable = applicants.filter((a) => a.candidate?.phone).length;
+
   // Next candidate not yet opened — drives the big primary button.
   const nextIdx = applicants.findIndex((_, i) => !opened.has(i));
   const allDone = nextIdx === -1;
@@ -789,12 +809,31 @@ function BulkWhatsAppModal({
             </div>
           )}
 
-          {/* How it works — sets expectations: opens chats one at a time */}
+          {/* One-click open-all */}
+          {sendable > 1 && (
+            <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 p-3">
+              <button
+                onClick={openAll}
+                className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white transition"
+              >
+                ⚡ Open all {sendable} WhatsApp chats in one click
+              </button>
+              <p className="mt-2 text-[11px] text-emerald-800 dark:text-emerald-300">
+                Opens every chat in its own tab with the message pre-filled — just
+                hit <span className="font-medium">Send</span> in each. First time,
+                your browser may block the extra tabs:{" "}
+                <span className="font-medium">click the pop-up icon in the address
+                bar → &ldquo;Always allow pop-ups from payroll.amigo.gg&rdquo;</span>,
+                then click the button again. After that it&apos;s truly one click.
+              </p>
+            </div>
+          )}
+
+          {/* How it works — the one-at-a-time fallback when pop-ups are blocked */}
           <p className="text-[11px] text-slate-500">
-            WhatsApp opens one chat at a time with the message pre-filled — hit
-            <span className="font-medium"> Send</span> in WhatsApp, come back here,
-            then open the next. (WhatsApp doesn&apos;t allow one-click bulk send
-            from a personal number.)
+            Pop-ups blocked? Use the per-row buttons below to open chats one at a
+            time instead. (WhatsApp doesn&apos;t allow a real silent bulk send from
+            a personal number — each chat opens pre-filled and you tap Send.)
           </p>
 
           {/* Candidate checklist */}
