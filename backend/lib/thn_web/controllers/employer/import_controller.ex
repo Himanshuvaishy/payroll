@@ -38,18 +38,24 @@ defmodule ThnWeb.Employer.ImportController do
   # row). Anything else falls through to the single-resume path.
   @spreadsheet_exts ~w(.xlsx .xls .ods .csv)
 
-  def create(conn, %{"file" => %Plug.Upload{filename: filename} = upload}) do
+  def create(conn, %{"file" => %Plug.Upload{filename: filename} = upload} = params) do
     ext = filename |> Path.extname() |> String.downcase()
+    # Optional job target — when HR picks a role on the import page, the
+    # imported candidates are added to that job's pipeline immediately
+    # (status "applied") instead of just sitting in the talent pool.
+    # "" / nil = talent pool only; "other" = the catch-all bucket;
+    # otherwise a job UUID. Himanshu 2026-06-13.
+    job_id = params["job_id"]
 
     if ext in @spreadsheet_exts do
-      create_from_spreadsheet(conn, upload)
+      create_from_spreadsheet(conn, upload, job_id)
     else
-      create_from_resume(conn, upload)
+      create_from_resume(conn, upload, job_id)
     end
   end
 
-  defp create_from_resume(conn, %Plug.Upload{} = upload) do
-    with %{} = _company <- current_company(conn) || :no_company,
+  defp create_from_resume(conn, %Plug.Upload{} = upload, job_id) do
+    with %{} = company <- current_company(conn) || :no_company,
          {:ok, extracted} <- ResumeExtractor.extract(upload),
          :ok <- guard_empty_extraction(extracted),
          {phone_e164, synthesized?} <- resolve_phone(extracted),
@@ -72,7 +78,10 @@ defmodule ThnWeb.Employer.ImportController do
           resume_url: profile.resume_url
         },
         existing: existing?,
-        phone_synthesized: synthesized?
+        phone_synthesized: synthesized?,
+        # nil when no job picked; otherwise {job_title, already?} so the
+        # UI can show "→ added to <role>" right on the import row.
+        application: maybe_add_to_job(company, user, job_id)
       })
     else
       :no_company ->
@@ -286,6 +295,27 @@ defmodule ThnWeb.Employer.ImportController do
 
   defp resolve_target_job(_company, _), do: {:error, :job_not_found}
 
+  # Resolve job_id and, when it's a real job, create the application for
+  # `user`. Returns a small map the import JSON surfaces, or nil for the
+  # talent-pool-only case. NEVER raises — a failed add (already-applied,
+  # changeset error, bad job_id) degrades to a flag/nil so the import
+  # itself still succeeds (the candidate + resume are saved regardless).
+  defp maybe_add_to_job(company, user, job_id) do
+    case resolve_target_job(company, job_id) do
+      {:ok, %Thn.Jobs.Job{} = job} ->
+        case do_add_to_job(user, job) do
+          {:ok, app} -> %{id: app.id, job_id: job.id, job_title: job.title, already: false}
+          {:error, :already_applied} -> %{job_id: job.id, job_title: job.title, already: true}
+          _ -> %{job_id: job.id, job_title: job.title, error: true}
+        end
+
+      # :none (talent pool only) or {:error, _} (bad/forbidden job_id) —
+      # import the candidate without an application.
+      _ ->
+        nil
+    end
+  end
+
   # ---------- Spreadsheet bulk import (XLSX / CSV / ODS) ----------
 
   # Each row in the sheet becomes one candidate. Skips rows with no
@@ -293,15 +323,23 @@ defmodule ThnWeb.Employer.ImportController do
   # don't abort the whole upload — we return a summary + per-row
   # detail so HR can see which rows imported, which were merged onto
   # existing candidates, and which were skipped/failed and why.
-  defp create_from_spreadsheet(conn, %Plug.Upload{} = upload) do
+  defp create_from_spreadsheet(conn, %Plug.Upload{} = upload, job_id) do
     case current_company(conn) do
       nil ->
         conn |> put_status(403) |> json(%{error: "no_employer_company"})
 
-      _company ->
+      company ->
+        # Resolve the target job ONCE (not per row). nil = talent-pool
+        # only / bad job_id → rows import without an application.
+        target_job =
+          case resolve_target_job(company, job_id) do
+            {:ok, %Thn.Jobs.Job{} = job} -> job
+            _ -> nil
+          end
+
         case SpreadsheetExtractor.extract(upload) do
           {:ok, rows} ->
-            results = Enum.map(rows, &import_spreadsheet_row/1)
+            results = Enum.map(rows, &import_spreadsheet_row(&1, target_job))
 
             summary = %{
               total: length(results),
@@ -314,7 +352,8 @@ defmodule ThnWeb.Employer.ImportController do
             json(conn, %{
               kind: "spreadsheet",
               summary: summary,
-              candidates: results
+              candidates: results,
+              job_title: target_job && target_job.title
             })
 
           {:error, :no_rows} ->
@@ -352,7 +391,7 @@ defmodule ThnWeb.Employer.ImportController do
   # one. Reuses find_or_create_candidate so the same "match-by-phone +
   # backfill name/email + reactivate inactive" logic that the resume
   # path uses applies here too.
-  defp import_spreadsheet_row(%{phone: nil} = row) do
+  defp import_spreadsheet_row(%{phone: nil} = row, _target_job) do
     %{
       row: row.row,
       name: row.name,
@@ -363,7 +402,7 @@ defmodule ThnWeb.Employer.ImportController do
     }
   end
 
-  defp import_spreadsheet_row(row) do
+  defp import_spreadsheet_row(row, target_job) do
     extracted = %{
       name: row.name,
       phone: row.phone,
@@ -388,13 +427,26 @@ defmodule ThnWeb.Employer.ImportController do
 
         case upsert_profile_attrs(existing_profile, profile_attrs) do
           {:ok, _profile} ->
+            # If a role was chosen, add this candidate to its pipeline.
+            # Already-applied / errors don't fail the row — the candidate
+            # still imported successfully.
+            added_to_job? =
+              case target_job do
+                %Thn.Jobs.Job{} = job ->
+                  match?({:ok, _}, do_add_to_job(user, job))
+
+                _ ->
+                  false
+              end
+
             %{
               row: row.row,
               id: user.id,
               name: user.name,
               phone: user.phone,
               email: user.email,
-              outcome: if(existing?, do: "merged", else: "added")
+              outcome: if(existing?, do: "merged", else: "added"),
+              added_to_job: added_to_job?
             }
 
           {:error, %Ecto.Changeset{} = cs} ->

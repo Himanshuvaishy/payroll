@@ -36,7 +36,17 @@ type SheetRow = {
   email?: string | null;
   outcome: "added" | "merged" | "skipped" | "failed";
   reason?: string;
+  // True when the row was also added to the chosen job's pipeline.
+  added_to_job?: boolean;
 };
+
+// Result of adding an imported candidate to the chosen job's pipeline.
+// null when "Talent pool only" was selected.
+type ImportApplication = {
+  job_title?: string;
+  already?: boolean;
+  error?: boolean;
+} | null;
 
 type SheetSummary = {
   total: number;
@@ -66,6 +76,7 @@ type FileState =
       };
       existing: boolean;
       phone_synthesized: boolean;
+      application: ImportApplication;
     }
   | {
       // Spreadsheet uploads return a SUMMARY + per-row breakdown
@@ -74,6 +85,7 @@ type FileState =
       file: File;
       summary: SheetSummary;
       candidates: SheetRow[];
+      jobTitle: string | null;
     }
   | { kind: "error"; file: File; error: string; code?: string };
 
@@ -93,6 +105,31 @@ export default function ImportResumesPage() {
   const [files, setFiles] = useState<FileState[]>([]);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  // Optional role to import INTO. "" = talent pool only (default,
+  // original behaviour); "other" = the catch-all bucket; otherwise a
+  // job id. When set, each imported candidate is added to that job's
+  // pipeline immediately. Himanshu 2026-06-13.
+  const [jobs, setJobs] = useState<{ id: string; title: string; status: string }[]>([]);
+  const [jobId, setJobId] = useState("");
+
+  useEffect(() => {
+    api<{ data: { id: string; title: string; status: string }[] }>(`/ats/employer/jobs`)
+      .then((r) =>
+        setJobs(
+          (r.data || []).filter(
+            (j) => j.status !== "closed" && j.title !== "Other (Decide later)"
+          )
+        )
+      )
+      .catch(() => setJobs([]));
+  }, []);
+
+  const selectedJobLabel =
+    jobId === ""
+      ? "Talent pool only"
+      : jobId === "other"
+        ? "Other (Decide later)"
+        : jobs.find((j) => j.id === jobId)?.title || "the selected role";
 
   function addFiles(picked: FileList | null) {
     if (!picked || picked.length === 0) return;
@@ -123,6 +160,9 @@ export default function ImportResumesPage() {
     try {
       const fd = new FormData();
       fd.append("file", file);
+      // Selected role (if any) → backend creates the application so the
+      // candidate lands on that job's pipeline, not just the pool.
+      if (jobId) fd.append("job_id", jobId);
 
       // Direct fetch — the ATS api helper expects JSON; here we need
       // multipart. Mirror the auth pattern (Bearer ats_token) by hand.
@@ -166,11 +206,13 @@ export default function ImportResumesPage() {
             };
             existing: boolean;
             phone_synthesized?: boolean;
+            application?: ImportApplication;
           }
         | {
             kind: "spreadsheet";
             summary: SheetSummary;
             candidates: SheetRow[];
+            job_title?: string | null;
           };
 
       if (body.kind === "spreadsheet") {
@@ -182,6 +224,7 @@ export default function ImportResumesPage() {
                   file,
                   summary: body.summary,
                   candidates: body.candidates,
+                  jobTitle: body.job_title ?? null,
                 }
               : f
           )
@@ -196,6 +239,7 @@ export default function ImportResumesPage() {
                   candidate: body.candidate,
                   existing: body.existing,
                   phone_synthesized: !!body.phone_synthesized,
+                  application: body.application ?? null,
                 }
               : f
           )
@@ -246,20 +290,53 @@ export default function ImportResumesPage() {
           stay attached to the profile; sheet rows create the candidate without a resume.
         </p>
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-500">
-          No application is created at file import — candidates only become applicants
-          once you add them to a job from the{" "}
+          Pick a role below and imported candidates land straight on that job&apos;s{" "}
           <Link
-            href="/ats/employer/applicants"
+            href="/ats/employer/pipeline"
             className="text-indigo-600 dark:text-indigo-400 hover:underline"
           >
-            Applicants
-          </Link>{" "}
-          page. No resume on hand? Use{" "}
+            Pipeline
+          </Link>
+          ; leave it on &ldquo;Talent pool only&rdquo; and they just go to the pool
+          until you assign them later. No resume on hand? Use{" "}
           <a href="#manual-add" className="text-indigo-600 dark:text-indigo-400 hover:underline">
             Add candidate manually
           </a>{" "}
-          below — pick a job there and they land straight on the Pipeline.
+          below.
         </p>
+      </div>
+
+      {/* Role picker — choose which job these imported files belong to.
+          When a role is selected, every imported candidate is added to
+          that job's Pipeline immediately. Default "Talent pool only"
+          keeps the original behaviour. Himanshu 2026-06-13. */}
+      <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-4">
+        <label className="block text-sm font-medium text-slate-800 dark:text-slate-200">
+          📋 Import these candidates into which role?
+        </label>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          Pick a job and every file you import below lands straight on that
+          job&apos;s Pipeline as <span className="font-medium">Applied</span>. Leave
+          it on &ldquo;Talent pool only&rdquo; to just save profiles.
+        </p>
+        <select
+          value={jobId}
+          onChange={(e) => setJobId(e.target.value)}
+          className="mt-2 w-full sm:w-96 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+        >
+          <option value="">Talent pool only (decide role later)</option>
+          <option value="other">Other (Decide later) — shows on Pipeline</option>
+          {jobs.map((j) => (
+            <option key={j.id} value={j.id}>
+              {j.title}
+            </option>
+          ))}
+        </select>
+        {jobId && (
+          <p className="mt-2 text-xs font-medium text-indigo-700 dark:text-indigo-300">
+            ⮕ Importing into: {selectedJobLabel}
+          </p>
+        )}
       </div>
 
       {/* Drop zone */}
@@ -399,6 +476,23 @@ export default function ImportResumesPage() {
                         merged onto that profile.
                       </div>
                     )}
+                    {f.application && (
+                      <div className="col-span-full text-[11px] font-medium">
+                        {f.application.already ? (
+                          <span className="text-amber-700 dark:text-amber-400">
+                            Already on {f.application.job_title}&apos;s pipeline — not duplicated.
+                          </span>
+                        ) : f.application.error ? (
+                          <span className="text-rose-700 dark:text-rose-400">
+                            Saved, but couldn&apos;t add to {f.application.job_title} — add from Pipeline.
+                          </span>
+                        ) : (
+                          <span className="text-emerald-700 dark:text-emerald-400">
+                            ✓ Added to {f.application.job_title}&apos;s pipeline (Applied).
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -425,6 +519,12 @@ export default function ImportResumesPage() {
                       <SheetStat label="Skipped" value={f.summary.skipped} tone="amber" />
                       <SheetStat label="Failed" value={f.summary.failed} tone="rose" />
                     </div>
+
+                    {f.jobTitle && (
+                      <div className="rounded-md bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+                        ✓ Imported candidates added to {f.jobTitle}&apos;s pipeline (Applied).
+                      </div>
+                    )}
 
                     {/* Per-row breakdown (collapsible if many rows) so
                         HR can audit exactly what happened to each row. */}
