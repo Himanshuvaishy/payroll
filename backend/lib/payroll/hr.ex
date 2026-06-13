@@ -130,16 +130,24 @@ defmodule Payroll.HR do
 
   @doc """
   Ensures the given user has an employee record at this company. If they
-  don't (e.g. an admin/owner who registered the company but never had an
-  employee row created), one is auto-provisioned with code OWNER-{user_id}
-  and today as the joining date.
+  don't (e.g. a plain employee who logged in before HR created their row),
+  one is auto-provisioned with code EMP-{user_id} and today as the
+  joining date.
+
+  Management accounts (owner AND admin) are EXEMPT — they manage the
+  company but don't earn a salary or check in, so we never auto-create
+  an employee row for them (it would wrongly surface in the attendance
+  rosters under a default shift). A management user who genuinely also
+  works a shift gets an explicit employee record via the admin panel,
+  which this returns as-is. Himanshu 2026-06-13 (Arbaz admin account
+  was showing up in Kitchen AM).
   """
   def ensure_employee_for_user(%Scope{} = scope, user) do
     case get_employee_for_user(scope, user.id) do
       nil ->
-        # Owners aren't on payroll — they manage the company but don't earn a
-        # salary or check in. Don't auto-create a record for them.
-        if Scope.owner?(scope) do
+        # Owners + admins aren't on payroll by default — don't auto-create
+        # an attendance/employee row for a pure management login.
+        if Scope.admin?(scope) do
           {:ok, nil}
         else
           attrs = %{
