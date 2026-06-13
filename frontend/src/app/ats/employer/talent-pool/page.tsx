@@ -150,6 +150,17 @@ function TalentPoolInner() {
     window.history.replaceState({}, "", url);
   }, [preset, customFrom, customTo, highlight]);
 
+  // Bumped to force a refetch — incremented when the tab regains focus
+  // so importing candidates (which sets their status to "applied") on
+  // the Import page and switching back here shows the fresh STATUS
+  // immediately, without a manual reload. Himanshu 2026-06-13.
+  const [reloadKey, setReloadKey] = useState(0);
+  useEffect(() => {
+    const onFocus = () => setReloadKey((k) => k + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
   useEffect(() => {
     async function load() {
       setLoading(true);
@@ -177,7 +188,7 @@ function TalentPoolInner() {
       }
     }
     void load();
-  }, [range.from, range.to]);
+  }, [range.from, range.to, reloadKey]);
 
   // Apply the free-text search to the date-filtered rows. Done in a
   // useMemo so we only recompute when rows or the query change — the
