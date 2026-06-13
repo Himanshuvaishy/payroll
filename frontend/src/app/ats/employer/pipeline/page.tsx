@@ -650,15 +650,17 @@ function PipelineInner() {
   );
 }
 
-// wa.me link builder — mirrors the per-row WhatsAppPhone chip so a bulk
-// open behaves identically: opens the real WhatsApp Web / app chat with
-// the message pre-filled, sent from the recruiter's OWN number.
+// WhatsApp link builder for the bulk opener. Uses web.whatsapp.com/send
+// (not wa.me) so on a DESKTOP each chat opens straight inside the
+// recruiter's logged-in WhatsApp Web — message pre-typed, ready to send —
+// instead of wa.me's extra "open WhatsApp?" chooser page. The message is
+// sent from HR/owner's OWN WhatsApp number; they still tap Send in each
+// chat (WhatsApp blocks programmatic send from a personal number).
 function waLink(phone: string | null | undefined, message: string): string {
   const digits = (phone || "").replace(/\D/g, "");
   const text = message.trim();
-  return text
-    ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
-    : `https://wa.me/${digits}`;
+  const base = `https://web.whatsapp.com/send?phone=${digits}`;
+  return text ? `${base}&text=${encodeURIComponent(text)}` : base;
 }
 
 // Bulk WhatsApp modal. Two message modes:
@@ -819,12 +821,14 @@ function BulkWhatsAppModal({
                 ⚡ Open all {sendable} WhatsApp chats in one click
               </button>
               <p className="mt-2 text-[11px] text-emerald-800 dark:text-emerald-300">
-                Opens every chat in its own tab with the message pre-filled — just
-                hit <span className="font-medium">Send</span> in each. First time,
-                your browser may block the extra tabs:{" "}
+                Opens every chat in <span className="font-medium">your WhatsApp Web</span>
+                {" "}(each in its own tab) with the message pre-typed — just hit
+                {" "}<span className="font-medium">Send</span> in each. First time, your
+                browser may block the extra tabs:{" "}
                 <span className="font-medium">click the pop-up icon in the address
                 bar → &ldquo;Always allow pop-ups from payroll.amigo.gg&rdquo;</span>,
-                then click the button again. After that it&apos;s truly one click.
+                then click again. Make sure you&apos;re logged into WhatsApp Web
+                (web.whatsapp.com) first.
               </p>
             </div>
           )}
