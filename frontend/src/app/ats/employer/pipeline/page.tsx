@@ -728,25 +728,11 @@ function BulkWhatsAppModal({
     setOpened((prev) => new Set(prev).add(i));
   }
 
-  // One-click: open EVERY selected candidate's WhatsApp chat at once.
-  // All window.open calls fire synchronously inside this single click so
-  // the browser treats them as one user gesture — but most browsers still
-  // pop-up-block all tabs after the first until the user allows pop-ups
-  // for this site. We open them anyway (the allowed ones go through) and
-  // the note below tells HR to click "Allow" once so it's truly one-click
-  // every time after. Himanshu 2026-06-13.
-  function openAll() {
-    const next = new Set(opened);
-    applicants.forEach((a, i) => {
-      if (!a.candidate?.phone) return;
-      openTab(waLink(a.candidate.phone, messageFor(a)));
-      next.add(i);
-    });
-    setOpened(next);
-  }
-
-  // Count of selectable (phone-bearing) candidates — the openAll target.
-  const sendable = applicants.filter((a) => a.candidate?.phone).length;
+  // NOTE: no "open all at once" — WhatsApp Web allows only ONE active
+  // session per browser, so blasting many web.whatsapp.com tabs makes
+  // them fight ("WhatsApp is open in another window"). The correct flow
+  // is one chat at a time: open → tap Send in WhatsApp → Next. Himanshu
+  // 2026-06-15 (chose manual flow over the broken multi-tab approach).
 
   // Next candidate not yet opened — drives the big primary button.
   const nextIdx = applicants.findIndex((_, i) => !opened.has(i));
@@ -827,33 +813,14 @@ function BulkWhatsAppModal({
             </div>
           )}
 
-          {/* One-click open-all */}
-          {sendable > 1 && (
-            <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 p-3">
-              <button
-                onClick={openAll}
-                className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white transition"
-              >
-                ⚡ Open all {sendable} WhatsApp chats in one click
-              </button>
-              <p className="mt-2 text-[11px] text-emerald-800 dark:text-emerald-300">
-                Opens every chat in <span className="font-medium">your WhatsApp Web</span>
-                {" "}(each in its own tab) with the message pre-typed — just hit
-                {" "}<span className="font-medium">Send</span> in each. First time, your
-                browser may block the extra tabs:{" "}
-                <span className="font-medium">click the pop-up icon in the address
-                bar → &ldquo;Always allow pop-ups from payroll.amigo.gg&rdquo;</span>,
-                then click again. Make sure you&apos;re logged into WhatsApp Web
-                (web.whatsapp.com) first.
-              </p>
-            </div>
-          )}
-
-          {/* How it works — the one-at-a-time fallback when pop-ups are blocked */}
-          <p className="text-[11px] text-slate-500">
-            Pop-ups blocked? Use the per-row buttons below to open chats one at a
-            time instead. (WhatsApp doesn&apos;t allow a real silent bulk send from
-            a personal number — each chat opens pre-filled and you tap Send.)
+          {/* How it works — one chat at a time (WhatsApp Web = single
+              session, so opening many tabs at once doesn't work). */}
+          <p className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-400">
+            Click <span className="font-medium">Open WhatsApp</span> below (or the big
+            button) to open a candidate&apos;s chat with the message pre-typed → hit
+            {" "}<span className="font-medium">Send</span> in WhatsApp → come back and
+            open the next. WhatsApp Web only runs one chat at a time, and it doesn&apos;t
+            allow auto-send from a personal number, so messages go one at a time.
           </p>
 
           {/* Candidate checklist */}
