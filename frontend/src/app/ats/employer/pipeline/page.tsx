@@ -663,6 +663,22 @@ function waLink(phone: string | null | undefined, message: string): string {
   return text ? `${base}&text=${encodeURIComponent(text)}` : base;
 }
 
+// Open a URL in a new tab via a synthetic anchor click rather than
+// window.open(). Chrome/Edge block repeated window.open() calls from a
+// single click (pop-up blocker) so a loop only opened the FIRST chat;
+// programmatic <a target=_blank> clicks are treated as user-initiated
+// navigations and Chrome reliably opens all of them from one gesture.
+// Himanshu 2026-06-15 — "open all candidates in one go".
+function openTab(url: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 // Bulk WhatsApp modal. Two message modes:
 //   • stage — each candidate gets their own stage-aware template (same
 //     text the per-row chip pre-fills).
@@ -708,7 +724,7 @@ function BulkWhatsAppModal({
   function openOne(i: number) {
     const a = applicants[i];
     if (!a?.candidate?.phone) return;
-    window.open(waLink(a.candidate.phone, messageFor(a)), "_blank", "noopener");
+    openTab(waLink(a.candidate.phone, messageFor(a)));
     setOpened((prev) => new Set(prev).add(i));
   }
 
@@ -723,7 +739,7 @@ function BulkWhatsAppModal({
     const next = new Set(opened);
     applicants.forEach((a, i) => {
       if (!a.candidate?.phone) return;
-      window.open(waLink(a.candidate.phone, messageFor(a)), "_blank", "noopener");
+      openTab(waLink(a.candidate.phone, messageFor(a)));
       next.add(i);
     });
     setOpened(next);
