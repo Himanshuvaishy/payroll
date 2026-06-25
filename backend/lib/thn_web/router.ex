@@ -118,6 +118,8 @@ defmodule ThnWeb.Router do
   scope "/employer", ThnWeb.Employer, as: :employer do
     pipe_through [:api, :auth, :require_auth, :require_employer]
 
+    get "/dashboard", DashboardController, :overview
+
     get "/company", CompanyController, :show
     put "/company", CompanyController, :update
     post "/company/logo", CompanyController, :upload_logo

@@ -2,7 +2,23 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import {
+  Check,
+  X,
+  Clock,
+  Plane,
+  Palmtree,
+  MapPin,
+  TriangleAlert,
+  ShieldCheck,
+  Settings2,
+  ChevronDown,
+  Download,
+  FileText,
+  Users,
+} from "lucide-react";
 import { api } from "@/lib/api";
+import { AttendancePreviewModal } from "./attendance-preview";
 import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
@@ -190,7 +206,7 @@ export default function DailyAttendancePage() {
   // without authority to approve / mark.
   const { me } = useAuth();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
-  const readOnly = !isAdmin;
+  const readOnly = !isAdmin && me?.role !== "hr"; // HR (Om) marks attendance like an admin
 
   const [date, setDate] = useState(todayIso());
   const [entries, setEntries] = useState<RollCallEntry[]>([]);
@@ -235,9 +251,9 @@ export default function DailyAttendancePage() {
       const eventCols: Shift[] = (events.data || []).map((e) => ({
         id: e.id,
         code: e.code,
-        // 🎉 prefix so it visually stands out in the column header.
-        name: `🎉 ${e.name}`,
-        emoji: e.emoji ?? "🎉",
+        // Event shift — rendered with a neutral marker in the column header.
+        name: e.name,
+        emoji: e.emoji ?? "",
         start_time: e.start_time,
         late_after_time: e.late_after_time,
         end_time: e.end_time,
@@ -460,7 +476,7 @@ export default function DailyAttendancePage() {
       });
       // Briefly flash a success message but don't block — admin can keep
       // clicking through the list without waiting.
-      setInfo(`✓ ${e.name || e.employee_code} saved`);
+      setInfo(`${e.name || e.employee_code} saved`);
       // Quietly refresh in the background so the count tile stays in sync.
       void load(date);
     } catch (err) {
@@ -493,6 +509,37 @@ export default function DailyAttendancePage() {
     setEmergencyTarget({ empId, displayName });
   }
 
+  // Owner/admin/HR "reset to normal" for a wrong same-day mark (e.g.
+  // Beauty marked Barjan by mistake on the shared phone). Deletes the
+  // day's attendance_log so the row goes back to un-marked — neither
+  // present, half, nor absent. They can be re-marked after. Accidental
+  // shift changes are undone separately via the per-row "revert" chip.
+  // Per Himanshu 2026-06-25.
+  async function clearMark(empId: number, displayName: string) {
+    if (
+      !window.confirm(
+        `Reset ${displayName}'s mark for ${date} back to normal (un-marked)? This removes today's present / half / absent record — they can be re-marked after.`
+      )
+    )
+      return;
+    setSavingOne(empId);
+    setErr(null);
+    setInfo(null);
+    try {
+      await api("/admin/attendance/delete-mark", {
+        method: "POST",
+        body: { employee_id: empId, date },
+      });
+      setInfo(`${displayName} reset to normal (un-marked) for ${date}.`);
+      void load(date);
+    } catch (err) {
+      const e = err as { body?: { error?: string; message?: string }; message?: string };
+      setErr(e?.body?.message || e?.body?.error || e?.message || "Couldn't reset the mark");
+    } finally {
+      setSavingOne(null);
+    }
+  }
+
   async function submitEmergencyCheckout(reason: string, dayStatus: "full" | "half" | "absent") {
     if (!emergencyTarget) return;
     const { empId, displayName } = emergencyTarget;
@@ -505,7 +552,7 @@ export default function DailyAttendancePage() {
         body: { employee_id: empId, date, reason, day_status: dayStatus },
       });
       const label = dayStatus === "full" ? "full day" : dayStatus === "half" ? "half day" : "absent";
-      setInfo(`✓ ${displayName} closed as ${label} (${reason})`);
+      setInfo(`${displayName} closed as ${label} (${reason})`);
       setEmergencyTarget(null);
       void load(date);
     } catch (err) {
@@ -781,8 +828,8 @@ export default function DailyAttendancePage() {
           buttons. Banner makes the limit obvious so they don't think
           something is broken when buttons don't appear. */}
       {readOnly && (
-        <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-4 py-3 text-sm text-indigo-900 dark:text-indigo-200 flex items-start gap-3">
-          <span className="text-lg leading-none">👁️</span>
+        <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 px-4 py-3 text-[13px] text-indigo-900 dark:text-indigo-200 flex items-start gap-2.5">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" strokeWidth={2} />
           <div>
             <div className="font-semibold">View-only mode</div>
             <p className="mt-0.5 text-xs text-indigo-700 dark:text-indigo-300">
@@ -818,40 +865,42 @@ export default function DailyAttendancePage() {
                 as one control. Today disables itself when already on
                 today's date so the button visibly tells you it has no
                 effect. */}
-            <div className="inline-flex items-stretch rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 overflow-hidden">
+            <div className="inline-flex items-stretch rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 title="Pick a date"
-                className="h-9 px-3 text-sm bg-transparent focus:outline-none focus:bg-slate-50 dark:focus:bg-slate-700"
+                className="h-9 px-3 text-[13px] bg-transparent focus:outline-none focus:bg-slate-50 dark:focus:bg-slate-800"
               />
               <button
                 onClick={() => setDate(todayIso())}
                 disabled={date === todayIso()}
-                className="h-9 border-l border-slate-300 dark:border-slate-600 px-3 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="h-9 border-l border-slate-300 dark:border-slate-700 px-3 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Today
               </button>
             </div>
             <Link
               href="/admin/holidays"
-              className="inline-flex h-9 items-center rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
-              🏖 Holidays
+              <Palmtree className="h-4 w-4 text-slate-400" strokeWidth={2} />
+              Holidays
             </Link>
-            <ExportMenu currentDate={date} />
+            <ExportMenu currentDate={date} canEdit={!readOnly} />
           </div>
         }
       />
 
       {/* Pending late check-in reviews */}
       {pending.length > 0 && (
-        <section className="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 p-5">
-          <h2 className="text-base font-semibold text-amber-700 dark:text-amber-300">
-            ⚠ Late check-ins — needs your decision ({pending.length})
+        <section className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4">
+          <h2 className="inline-flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+            <TriangleAlert className="h-4 w-4" strokeWidth={2} />
+            Late check-ins — needs your decision ({pending.length})
           </h2>
-          <p className="mt-1 text-xs text-amber-800/70">
+          <p className="mt-1 text-xs text-amber-800/70 dark:text-amber-300/70">
             These employees checked in after their shift window. Review the reason
             and decide: full day, half day, or absent.
           </p>
@@ -875,7 +924,7 @@ export default function DailyAttendancePage() {
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline gap-2 flex-wrap">
-                      <span className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                      <span className="truncate text-[13px] font-medium text-slate-900 dark:text-slate-100">
                         {p.employee_name || p.employee_code}
                       </span>
                       <span className="text-[10px] uppercase tracking-wider text-slate-500">
@@ -884,11 +933,11 @@ export default function DailyAttendancePage() {
                       {/* How late the employee was — calculated against the
                           shift's official cutoff. Helps admin decide:
                           a 5-min delay is different from a 2-hour one. */}
-                      <span className="rounded-full bg-rose-100 dark:bg-rose-950 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
-                        ⏱ {lateBy(p.check_in_at, p.shift, shifts)} late
+                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+                        <Clock className="h-3 w-3" strokeWidth={2} /> {lateBy(p.check_in_at, p.shift, shifts)} late
                       </span>
                     </div>
-                    <div className="mt-1 text-sm text-slate-700 dark:text-slate-300">
+                    <div className="mt-1 text-[13px] text-slate-700 dark:text-slate-300">
                       Checked in at{" "}
                       <span className="font-semibold">
                         {new Date(p.check_in_at).toLocaleTimeString("en-IN", {
@@ -900,7 +949,7 @@ export default function DailyAttendancePage() {
                         · {formatIndianDate(p.work_date)}
                       </span>
                     </div>
-                    <div className="mt-1 text-sm text-slate-700 dark:text-slate-300">
+                    <div className="mt-1 text-[13px] text-slate-700 dark:text-slate-300">
                       <span className="text-slate-500">Reason: </span>
                       <span className="font-medium">{p.late_reason || "—"}</span>
                     </div>
@@ -911,7 +960,7 @@ export default function DailyAttendancePage() {
                         rel="noreferrer"
                         className="mt-1 inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
                       >
-                        📍 View location on map
+                        <MapPin className="h-3.5 w-3.5" strokeWidth={2} /> View location on map
                       </a>
                     )}
                   </div>
@@ -925,23 +974,23 @@ export default function DailyAttendancePage() {
                     <button
                       onClick={() => decide(p.id, "approved")}
                       disabled={reviewing === p.id}
-                      className="rounded-lg bg-emerald-100 dark:bg-emerald-950 px-2 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 disabled:opacity-50"
                     >
-                      ✓ Full day
+                      <Check className="h-3.5 w-3.5" strokeWidth={2} /> Full day
                     </button>
                     <button
                       onClick={() => decide(p.id, "half_day")}
                       disabled={reviewing === p.id}
-                      className="rounded-lg bg-amber-100 dark:bg-amber-950 px-2 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-100 disabled:opacity-50"
+                      className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/70 disabled:opacity-50"
                     >
-                      ½ Half day
+                      Half day
                     </button>
                     <button
                       onClick={() => decide(p.id, "absent")}
                       disabled={reviewing === p.id}
-                      className="rounded-lg bg-rose-100 dark:bg-rose-950 px-2 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-1 rounded-md bg-rose-50 dark:bg-rose-950/40 px-2 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/70 disabled:opacity-50"
                     >
-                      ✗ Absent
+                      <X className="h-3.5 w-3.5" strokeWidth={2} /> Absent
                     </button>
                   </div>
                 )}
@@ -973,20 +1022,20 @@ export default function DailyAttendancePage() {
               avoid the "team" terminology collision with /admin/teams
               (which are organisational departments, not timings).
               Keep this page focused on the daily roll-call. */}
-          <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-3">
+          <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
             <div className="flex min-w-0 items-center gap-2 flex-wrap">
-              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-xs">
-                ⚙
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300">
+                <Settings2 className="h-3.5 w-3.5" strokeWidth={2} />
               </span>
-              <span className="text-sm font-medium text-slate-800 dark:text-slate-200">
+              <span className="text-[13px] font-medium text-slate-800 dark:text-slate-200">
                 {shifts.length} shift{shifts.length === 1 ? "" : "s"} configured
               </span>
               {shifts.length > 0 && (
-                <span className="hidden sm:inline-flex items-center flex-wrap gap-1 text-[11px] text-slate-500">
+                <span className="hidden sm:inline-flex items-center flex-wrap gap-1 text-xs text-slate-500">
                   {shifts.map((s, i) => (
                     <span key={s.id} className="inline-flex items-center gap-1">
                       {i > 0 && <span aria-hidden className="text-slate-300 dark:text-slate-600">·</span>}
-                      <span className="rounded-md bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-slate-700 dark:text-slate-300">
+                      <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-slate-700 dark:text-slate-300">
                         {s.name}
                       </span>
                     </span>
@@ -996,7 +1045,7 @@ export default function DailyAttendancePage() {
             </div>
             <Link
               href="/admin/shifts"
-              className="inline-flex h-9 items-center rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+              className="inline-flex h-9 items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               Manage shifts →
             </Link>
@@ -1027,6 +1076,7 @@ export default function DailyAttendancePage() {
                   onReason={setReason}
                   onSaveOne={saveOne}
                   onEmergencyCheckout={emergencyCheckout}
+                  onClearMark={clearMark}
                   onChangeShift={changeShift}
                   onClearShiftOverride={clearShiftOverride}
                   savingId={savingOne}
@@ -1039,8 +1089,8 @@ export default function DailyAttendancePage() {
             {orphans.length > 0 && (
               <ShiftColumn
                 key="__orphans"
-                title="👥 Other / unassigned"
-                emoji="👥"
+                title="Other / unassigned"
+                emoji=""
                 shiftKey="__orphans"
                 count={orphansCount}
                 entries={orphans}
@@ -1051,6 +1101,7 @@ export default function DailyAttendancePage() {
                 onReason={setReason}
                 onSaveOne={saveOne}
                 onEmergencyCheckout={emergencyCheckout}
+                  onClearMark={clearMark}
                 onChangeShift={changeShift}
                 onClearShiftOverride={clearShiftOverride}
                 savingId={savingOne}
@@ -1122,8 +1173,8 @@ function EmergencyCheckoutModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
         <div>
-          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            🆘 Emergency checkout
+          <h3 className="inline-flex items-center gap-1.5 text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            <TriangleAlert className="h-4 w-4 text-amber-500" strokeWidth={2} /> Emergency checkout
           </h3>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Closing {displayName}&apos;s attendance now. Pick a reason + how
@@ -1151,8 +1202,8 @@ function EmergencyCheckoutModal({
                   onClick={() => setChip(c)}
                   className={`rounded-lg border px-3 py-2 text-xs text-center transition ${
                     active
-                      ? "border-amber-400 bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 font-medium"
-                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700"
+                      ? "border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 font-medium"
+                      : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   {c}
@@ -1182,7 +1233,7 @@ function EmergencyCheckoutModal({
                 ? "What happened? (required)"
                 : "Anything else admin should know"
             }
-            className={`mt-1 w-full rounded-lg border bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none ${
+            className={`mt-1 w-full rounded-lg border bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:outline-none ${
               chip === "Other" && other.trim().length === 0
                 ? "border-rose-400 focus:border-rose-500"
                 : "border-slate-300 dark:border-slate-700 focus:border-amber-500"
@@ -1226,16 +1277,16 @@ function EmergencyCheckoutModal({
           <button
             onClick={onCancel}
             disabled={submitting}
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             Cancel
           </button>
           <button
             onClick={() => onSubmit(reason, dayStatus)}
             disabled={!canSubmit || submitting}
-            className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white hover:bg-amber-400 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-[13px] font-medium text-white hover:bg-amber-400 disabled:opacity-60"
           >
-            {submitting ? "Closing…" : "🆘 Close attendance"}
+            <TriangleAlert className="h-4 w-4" strokeWidth={2} /> {submitting ? "Closing…" : "Close attendance"}
           </button>
         </div>
       </div>
@@ -1259,21 +1310,21 @@ function DayStatusBtn({
   const palette: Record<string, { active: string; idle: string }> = {
     emerald: {
       active:
-        "border-emerald-400 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200",
+        "border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200",
       idle:
-        "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40",
+        "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40",
     },
     amber: {
       active:
-        "border-amber-400 bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200",
+        "border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200",
       idle:
-        "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-amber-950/40",
+        "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-amber-950/40",
     },
     rose: {
       active:
-        "border-rose-400 bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-200",
+        "border-rose-400 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200",
       idle:
-        "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/40",
+        "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/40",
     },
   };
   const cls = active ? palette[color].active : palette[color].idle;
@@ -1331,6 +1382,7 @@ function ShiftColumn(props: {
   // Force-checkout when an employee tapped IN but didn't tap OUT.
   // Optional — HR / read-only view passes undefined.
   onEmergencyCheckout?: (empId: number, displayName: string) => void;
+  onClearMark?: (empId: number, displayName: string) => void;
   onChangeShift: (
     empId: number,
     newShift: string,
@@ -1348,7 +1400,8 @@ function ShiftColumn(props: {
   // mark. Added 2026-05-26.
   readOnly: boolean;
 }) {
-  const { title, count, shiftRow } = props;
+  const { title, count, shiftRow, shiftKey } = props;
+  const isOrphans = shiftKey === "__orphans";
 
   // Cutoffs surfaced under the headline count so admin doesn't have
   // to scroll to the settings panel just to remind themselves "what
@@ -1359,13 +1412,14 @@ function ShiftColumn(props: {
   const endTime = shiftRow ? formatHHMM(shiftRow.end_time) : "—";
 
   return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
       {/* Static header — just a summary, not clickable */}
-      <div className="w-full px-4 py-3 border-b border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-700/60">
-        <div className="text-xs uppercase tracking-wider text-slate-600 dark:text-slate-400 font-medium">
+      <div className="w-full px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
+        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          {isOrphans && <Users className="h-3.5 w-3.5 text-slate-400" strokeWidth={2} />}
           {title}
         </div>
-        <div className="mt-1 text-2xl font-semibold text-slate-900 dark:text-slate-100">
+        <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
           {count.present}/{count.total}
         </div>
         {/* Shift cutoffs — quick reference so admin sees "what counts
@@ -1386,7 +1440,7 @@ function ShiftColumn(props: {
             visible items — earlier the second-onwards branches each
             prefixed " · " unconditionally, so when absent=0 but
             pending>0 you got "· 4 not marked" with an orphaned dot. */}
-        <div className="mt-1 text-sm text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <div className="mt-1 text-[13px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           {(() => {
             const chips: React.ReactNode[] = [];
             if (count.absent > 0) {
@@ -1420,7 +1474,7 @@ function ShiftColumn(props: {
             if (chips.length === 0) {
               return (
                 <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium">
-                  <span aria-hidden>✓</span> All present
+                  <Check className="h-3.5 w-3.5" strokeWidth={2} /> All present
                 </span>
               );
             }
@@ -1452,6 +1506,7 @@ function RowList({
   onReason,
   onSaveOne,
   onEmergencyCheckout,
+  onClearMark,
   onChangeShift,
   onClearShiftOverride,
   savingId,
@@ -1469,6 +1524,7 @@ function RowList({
   // didn't tap OUT show a "🆘 Force checkout" button. HR view is
   // read-only and passes undefined.
   onEmergencyCheckout?: (empId: number, displayName: string) => void;
+  onClearMark?: (empId: number, displayName: string) => void;
   onChangeShift: (
     empId: number,
     newShift: string,
@@ -1489,10 +1545,10 @@ function RowList({
         return (
           <li
             key={e.employee_id}
-            className={`rounded-xl border p-3 transition ${
+            className={`rounded-lg border p-3 transition ${
               isTouched
-                ? "border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40"
-                : "border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40"
+                ? "border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40"
+                : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40"
             }`}
           >
             <div className="flex flex-col gap-2.5">
@@ -1505,7 +1561,7 @@ function RowList({
                   <div className="flex items-baseline gap-2 flex-wrap min-w-0">
                     <Link
                       href={`/admin/employees/${e.employee_id}`}
-                      className="font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-700 truncate text-sm"
+                      className="font-semibold text-slate-900 dark:text-slate-100 hover:text-indigo-600 truncate text-[13px]"
                     >
                       {firstName(e.name) || e.employee_code}
                     </Link>
@@ -1518,8 +1574,8 @@ function RowList({
                         lost. */}
                     {e.source === "log" && e.check_in_at && e.status !== "absent" && (
                       e.check_in_selfie_url ? (
-                        <span className="text-[11px] text-emerald-700 dark:text-emerald-300 whitespace-nowrap inline-flex items-center gap-1">
-                          ✓{" "}
+                        <span className="text-xs text-emerald-700 dark:text-emerald-300 whitespace-nowrap inline-flex items-center gap-1">
+                          <Check className="h-3 w-3" strokeWidth={2} />
                           {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
                             hour: "numeric",
                             minute: "2-digit",
@@ -1533,7 +1589,7 @@ function RowList({
                               className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
                               onClick={(ev) => ev.stopPropagation()}
                             >
-                              📍
+                              <MapPin className="h-3 w-3" strokeWidth={2} />
                             </a>
                           )}
                         </span>
@@ -1543,8 +1599,8 @@ function RowList({
                         // sync_attendance_log! — not a real time. Instead
                         // show when admin actually clicked Present, using
                         // log_inserted_at.
-                        <span className="text-[11px] whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-slate-600 dark:text-slate-400">
-                          <span className="uppercase tracking-wider font-semibold">
+                        <span className="text-xs whitespace-nowrap inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-slate-600 dark:text-slate-400">
+                          <span className="uppercase tracking-wide font-semibold">
                             admin-marked
                           </span>
                           {e.log_inserted_at && (
@@ -1560,15 +1616,15 @@ function RowList({
                       )
                     )}
                     {e.source === "log" && e.status === "absent" && (
-                      <span className="rounded-full bg-rose-100 dark:bg-rose-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                      <span className="rounded-md bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
                         marked absent
                       </span>
                     )}
                     {e.source === "leave" &&
                       e.status !== "pending_leave" &&
                       e.status !== "pending_half_leave" && (
-                        <span className="text-[11px] text-violet-700 dark:text-violet-300 whitespace-nowrap">
-                          🌴 leave
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 dark:bg-sky-950/40 px-2 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300 whitespace-nowrap">
+                          <Plane className="h-3 w-3" strokeWidth={2} /> leave
                         </span>
                       )}
                     {/* Pending leave (filed but not yet approved by admin).
@@ -1579,23 +1635,23 @@ function RowList({
                     {(e.status === "pending_leave" ||
                       e.status === "pending_half_leave") && (
                       <span
-                        className="rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300 inline-flex items-center gap-1"
+                        className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300 inline-flex items-center gap-1"
                         title="Leave applied for this date — awaiting your approval. Employee can still check in if they decide to work."
                       >
-                        🌴⏳{" "}
+                        <Plane className="h-3 w-3" strokeWidth={2} />
                         {e.status === "pending_half_leave"
                           ? "pending half-leave"
                           : "pending leave"}
                       </span>
                     )}
                     {e.status === "pending_review" && (
-                      <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
-                        ⚠ pending review
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                        <Clock className="h-3 w-3" strokeWidth={2} /> pending review
                       </span>
                     )}
                     {e.status === "no_record" && isPast && (
-                      <span className="rounded-full bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400">
-                        ❓ no record
+                      <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+                        no record
                       </span>
                     )}
                   </div>
@@ -1624,7 +1680,7 @@ function RowList({
                         admin doesn't think the change was permanent. */}
                     {e.shift_overridden && e.default_shift && (
                       <span
-                        className="rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                        className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300"
                         title={`Default shift is ${shiftLabel(e.default_shift)} — override applies only to ${formatIndianDate(date)}`}
                       >
                         today only · default {e.default_shift === "morning" ? "AM" : "PM"}
@@ -1635,10 +1691,26 @@ function RowList({
                         type="button"
                         onClick={() => onClearShiftOverride?.(e.employee_id)}
                         disabled={savingId === e.employee_id}
-                        className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
                         title={`Remove the override — ${firstName(e.name) || e.employee_code} goes back to ${shiftLabel(e.default_shift || e.shift)} on ${formatIndianDate(date)}`}
                       >
-                        ✕ revert
+                        <X className="h-3 w-3" strokeWidth={2} /> revert
+                      </button>
+                    )}
+                    {!readOnly && onClearMark && e.source === "log" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onClearMark(
+                            e.employee_id,
+                            e.name || e.employee_code || "this employee"
+                          )
+                        }
+                        disabled={savingId === e.employee_id}
+                        className="inline-flex items-center gap-0.5 rounded-md border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-1.5 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/40 disabled:opacity-50"
+                        title="Clear mark — reset to un-marked (not present / half / absent)"
+                      >
+                        <X className="h-3 w-3" strokeWidth={2} /> clear
                       </button>
                     )}
                   </div>
@@ -1701,10 +1773,10 @@ function RowList({
                       )
                     }
                     disabled={savingId === e.employee_id}
-                    className="mt-1.5 w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-60"
+                    className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-60"
                     title="Close attendance now (employee forgot to tap out)"
                   >
-                    🆘 Emergency checkout
+                    <TriangleAlert className="h-3.5 w-3.5" strokeWidth={2} /> Emergency checkout
                   </button>
                 )}
 
@@ -1723,12 +1795,12 @@ function RowList({
                       if (ev.key === "Enter") onSaveOne(e.employee_id);
                     }}
                     placeholder="Reason (optional) — e.g. Sick, Personal"
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
                   />
                 )}
 
               {savingId === e.employee_id && (
-                <div className="mt-1 text-[11px] text-slate-500">Saving…</div>
+                <div className="mt-1 text-xs text-slate-500">Saving…</div>
               )}
             </div>
           </li>
@@ -1749,6 +1821,7 @@ function ShiftSection({
   onReason,
   onSaveOne,
   onEmergencyCheckout,
+  onClearMark,
   savingId,
   touched,
   readOnly,
@@ -1766,6 +1839,7 @@ function ShiftSection({
   // Receives empId + display name so the confirm prompt can refer to
   // them by name. Optional — HR view doesn't render the button.
   onEmergencyCheckout?: (empId: number, displayName: string) => void;
+  onClearMark?: (empId: number, displayName: string) => void;
   savingId: number | null;
   touched: Set<number>;
   // HR view-only — hides action buttons / inputs / per-row Save.
@@ -1775,7 +1849,7 @@ function ShiftSection({
   // Header (title + count pills) lives in the top tile row now, so this
   // section is just the employee cards stacked vertically.
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
 
       <ul className="space-y-2">
         {entries.map((e) => {
@@ -1784,10 +1858,10 @@ function ShiftSection({
           return (
             <li
               key={e.employee_id}
-              className={`rounded-xl border p-3 transition ${
+              className={`rounded-lg border p-3 transition ${
                 isTouched
-                  ? "border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40"
-                  : "border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40"
+                  ? "border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40"
+                  : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40"
               }`}
             >
               <div className="flex flex-col gap-2.5">
@@ -1803,7 +1877,7 @@ function ShiftSection({
                     <div className="flex items-baseline gap-2 flex-wrap min-w-0">
                       <Link
                         href={`/admin/employees/${e.employee_id}`}
-                        className="font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-700 truncate text-sm"
+                        className="font-semibold text-slate-900 dark:text-slate-100 hover:text-indigo-600 truncate text-[13px]"
                       >
                         {firstName(e.name) || e.employee_code}
                       </Link>
@@ -1815,16 +1889,16 @@ function ShiftSection({
                           a real check-in). */}
                       {e.source === "log" && e.check_in_at && e.status !== "absent" && (
                         e.check_in_selfie_url ? (
-                          <span className="text-[11px] text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
-                            ✓{" "}
+                          <span className="text-xs text-emerald-700 dark:text-emerald-300 whitespace-nowrap inline-flex items-center gap-1">
+                            <Check className="h-3 w-3" strokeWidth={2} />
                             {new Date(e.check_in_at).toLocaleTimeString("en-IN", {
                               hour: "numeric",
                               minute: "2-digit",
                             })}
                           </span>
                         ) : (
-                          <span className="text-[11px] whitespace-nowrap rounded-full bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-slate-600 dark:text-slate-400">
-                            <span className="uppercase tracking-wider font-semibold">
+                          <span className="text-xs whitespace-nowrap rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-slate-600 dark:text-slate-400">
+                            <span className="uppercase tracking-wide font-semibold">
                               admin-marked
                             </span>
                             {e.log_inserted_at && (
@@ -1840,37 +1914,37 @@ function ShiftSection({
                         )
                       )}
                       {e.source === "log" && e.status === "absent" && (
-                        <span className="rounded-full bg-rose-100 dark:bg-rose-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                        <span className="rounded-md bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
                           marked absent
                         </span>
                       )}
                       {e.source === "leave" &&
                         e.status !== "pending_leave" &&
                         e.status !== "pending_half_leave" && (
-                          <span className="text-[11px] text-violet-700 dark:text-violet-300 whitespace-nowrap">
-                            🌴 leave
+                          <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 dark:bg-sky-950/40 px-2 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300 whitespace-nowrap">
+                            <Plane className="h-3 w-3" strokeWidth={2} /> leave
                           </span>
                         )}
                       {(e.status === "pending_leave" ||
                         e.status === "pending_half_leave") && (
                         <span
-                          className="rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300"
+                          className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
                           title="Leave applied — awaiting your approval. Employee can still check in if they decide to work."
                         >
-                          🌴⏳{" "}
+                          <Plane className="h-3 w-3" strokeWidth={2} />
                           {e.status === "pending_half_leave"
                             ? "pending half-leave"
                             : "pending leave"}
                         </span>
                       )}
                       {e.status === "pending_review" && (
-                        <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
-                          ⚠ pending review
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                          <Clock className="h-3 w-3" strokeWidth={2} /> pending review
                         </span>
                       )}
                       {e.status === "no_record" && isPast && (
-                        <span className="rounded-full bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400">
-                          ❓ no record
+                        <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+                          no record
                         </span>
                       )}
                     </div>
@@ -1913,7 +1987,7 @@ function ShiftSection({
                     value={ed.reason}
                     onChange={(ev) => onReason(e.employee_id, ev.target.value)}
                     placeholder="Reason (optional) — e.g. Sick, Personal, Half day morning"
-                    className="mt-2 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
+                    className="mt-2 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-800 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
                   />
                 )}
 
@@ -1922,9 +1996,9 @@ function ShiftSection({
                   type="button"
                   onClick={() => onSaveOne(e.employee_id)}
                   disabled={savingId === e.employee_id}
-                  className="mt-2 w-full rounded-lg bg-indigo-500 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-60"
+                  className="mt-2 w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
                 >
-                  {savingId === e.employee_id ? "Saving…" : "💾 Save"}
+                  {savingId === e.employee_id ? "Saving…" : "Save"}
                 </button>
               )}
             </li>
@@ -2027,20 +2101,20 @@ function StatusBtn({
 }) {
   const palette = {
     emerald: active
-      ? "bg-emerald-500 text-white border-emerald-500"
-      : "border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500 hover:border-emerald-700 hover:text-emerald-700",
+      ? "bg-emerald-600 text-white border-emerald-600"
+      : "border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300",
     amber: active
       ? "bg-amber-500 text-white border-amber-500"
-      : "border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500 hover:border-amber-700 hover:text-amber-700",
+      : "border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-amber-500 hover:text-amber-700 dark:hover:text-amber-300",
     rose: active
-      ? "bg-rose-500 text-white border-rose-500"
-      : "border-slate-300 dark:border-slate-600 text-slate-400 dark:text-slate-500 hover:border-rose-700 hover:text-rose-700",
+      ? "bg-rose-600 text-white border-rose-600"
+      : "border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-rose-500 hover:text-rose-700 dark:hover:text-rose-300",
   }[color];
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-lg border py-1.5 text-xs font-medium transition ${palette}`}
+      className={`rounded-md border py-1.5 text-xs font-medium transition ${palette}`}
     >
       {label}
     </button>
@@ -2115,25 +2189,25 @@ function RangeBlock({
   onDownload: (from: string, to: string, flavor: "detail" | "summary") => void;
 }) {
   return (
-    <div className="border-t border-slate-200 dark:border-slate-700 first:border-t-0 px-4 py-2">
-      <div className="text-sm font-medium text-slate-800 dark:text-slate-200">{label}</div>
-      <div className="text-[11px] text-slate-500">{from} → {to}</div>
+    <div className="border-t border-slate-100 dark:border-slate-800/60 first:border-t-0 px-4 py-2">
+      <div className="text-[13px] font-medium text-slate-800 dark:text-slate-200">{label}</div>
+      <div className="text-xs text-slate-500">{from} → {to}</div>
       <div className="mt-1.5 grid grid-cols-2 gap-1.5">
         <button
           type="button"
           onClick={() => onDownload(from, to, "summary")}
           title="One row per employee with totals — Save as PDF"
-          className="rounded-md bg-emerald-100 dark:bg-emerald-950 px-2 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200"
+          className="inline-flex items-center justify-center gap-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/70"
         >
-          📄 Summary PDF
+          <FileText className="h-3.5 w-3.5" strokeWidth={2} /> Summary PDF
         </button>
         <button
           type="button"
           onClick={() => onDownload(from, to, "detail")}
           title="One row per employee per day — Save as PDF"
-          className="rounded-md bg-indigo-100 dark:bg-indigo-950 px-2 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200"
+          className="inline-flex items-center justify-center gap-1 rounded-md bg-indigo-50 dark:bg-indigo-950/40 px-2 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/70"
         >
-          📄 Daily detail PDF
+          <FileText className="h-3.5 w-3.5" strokeWidth={2} /> Daily detail PDF
         </button>
       </div>
     </div>
@@ -2144,11 +2218,16 @@ function RangeBlock({
 // previous month, or a custom range. Hits /admin/attendance/export.csv
 // with the appropriate from/to params and triggers a browser download
 // with an auth header (so the CSV stays behind login).
-function ExportMenu({ currentDate }: { currentDate: string }) {
+function ExportMenu({ currentDate, canEdit }: { currentDate: string; canEdit: boolean }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
+  // In-app (React) attendance preview — see ./attendance-preview.
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewMeta, setPreviewMeta] = useState<{ from: string; to: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -2166,39 +2245,15 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
   // in a new tab via a blob URL. The HTML auto-triggers window.print()
   // on load — the admin just hits "Save as PDF" in the print dialog
   // (which is the default destination on every modern browser).
-  async function download(from: string, to: string, flavor: "detail" | "summary" = "summary") {
+  // Opens the in-app preview (the modal fetches report.json + renders
+  // the editable summary). flavor is no longer needed — the native
+  // preview shows the summary with per-employee drill-in for CRUD.
+  function download(from: string, to: string, _flavor: "detail" | "summary" = "summary") {
     setBusy(true);
-    try {
-      const base = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
-      const token = typeof window !== "undefined" ? localStorage.getItem("payroll_token") : null;
-      const slug = typeof window !== "undefined" ? localStorage.getItem("payroll_company_slug") : null;
-      const res = await fetch(
-        `${base}/admin/attendance/report.html?type=${flavor}&from=${from}&to=${to}`,
-        {
-          headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            ...(slug ? { "X-Company-Slug": slug } : {}),
-          },
-        }
-      );
-      if (!res.ok) throw new Error(`Report failed (${res.status})`);
-      const html = await res.text();
-      const blob = new Blob([html], { type: "text/html" });
-      const url = URL.createObjectURL(blob);
-      const w = window.open(url, "_blank");
-      if (!w) {
-        // Pop-up blocked. Fall back to same-tab navigation.
-        window.location.href = url;
-      }
-      // The blob URL stays valid as long as the new tab is open. Revoke
-      // after a generous timeout so memory eventually frees.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Report failed");
-    } finally {
-      setBusy(false);
-      setOpen(false);
-    }
+    setPreviewMeta({ from, to });
+    setPreviewOpen(true);
+    setOpen(false);
+    setBusy(false);
   }
 
   // Date helpers — picks ranges relative to `currentDate` so the admin
@@ -2240,37 +2295,38 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="rounded-lg bg-indigo-500 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-60"
+        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
         disabled={busy}
       >
-        {busy ? "Downloading…" : "⬇ Download attendance"}
+        <Download className="h-4 w-4" strokeWidth={2} />
+        {busy ? "Loading…" : "Preview attendance"}
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-lg">
+        <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg">
           {/* Custom range comes FIRST per Divya — most monthly reviews
               use specific from/to dates, not a preset range. */}
-          <div className="bg-indigo-50 dark:bg-indigo-950/40 px-4 py-2 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300 font-semibold">
-            ★ Custom range
+          <div className="bg-slate-50 dark:bg-slate-900/60 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Custom range
           </div>
           <div className="px-4 py-3 space-y-2">
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-[11px] text-slate-600 dark:text-slate-400">
+              <label className="block text-xs text-slate-500">
                 From
                 <input
                   type="date"
                   value={customFrom}
                   onChange={(e) => setCustomFrom(e.target.value)}
-                  className="mt-0.5 w-full rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-xs"
+                  className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[13px] focus:border-indigo-500 focus:outline-none"
                 />
               </label>
-              <label className="block text-[11px] text-slate-600 dark:text-slate-400">
+              <label className="block text-xs text-slate-500">
                 To
                 <input
                   type="date"
                   value={customTo}
                   onChange={(e) => setCustomTo(e.target.value)}
-                  className="mt-0.5 w-full rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-xs"
+                  className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[13px] focus:border-indigo-500 focus:outline-none"
                 />
               </label>
             </div>
@@ -2281,9 +2337,9 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
                   if (customFrom && customTo) download(customFrom, customTo, "summary");
                 }}
                 disabled={!customFrom || !customTo}
-                className="rounded-lg bg-emerald-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
               >
-                📄 Summary PDF
+                <FileText className="h-3.5 w-3.5" strokeWidth={2} /> Summary PDF
               </button>
               <button
                 type="button"
@@ -2291,14 +2347,14 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
                   if (customFrom && customTo) download(customFrom, customTo, "detail");
                 }}
                 disabled={!customFrom || !customTo}
-                className="rounded-lg bg-indigo-500 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-indigo-600 px-2 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
               >
-                📄 Daily detail PDF
+                <FileText className="h-3.5 w-3.5" strokeWidth={2} /> Daily detail PDF
               </button>
             </div>
           </div>
 
-          <div className="border-t border-slate-200 dark:border-slate-700 px-4 py-2 text-[10px] uppercase tracking-wider text-slate-500">
+          <div className="border-t border-slate-200 dark:border-slate-800 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
             Or pick a preset range
           </div>
 
@@ -2323,6 +2379,15 @@ function ExportMenu({ currentDate }: { currentDate: string }) {
             onDownload={download}
           />
         </div>
+      )}
+
+      {previewOpen && previewMeta && (
+        <AttendancePreviewModal
+          from={previewMeta.from}
+          to={previewMeta.to}
+          canEdit={canEdit}
+          onClose={() => setPreviewOpen(false)}
+        />
       )}
     </div>
   );
@@ -2400,10 +2465,10 @@ function ShiftChangeButton({
         disabled={disabled}
         onClick={() => setOpen(true)}
         title={`Change shift for ${employeeName}`}
-        className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+        className="inline-flex items-center gap-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
       >
         {shiftWord(currentShift)}
-        <span aria-hidden className="text-slate-400 dark:text-slate-500">▾</span>
+        <ChevronDown aria-hidden className="h-3 w-3 text-slate-400" strokeWidth={2} />
       </button>
 
       {open && (
@@ -2412,7 +2477,7 @@ function ShiftChangeButton({
           onClick={() => setOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-800 p-5 shadow-2xl sm:max-w-xl"
+            className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 p-5 shadow-xl sm:max-w-xl"
             onClick={(ev) => ev.stopPropagation()}
           >
             <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -2435,24 +2500,24 @@ function ShiftChangeButton({
                 <button
                   type="button"
                   onClick={() => setPicked("morning")}
-                  className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium ${
+                  className={`flex-1 rounded-lg border px-3 py-2 text-[13px] font-medium ${
                     picked === "morning"
                       ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
-                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                      : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
-                  ☀️ Morning
+                  Morning
                 </button>
                 <button
                   type="button"
                   onClick={() => setPicked("evening")}
-                  className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium ${
+                  className={`flex-1 rounded-lg border px-3 py-2 text-[13px] font-medium ${
                     picked === "evening"
                       ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
-                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                      : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
-                  🌙 Evening
+                  Evening
                 </button>
               </div>
             </div>
@@ -2471,7 +2536,7 @@ function ShiftChangeButton({
                   className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
                     mode === "today"
                       ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40"
-                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700"
+                      : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   <input
@@ -2481,7 +2546,7 @@ function ShiftChangeButton({
                     className="mt-1"
                   />
                   <div className="flex-1 min-w-0 break-words">
-                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
                       Today only ({formatIndianDate(date)})
                     </div>
                     <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
@@ -2494,7 +2559,7 @@ function ShiftChangeButton({
                   className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
                     mode === "range"
                       ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40"
-                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700"
+                      : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   <input
@@ -2504,7 +2569,7 @@ function ShiftChangeButton({
                     className="mt-1"
                   />
                   <div className="flex-1 min-w-0 break-words">
-                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
                       Custom date range
                     </div>
                     <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
@@ -2516,7 +2581,7 @@ function ShiftChangeButton({
                           type="date"
                           value={rangeFrom}
                           onChange={(ev) => setRangeFrom(ev.target.value)}
-                          className="rounded border border-slate-300 dark:border-slate-600 px-2 py-1"
+                          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[13px] focus:border-indigo-500 focus:outline-none"
                         />
                         <span className="text-slate-500">→</span>
                         <input
@@ -2524,7 +2589,7 @@ function ShiftChangeButton({
                           value={rangeTo}
                           min={rangeFrom}
                           onChange={(ev) => setRangeTo(ev.target.value)}
-                          className="rounded border border-slate-300 dark:border-slate-600 px-2 py-1"
+                          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[13px] focus:border-indigo-500 focus:outline-none"
                         />
                       </div>
                     )}
@@ -2535,7 +2600,7 @@ function ShiftChangeButton({
                   className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${
                     mode === "permanent"
                       ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40"
-                      : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700"
+                      : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   <input
@@ -2545,7 +2610,7 @@ function ShiftChangeButton({
                     className="mt-1"
                   />
                   <div className="flex-1 min-w-0 break-words">
-                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
                       Permanently
                     </div>
                     <div className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
@@ -2561,7 +2626,7 @@ function ShiftChangeButton({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>
@@ -2581,7 +2646,7 @@ function ShiftChangeButton({
                   (mode === "range" && (!rangeFrom || !rangeTo || rangeFrom > rangeTo))
                 }
                 title={!hasChange ? "Pick a different shift first" : undefined}
-                className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
               >
                 Apply
               </button>
@@ -2601,21 +2666,21 @@ function ShiftChangeButton({
  */
 function DailyAttendanceSkeleton() {
   return (
-    <div className="space-y-6 animate-pulse">
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4 animate-pulse">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <div className="h-6 w-6 rounded-md bg-slate-200 dark:bg-slate-700" />
-          <div className="h-3 w-32 rounded bg-slate-200 dark:bg-slate-700" />
+          <div className="h-6 w-6 rounded-md bg-slate-200 dark:bg-slate-800" />
+          <div className="h-3 w-32 rounded bg-slate-200 dark:bg-slate-800" />
         </div>
-        <div className="h-9 w-32 rounded-lg bg-slate-200 dark:bg-slate-700" />
+        <div className="h-9 w-32 rounded-lg bg-slate-200 dark:bg-slate-800" />
       </div>
       <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
           <div
             key={i}
-            className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
           >
-            <div className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-700/60 px-4 py-3 space-y-2">
+            <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 px-4 py-3 space-y-2">
               <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-700" />
               <div className="h-7 w-16 rounded bg-slate-200 dark:bg-slate-700" />
               <div className="h-3 w-32 rounded bg-slate-200 dark:bg-slate-700" />

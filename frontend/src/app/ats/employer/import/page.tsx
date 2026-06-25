@@ -140,16 +140,38 @@ export default function ImportResumesPage() {
     setFiles((prev) => [...prev, ...fresh]);
   }
 
+  // How many resume extractions run at once. Each import is a ~10s AI
+  // call, so the old strictly-sequential loop made a drop of N resumes
+  // take N×10s (Om: "10 sec for each"). Running a few in parallel cuts a
+  // 12-file drop from ~2 min to ~30s. Capped (not unbounded Promise.all)
+  // so we don't fire 20 simultaneous calls at the shared Anthropic key
+  // and trip rate-limit backoff — which would end up SLOWER. 4 is the
+  // sweet spot for HR's typical <20-file drops. Per Om 2026-06-17.
+  const IMPORT_CONCURRENCY = 4;
+
   async function uploadAll() {
-    // Iterate sequentially so a slow PDF doesn't starve the others +
-    // so the user sees per-file feedback in order. Parallel could be
-    // faster but the rate-limit on the import endpoint isn't worth
-    // optimising for; HR drops are usually < 20 files at a time.
-    for (let i = 0; i < files.length; i++) {
-      const state = files[i];
-      if (state.kind !== "pending") continue;
-      await uploadOne(i, state.file);
-    }
+    // Snapshot the pending files + their indices up front. uploadOne
+    // updates state by index via functional setState, so concurrent
+    // workers never collide. Indices are stable (we don't reorder the
+    // list mid-upload), and per-file status still streams in live.
+    const pending = files
+      .map((state, index) => ({ state, index }))
+      .filter(({ state }) => state.kind === "pending");
+
+    let cursor = 0;
+    // Each worker pulls the next pending file until the queue drains.
+    // cursor read+increment is synchronous (no await between), so no
+    // two workers ever grab the same index.
+    const worker = async () => {
+      while (cursor < pending.length) {
+        const { state, index } = pending[cursor++];
+        await uploadOne(index, state.file);
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(IMPORT_CONCURRENCY, pending.length) }, worker),
+    );
   }
 
   async function uploadOne(index: number, file: File) {
@@ -661,10 +683,6 @@ function ManualAddCard() {
       setErr("Name is required.");
       return;
     }
-    if (!phone.trim()) {
-      setErr("Phone is required.");
-      return;
-    }
     setBusy(true);
     try {
       const r = await api<{ data: ManualResult }>(`/ats/employer/applicants/manual`, {
@@ -713,7 +731,7 @@ function ManualAddCard() {
           </label>
           <label className="block">
             <span className="text-xs text-slate-600 dark:text-slate-400">
-              Phone <span className="text-rose-600 dark:text-rose-400">*</span>
+              Phone <span className="text-slate-400 dark:text-slate-500 font-normal">(optional)</span>
             </span>
             <input
               value={phone}

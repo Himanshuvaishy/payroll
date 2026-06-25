@@ -38,7 +38,7 @@ export function ModeToggle() {
         { method: "POST" }
       );
       setAtsToken(res.token);
-      router.push("/ats/employer/pipeline");
+      router.push("/ats/employer/dashboard");
     } catch (err) {
       console.error("ATS handoff failed", err);
       alert("Couldn't open ATS — please refresh and try again.");

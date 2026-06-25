@@ -14,6 +14,25 @@ defmodule Payroll.Notifications do
   # ----- Public helpers -----
 
   @doc """
+  Create an in-app notification for a SINGLE user and fire the matching
+  FCM push, reusing the same insert+push path as every other in-app
+  notification. Used for employee-facing messages (e.g. birthday
+  greetings) where the recipient is one specific user, not the admin
+  fan-out. Returns `{:ok, %Notification{}}` or `{:error, changeset}`.
+  """
+  def notify_user(user_id, company_id, type, title, body, data \\ %{})
+      when is_integer(user_id) do
+    create_notification(%{
+      user_id: user_id,
+      company_id: company_id,
+      type: type,
+      title: title,
+      body: body,
+      data: data
+    })
+  end
+
+  @doc """
   Notify every admin/HR of a company that an employee applied for leave.
   """
   def leave_applied(company_id, %{

@@ -25,6 +25,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  CameraOff,
+  Check,
+  MapPin,
+  RotateCcw,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { api, getToken, getCompanySlug } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
@@ -107,7 +118,7 @@ export default function TeamCheckinPage() {
       {step.kind === "roster" && (
         <>
           <PageHeader
-            title="📱 Team Check-In"
+            title="Team check-in"
             subtitle="Mark attendance for any employee from this shared phone. Each employee takes their own selfie + GPS is captured automatically. Appears in admin Daily Attendance + late report exactly like the per-user app."
           />
 
@@ -116,7 +127,7 @@ export default function TeamCheckinPage() {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Search by name or employee code…"
-            className="w-full rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-4 py-3 text-sm"
+            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-[13px] focus:border-indigo-500 focus:outline-none"
           />
 
           {listLoading ? (
@@ -129,13 +140,13 @@ export default function TeamCheckinPage() {
                 <button
                   key={emp.id}
                   onClick={() => setStep({ kind: "picked", emp })}
-                  className="group rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-slate-700 transition p-4 flex flex-col items-center gap-2 active:scale-95"
+                  className="group rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-slate-800 transition p-4 flex flex-col items-center gap-2 active:scale-95"
                 >
                   <Avatar emp={emp} size="lg" />
                   <div className="text-sm font-semibold truncate w-full text-center text-slate-900 dark:text-slate-100">
                     {firstName(emp.user?.name) || emp.employee_code}
                   </div>
-                  <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                  <div className="text-xs text-slate-500">
                     {emp.shift || "—"}
                   </div>
                 </button>
@@ -181,7 +192,7 @@ export default function TeamCheckinPage() {
       {step.kind === "submitting" && (
         <CenteredCard>
           <div className="text-center">
-            <div className="inline-block animate-spin rounded-full border-4 border-indigo-500 border-t-transparent w-14 h-14 mb-4" />
+            <div className="inline-block animate-spin rounded-full border-4 border-indigo-600 border-t-transparent w-14 h-14 mb-4" />
             <p className="text-base">Marking attendance…</p>
           </div>
         </CenteredCard>
@@ -232,21 +243,24 @@ function PickedView({
         <div className="mt-6 space-y-3">
           <button
             onClick={onCheckIn}
-            className="w-full rounded-xl bg-emerald-500 px-4 py-4 text-base font-semibold text-white hover:bg-emerald-400 active:scale-95 transition"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-4 text-base font-semibold text-white hover:bg-emerald-500 active:scale-95 transition"
           >
-            ✓ Check In
+            <Check className="h-5 w-5" strokeWidth={2} />
+            Check in
           </button>
           <button
             onClick={onCheckOut}
-            className="w-full rounded-xl bg-rose-500 px-4 py-4 text-base font-semibold text-white hover:bg-rose-400 active:scale-95 transition"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-4 text-base font-semibold text-white hover:bg-rose-500 active:scale-95 transition"
           >
-            ✕ Check Out
+            <X className="h-5 w-5" strokeWidth={2} />
+            Check out
           </button>
           <button
             onClick={onBack}
-            className="w-full text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 py-2"
+            className="flex w-full items-center justify-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 py-2"
           >
-            ← Not me, go back
+            <ArrowLeft className="h-4 w-4" strokeWidth={2} />
+            Not me, go back
           </button>
         </div>
       </div>
@@ -406,9 +420,10 @@ function CaptureView({
       <header className="flex items-center justify-between">
         <button
           onClick={onBack}
-          className="text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+          className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
         >
-          ← Back
+          <ArrowLeft className="h-4 w-4" strokeWidth={2} />
+          Back
         </button>
         <div className="text-xs text-slate-600 dark:text-slate-400">
           {firstName(emp.user?.name) || emp.employee_code} ·{" "}
@@ -416,7 +431,7 @@ function CaptureView({
         </div>
       </header>
 
-      <div className="relative w-full aspect-square overflow-hidden rounded-3xl bg-slate-100 dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700">
+      <div className="relative w-full aspect-square overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
         {photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={photoUrl} alt="selfie preview" className="w-full h-full object-cover" />
@@ -431,20 +446,28 @@ function CaptureView({
         )}
         <canvas ref={canvasRef} className="hidden" />
         {camError && (
-          <div className="absolute inset-0 flex items-center justify-center bg-rose-900/80 px-4 text-center text-sm text-white">
-            📷 {camError}
+          <div className="absolute inset-0 flex items-center justify-center gap-2 bg-rose-900/80 px-4 text-center text-sm text-white">
+            <CameraOff className="h-5 w-5 shrink-0" strokeWidth={2} />
+            {camError}
           </div>
         )}
       </div>
 
       <div>
         {locating ? (
-          <p className="text-xs text-slate-500 text-center">📍 Getting location…</p>
+          <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500 text-center">
+            <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            Getting location…
+          </p>
         ) : locError ? (
-          <p className="text-xs text-rose-600 dark:text-rose-400 text-center">📍 {locError}</p>
+          <p className="flex items-center justify-center gap-1.5 text-xs text-rose-600 dark:text-rose-400 text-center">
+            <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            {locError}
+          </p>
         ) : (
-          <p className="text-xs text-emerald-700 dark:text-emerald-300 text-center">
-            📍 Location captured ({location?.accuracy?.toFixed(0)}m accuracy)
+          <p className="flex items-center justify-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300 text-center">
+            <MapPin className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            Location captured ({location?.accuracy?.toFixed(0)}m accuracy)
           </p>
         )}
       </div>
@@ -453,27 +476,39 @@ function CaptureView({
         <div className="flex gap-3">
           <button
             onClick={retake}
-            className="flex-1 rounded-xl border-2 border-slate-300 dark:border-slate-600 px-4 py-4 text-base font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-4 text-base font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            ↻ Retake
+            <RotateCcw className="h-4 w-4" strokeWidth={2} />
+            Retake
           </button>
           <button
             onClick={submit}
             disabled={!ready}
-            className={`flex-1 rounded-xl px-4 py-4 text-base font-semibold text-white transition ${
-              mode === "in" ? "bg-emerald-500 hover:bg-emerald-400" : "bg-rose-500 hover:bg-rose-400"
+            className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-4 text-base font-semibold text-white transition ${
+              mode === "in" ? "bg-emerald-600 hover:bg-emerald-500" : "bg-rose-600 hover:bg-rose-500"
             } disabled:opacity-50`}
           >
-            {mode === "in" ? "✓ Check in" : "✕ Check out"}
+            {mode === "in" ? (
+              <>
+                <Check className="h-5 w-5" strokeWidth={2} />
+                Check in
+              </>
+            ) : (
+              <>
+                <X className="h-5 w-5" strokeWidth={2} />
+                Check out
+              </>
+            )}
           </button>
         </div>
       ) : (
         <button
           onClick={capture}
           disabled={!!camError}
-          className="w-full rounded-xl bg-indigo-500 px-4 py-4 text-base font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-4 text-base font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
         >
-          📸 Take selfie
+          <Camera className="h-5 w-5" strokeWidth={2} />
+          Take selfie
         </button>
       )}
     </div>
@@ -499,8 +534,8 @@ function SuccessView({
   return (
     <CenteredCard>
       <div className="text-center">
-        <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/20 text-4xl">
-          ✓
+        <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+          <Check className="h-8 w-8" strokeWidth={2} />
         </div>
         <h2 className="text-xl font-bold text-emerald-700 dark:text-emerald-400">
           {mode === "in" ? "Checked in" : "Checked out"}
@@ -511,9 +546,11 @@ function SuccessView({
         <p className="mt-1 text-sm text-slate-500">{time}</p>
         <button
           onClick={onContinue}
-          className="mt-4 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+          className="mt-4 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
         >
-          Continue → (auto in 3s)
+          Continue
+          <ArrowRight className="h-4 w-4" strokeWidth={2} />
+          (auto in 3s)
         </button>
       </div>
     </CenteredCard>
@@ -524,8 +561,8 @@ function ErrorView({ message, onBack }: { message: string; onBack: () => void })
   return (
     <CenteredCard>
       <div className="text-center max-w-md">
-        <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-rose-500/20 text-3xl">
-          ⚠️
+        <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-rose-500/20 text-rose-600 dark:text-rose-400">
+          <TriangleAlert className="h-7 w-7" strokeWidth={2} />
         </div>
         <h2 className="text-lg font-bold text-rose-700 dark:text-rose-400 mb-2">
           Something went wrong
@@ -533,7 +570,7 @@ function ErrorView({ message, onBack }: { message: string; onBack: () => void })
         <p className="text-sm text-slate-700 dark:text-slate-300 mb-4">{message}</p>
         <button
           onClick={onBack}
-          className="rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400"
+          className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500"
         >
           Try again
         </button>
@@ -548,7 +585,7 @@ function ErrorView({ message, onBack }: { message: string; onBack: () => void })
 
 function CenteredCard({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 min-h-[60vh] flex items-center justify-center">
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 min-h-[60vh] flex items-center justify-center">
       {children}
     </div>
   );
@@ -573,7 +610,7 @@ function Avatar({
       <img
         src={emp.user.avatar_url}
         alt={emp.user.name || emp.employee_code}
-        className={`${dim} rounded-full object-cover border-2 border-slate-200 dark:border-slate-700 mx-auto`}
+        className={`${dim} rounded-full object-cover border border-slate-200 dark:border-slate-700 mx-auto`}
       />
     );
   }
@@ -588,7 +625,7 @@ function Avatar({
 
   return (
     <div
-      className={`${dim} mx-auto rounded-full bg-indigo-100 dark:bg-indigo-500/20 border-2 border-indigo-300 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300 font-bold flex items-center justify-center`}
+      className={`${dim} mx-auto rounded-full bg-indigo-100 dark:bg-indigo-500/20 border border-indigo-300 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300 font-bold flex items-center justify-center`}
     >
       {initials}
     </div>

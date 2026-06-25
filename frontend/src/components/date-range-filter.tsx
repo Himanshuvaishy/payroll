@@ -29,6 +29,8 @@ const PRESET_LABEL: Record<DateRangePreset, string> = {
   lastMonth: "Last month",
   fy: "This FY",
   all: "All",
+  ongoing: "Ongoing",
+  upcoming: "Upcoming",
   custom: "Custom",
 };
 

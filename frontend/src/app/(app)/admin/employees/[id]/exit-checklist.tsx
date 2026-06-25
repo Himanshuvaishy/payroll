@@ -38,6 +38,7 @@ import {
   type ExitChecklistItem,
   type ExitChecklistStep,
 } from "@/lib/api";
+import { useDialog } from "@/components/ui/dialog";
 
 // ---- Default template (SOP-01 | HR Operations | Version 1.0) ----
 // Lifted verbatim from Himanshu's PDF. Stable IDs so the same item
@@ -207,6 +208,7 @@ export function ExitChecklist({
   // read-only snapshot.
   canEdit: boolean;
 }) {
+  const { confirm } = useDialog();
   const [state, setState] = useState<ExitChecklist>(() => hydrate(initial));
   const [saveState, setSaveState] = useState<SaveState>("idle");
   // Most-recent deletion. While set, the UI shows an "Item deleted —
@@ -422,8 +424,14 @@ export function ExitChecklist({
     });
   }
 
-  function resetToDefault() {
-    if (!confirm("Replace the current checklist with the default template? Existing ticks will be cleared.")) return;
+  async function resetToDefault() {
+    if (
+      !(await confirm({
+        title: "Replace the current checklist with the default template? Existing ticks will be cleared.",
+        tone: "danger",
+      }))
+    )
+      return;
     setState(JSON.parse(JSON.stringify(DEFAULT_TEMPLATE)) as ExitChecklist);
   }
 

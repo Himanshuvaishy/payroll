@@ -8,6 +8,12 @@ const nextConfig: NextConfig = {
   // local `npm run dev` / `npm run build` behaves identically.
   // See deploy-frontend.sh on the droplet for the swap dance.
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "**.digitaloceanspaces.com" },
+      { protocol: "https", hostname: "payroll.amigo.gg" },
+    ],
+  },
 };
 
 export default nextConfig;

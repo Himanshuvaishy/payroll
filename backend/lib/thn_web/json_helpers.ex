@@ -169,6 +169,7 @@ defmodule ThnWeb.JSONHelpers do
       phones: i.phones || [],
       emails: i.emails || [],
       comments: i.comments,
+      category: i.category || "culinary",
       inserted_at: i.inserted_at,
       updated_at: i.updated_at
     }

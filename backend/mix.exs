@@ -78,7 +78,10 @@ defmodule Payroll.MixProject do
       # Swoosh + Sentry pulled in by the ported THN code; minimal config.
       {:swoosh, "~> 1.16"},
       {:sentry, "~> 10.8"},
-      {:hackney, "~> 1.20"}
+      {:hackney, "~> 1.20"},
+      {:ex_aws, "~> 2.5"},
+      {:ex_aws_s3, "~> 2.5"},
+      {:sweet_xml, "~> 0.7"}
     ]
   end
 

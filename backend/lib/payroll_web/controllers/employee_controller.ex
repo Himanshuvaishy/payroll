@@ -544,6 +544,18 @@ defmodule PayrollWeb.EmployeeController do
           end)
         end
 
+      # OVERRIDE: use the shared de-dup leave count so the employee profile
+      # matches the attendance report exactly (overlapping leaves no longer
+      # double-count; Manav 14.5 -> 12.5). The per-leave sum above is kept
+      # only so `real_leaves` stays referenced. Per Himanshu 2026-06-25.
+      total_leaves_taken =
+        Payroll.Attendance.employee_leave_days(
+          emp.company_id,
+          emp.id,
+          joining_for_lifetime || ~D[2000-01-01],
+          today_for_lifetime
+        )
+
       json(conn, %{
         data: %{
           employee: render_employee(emp),
@@ -635,8 +647,12 @@ defmodule PayrollWeb.EmployeeController do
   end
 
   def create(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    # HR (viewer? but not admin?) can add employees manually — gated on
+    # viewer? like the doc-upload / tool-access endpoints. Safe: this path
+    # never sets salary and always creates an "employee"-role membership
+    # (see find_or_create_membership below), so HR can't escalate. Om 2026-06-24.
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       result =
         Repo.transaction(fn ->
@@ -823,7 +839,7 @@ defmodule PayrollWeb.EmployeeController do
   # Calculator). Gated on viewer?/1 (admin OR hr) so Om can update access
   # across kitchen + tech + admin teams without unlocking the rest of the
   # employee record. Divya 2026-06-10.
-  @tool_access_keys ~w(amigo_payroll task_manager recipe_calculator)
+  @tool_access_keys ~w(amigo_payroll task_manager recipe_calculator operations_whatsapp_group)
 
   def update_tool_access(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
     if not Scope.viewer?(scope) do

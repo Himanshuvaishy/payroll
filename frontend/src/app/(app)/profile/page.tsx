@@ -114,9 +114,9 @@ export default function ProfilePage() {
 
       <form
         onSubmit={saveProfile}
-        className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5"
+        className="space-y-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
       >
-        <h2 className="text-sm font-semibold">Personal details</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Personal details</h2>
 
         <Field label="Full name" value={name} onChange={setName} required />
         <Field label="Email" value={email} onChange={setEmail} type="email" hint="Used for password sign-in." />
@@ -132,7 +132,7 @@ export default function ProfilePage() {
           <button
             type="submit"
             disabled={busy}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
           >
             {busy ? "Saving…" : "Save changes"}
           </button>
@@ -153,9 +153,9 @@ export default function ProfilePage() {
 
       <form
         onSubmit={savePassword}
-        className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5"
+        className="space-y-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
       >
-        <h2 className="text-sm font-semibold">Change password</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Change password</h2>
 
         <Field label="New password" value={pw1} onChange={setPw1} type="password" hint="At least 8 characters." />
         <Field label="Confirm new password" value={pw2} onChange={setPw2} type="password" />
@@ -164,7 +164,7 @@ export default function ProfilePage() {
           <button
             type="submit"
             disabled={busy || !pw1}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
           >
             {busy ? "Saving…" : "Change password"}
           </button>
@@ -188,8 +188,8 @@ export default function ProfilePage() {
           updates from /admin/employees/:id). If you spot a wrong
           number, message HR — there's no self-edit path yet. */}
       {myEmployee && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 space-y-4">
-          <h2 className="text-sm font-semibold">Emergency contact</h2>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Emergency contact</h2>
           {myEmployee.emergency_contact_name ||
           myEmployee.emergency_contact_phone ? (
             <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
@@ -234,8 +234,8 @@ export default function ProfilePage() {
       )}
 
       {myEmployee?.probation_end_date && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 text-sm">
-          <h2 className="text-sm font-semibold mb-2">Probation status</h2>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-[13px]">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Probation status</h2>
           {(() => {
             const today = new Date();
             today.setHours(0, 0, 0, 0);
@@ -271,10 +271,10 @@ export default function ProfilePage() {
         </div>
       )}
 
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 text-xs text-slate-500">
-        <div className="font-medium text-slate-400 dark:text-slate-500 mb-1">Account</div>
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs text-slate-500">
+        <div className="font-semibold uppercase tracking-wide text-slate-500 mb-1">Account</div>
         Role:{" "}
-        <span className="rounded bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
+        <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
           {me.role}
         </span>
         {me.company?.name && (
@@ -320,7 +320,7 @@ function Field({
           required={required}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         />
       )}
       {hint && <span className="mt-1 block text-[11px] text-slate-500">{hint}</span>}

@@ -4,6 +4,18 @@ import { useEffect, useMemo, useRef, useState, use } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  ArrowLeft,
+  ArrowRight,
+  ExternalLink,
+  MapPin,
+  Paperclip,
+  Pencil,
+  Plane,
+  Sparkles,
+  Smartphone,
+  X,
+} from "lucide-react";
+import {
   api,
   ApiError,
   type Employee,
@@ -17,6 +29,7 @@ import { LeavesSection } from "./leaves-section";
 import { ExitChecklist as ExitChecklistSection } from "./exit-checklist";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { PageHeader } from "@/components/page-header";
+import { useDialog } from "@/components/ui/dialog";
 import { type DateRange, rangeForPreset, formatIndianDate } from "@/lib/dates";
 import { useAuth } from "@/lib/auth";
 
@@ -159,6 +172,7 @@ export default function EmployeeDetailPage({
 }) {
   const { id } = use(params);
   const { me } = useAuth();
+  const { confirm, alert } = useDialog();
   // Read the filter the admin had set on /admin/employees when they
   // clicked into this employee, so the "Back" link returns them to
   // the same filtered list rather than the default "active" view.
@@ -173,6 +187,20 @@ export default function EmployeeDetailPage({
   // there too, but we hide affordances upfront so HR doesn't see
   // edit buttons that 403.
   const canEditExitChecklist = me?.role === "owner" || me?.role === "admin";
+  // Owner / admin / HR may upload documents on behalf of an employee
+  // from this page. Backend mirrors this (viewer? gate on POST
+  // /documents?employee_id=N). Lets Om (hr) maintain everyone's file
+  // without full admin. Per Himanshu 2026-06-17.
+  const canManageDocs =
+    me?.role === "owner" || me?.role === "admin" || me?.role === "hr";
+  // Owner / admin / HR can correct a wrong check-in / check-out time
+  // or delete a mis-marked attendance row straight from the Recent
+  // Attendance table. Backend mirrors this (Scope.viewer? on
+  // PATCH /admin/attendance/logs/:id and the delete-mark route). Lets
+  // the owner fix e.g. a wrong time without deleting + re-marking.
+  // Per Himanshu 2026-06-25.
+  const canEditAttendance =
+    me?.role === "owner" || me?.role === "admin" || me?.role === "hr";
   const [emp, setEmp] = useState<Employee | null>(null);
   const [payslips, setPayslips] = useState<Payslip[]>([]);
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
@@ -200,6 +228,12 @@ export default function EmployeeDetailPage({
   // In-flight "Mark not required" / "Mark required" toggle so the
   // button can show "Saving…" and disable double-clicks.
   const [exemptBusy, setExemptBusy] = useState<string | null>(null);
+  // HR/admin uploading a document on behalf of this employee from the
+  // web. A single hidden <input> is reused for every row; uploadKind
+  // remembers which doc kind the picked file is for.
+  const docUploadRef = useRef<HTMLInputElement | null>(null);
+  const [uploadKind, setUploadKind] = useState<string | null>(null);
+  const [uploadBusy, setUploadBusy] = useState<string | null>(null);
   const [editingPersonal, setEditingPersonal] = useState(false);
   const [savingPersonal, setSavingPersonal] = useState(false);
   const [personalErr, setPersonalErr] = useState<string | null>(null);
@@ -308,6 +342,18 @@ export default function EmployeeDetailPage({
     }
   }
 
+  // Re-pull the attendance history after an inline edit / delete on the
+  // Recent Attendance table so the corrected time + recomputed hours
+  // show immediately without a full page reload.
+  async function reloadLogs() {
+    try {
+      const r = await api<{ data: AttendanceLog[] }>(`/attendance/logs?employee_id=${id}`);
+      setLogs(r.data);
+    } catch {
+      // leave the stale list in place on a transient failure
+    }
+  }
+
   useEffect(() => {
     void api<{ data: Employee }>(`/employees/${id}`)
       .then((r) => setEmp(r.data))
@@ -352,10 +398,10 @@ export default function EmployeeDetailPage({
   if (err) {
     return (
       <div className="space-y-4">
-        <Link href={backUrl} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
-          ← Back to employees
+        <Link href={backUrl} className="inline-flex items-center gap-1 text-[13px] text-slate-500 hover:text-indigo-600">
+          <ArrowLeft className="h-4 w-4" strokeWidth={2} /> Back to employees
         </Link>
-        <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-5 text-sm text-rose-700 dark:text-rose-300">
+        <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-4 text-[13px] text-rose-700 dark:text-rose-300">
           {err}
         </div>
       </div>
@@ -403,8 +449,8 @@ export default function EmployeeDetailPage({
        to 12-pt below-rule. No content removed — purely density. */
     <div className="space-y-4">
       <div className="-mb-1">
-        <Link href={backUrl} className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
-          ← Back to employees
+        <Link href={backUrl} className="inline-flex items-center gap-1 text-[13px] text-slate-500 hover:text-indigo-600">
+          <ArrowLeft className="h-4 w-4" strokeWidth={2} /> Back to employees
         </Link>
       </div>
 
@@ -413,7 +459,7 @@ export default function EmployeeDetailPage({
           <span className="inline-flex items-baseline gap-3 flex-wrap">
             <span>{emp.user?.name || emp.employee_code}</span>
             {emp.date_of_joining && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+              <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300">
                 Joined {formatIndianDate(emp.date_of_joining)}
               </span>
             )}
@@ -428,9 +474,9 @@ export default function EmployeeDetailPage({
         right={
           <Link
             href={backUrl}
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            ← Back to list
+            <ArrowLeft className="h-4 w-4" strokeWidth={2} /> Back to list
           </Link>
         }
       />
@@ -445,36 +491,36 @@ export default function EmployeeDetailPage({
           the ATS Hire→Onboard handoff. Pre-ATS / manual hires get a
           null response from the endpoint and the section stays hidden. */}
       {hiringHistory.length > 0 && (
-        <section className="rounded-2xl border border-purple-200 dark:border-purple-900 bg-gradient-to-br from-purple-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-4 sm:p-5 shadow-sm">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold tracking-tight text-purple-700 dark:text-purple-300">
-              📥 Hiring history
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Hiring history
             </h2>
             <a
               href={`/ats/employer/applicants/${hiringHistory[0].application_id}`}
-              className="text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
             >
-              View in ATS ↗
+              View in ATS <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
             </a>
           </div>
           <ul className="space-y-2">
             {hiringHistory.map((h) => (
               <li
                 key={h.application_id}
-                className="rounded-lg border border-purple-100 dark:border-purple-900/50 bg-white/60 dark:bg-slate-800/40 p-3 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-3 text-xs"
               >
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {h.job_title || "Job"}
                   </div>
                   <span
-                    className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    className={`inline-flex rounded-md px-2 py-0.5 text-xs font-medium ${
                       h.status === "joined"
-                        ? "bg-emerald-600 text-white"
-                        : "bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
+                        ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
                     }`}
                   >
-                    {h.status === "joined" ? `✓ Joined · ${h.payroll_employee_code || ""}` : h.status}
+                    {h.status === "joined" ? `Joined · ${h.payroll_employee_code || ""}` : h.status}
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-slate-600 dark:text-slate-400">
@@ -495,12 +541,12 @@ export default function EmployeeDetailPage({
       )}
 
       {lifetime && (
-        <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-4 sm:p-5 shadow-sm">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-sm font-semibold tracking-tight text-indigo-700 dark:text-indigo-300">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Employment Summary
             </h2>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            <span className="text-xs text-slate-500">
               Joined {formatIndianDate(lifetime.date_of_joining)}
             </span>
           </div>
@@ -577,20 +623,20 @@ export default function EmployeeDetailPage({
           {expanded === "leaves" && leaves.length > 0 && (
             <div className="mt-4 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-800 p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
                   All leave records ({leaves.length})
                 </h3>
                 <button
                   type="button"
                   onClick={() => setExpanded(null)}
-                  className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                  className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
                 >
-                  Close ✕
+                  <X className="h-3.5 w-3.5" strokeWidth={2} /> Close
                 </button>
               </div>
               <div className="-mx-4 overflow-x-auto px-4">
                 <table className="w-full text-xs min-w-[640px]">
-                  <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-[10px] uppercase tracking-wider text-slate-500">
+                  <thead className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="pb-2 pr-3">Dates</th>
                       <th className="pb-2 pr-3">Type</th>
@@ -617,11 +663,6 @@ export default function EmployeeDetailPage({
                                 origin row type. fmtDays makes them all read
                                 consistently ("1", "1.5", "0.5"). */}
                             {fmtDays(l.days)}
-                            {l.lop_days && Number(l.lop_days) > 0 ? (
-                              <span className="ml-1 text-[10px] text-rose-700 dark:text-rose-300">
-                                ({fmtDays(l.lop_days)} LOP)
-                              </span>
-                            ) : null}
                           </td>
                           <td className="py-2 pr-3">
                             <StatusBadge status={l.status} />
@@ -643,20 +684,20 @@ export default function EmployeeDetailPage({
           {expanded === "absent" && (lifetime.absences ?? []).length > 0 && (
             <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-800 p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
                   All absence records ({(lifetime.absences ?? []).length})
                 </h3>
                 <button
                   type="button"
                   onClick={() => setExpanded(null)}
-                  className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                  className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
                 >
-                  Close ✕
+                  <X className="h-3.5 w-3.5" strokeWidth={2} /> Close
                 </button>
               </div>
               <div className="-mx-4 overflow-x-auto px-4">
                 <table className="w-full text-xs min-w-[480px]">
-                  <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-[10px] uppercase tracking-wider text-slate-500">
+                  <thead className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="pb-2 pr-3">Date</th>
                       <th className="pb-2 pr-3">Reason</th>
@@ -695,20 +736,20 @@ export default function EmployeeDetailPage({
           {expanded === "late" && lifetime.late_reasons.length > 0 && (
             <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-800 p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
                   All late check-ins ({lifetime.late_reasons.length})
                 </h3>
                 <button
                   type="button"
                   onClick={() => setExpanded(null)}
-                  className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                  className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
                 >
-                  Close ✕
+                  <X className="h-3.5 w-3.5" strokeWidth={2} /> Close
                 </button>
               </div>
               <div className="-mx-4 overflow-x-auto px-4">
                 <table className="w-full text-xs min-w-[480px]">
-                  <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-[10px] uppercase tracking-wider text-slate-500">
+                  <thead className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="pb-2 pr-3">Date</th>
                       <th className="pb-2">Reason</th>
@@ -733,7 +774,7 @@ export default function EmployeeDetailPage({
           {!expanded && lifetime.late_reasons.length > 0 && (
             <div className="mt-4">
               <div className="mb-1 flex items-center justify-between">
-                <span className="text-[11px] uppercase tracking-wider text-slate-500">
+                <span className="text-[11px] uppercase tracking-wide text-slate-500">
                   Recent late-coming reasons
                 </span>
                 {lifetime.late_reasons.length > 3 && (
@@ -771,10 +812,10 @@ export default function EmployeeDetailPage({
         />
       )}
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
-        <div className="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <div className="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800/60 pb-2.5">
           <div>
-            <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Personal &amp; Employment Detail
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -785,9 +826,9 @@ export default function EmployeeDetailPage({
             <button
               type="button"
               onClick={startEdit}
-              className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
-              ✏️ Edit
+              <Pencil className="h-3.5 w-3.5" strokeWidth={2} /> Edit
             </button>
           )}
         </div>
@@ -856,13 +897,13 @@ export default function EmployeeDetailPage({
                 hint="Type any title — if new, it's created automatically"
               />
               <div>
-                <label className="text-xs uppercase tracking-wider text-slate-500">
+                <label className="text-xs font-medium text-slate-500">
                   Status
                 </label>
                 <select
                   value={form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
@@ -870,20 +911,13 @@ export default function EmployeeDetailPage({
                   <option value="terminated">Terminated</option>
                 </select>
               </div>
-              <EditField
-                label="Probation ends"
-                type="date"
-                value={form.probation_end_date}
-                onChange={(v) => setForm({ ...form, probation_end_date: v })}
-                hint="Leave blank if not on probation. Triggers a reminder badge in the header."
-              />
             </div>
 
             {/* Emergency contact sub-form — visually separated by a
                 header + thin divider so admin sees it as a distinct
                 "next-of-kin" block instead of more identity fields. */}
-            <div className="mt-6 border-t border-slate-200 dark:border-slate-700 pt-5">
-              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <div className="mt-6 border-t border-slate-200 dark:border-slate-800 pt-5">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Emergency contact
               </h3>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -902,7 +936,7 @@ export default function EmployeeDetailPage({
                   hint="Indian 10-digit numbers auto-prefix with +91"
                 />
                 <div>
-                  <label className="text-xs uppercase tracking-wider text-slate-500">
+                  <label className="text-xs font-medium text-slate-500">
                     Relation
                   </label>
                   <select
@@ -913,7 +947,7 @@ export default function EmployeeDetailPage({
                         emergency_contact_relation: e.target.value,
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
                   >
                     <option value="">— Select —</option>
                     <option value="spouse">Spouse</option>
@@ -941,7 +975,7 @@ export default function EmployeeDetailPage({
                   setPersonalErr(null);
                 }}
                 disabled={savingPersonal}
-                className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60"
+                className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
               >
                 Cancel
               </button>
@@ -949,7 +983,7 @@ export default function EmployeeDetailPage({
                 type="button"
                 onClick={savePersonal}
                 disabled={savingPersonal}
-                className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
               >
                 {savingPersonal ? "Saving…" : "Save changes"}
               </button>
@@ -964,10 +998,10 @@ export default function EmployeeDetailPage({
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {fields.map(([k, v]) => (
                 <div key={k} className="min-w-0">
-                  <dt className="text-[10px] uppercase tracking-wider text-slate-500">
+                  <dt className="text-xs uppercase tracking-wide text-slate-500">
                     {k}
                   </dt>
-                  <dd className="text-sm text-slate-900 dark:text-slate-100 truncate">
+                  <dd className="text-[13px] text-slate-900 dark:text-slate-100 truncate">
                     {v || "—"}
                   </dd>
                 </div>
@@ -977,17 +1011,17 @@ export default function EmployeeDetailPage({
             {/* Emergency contact — read view. Shown even when empty so
                 admin notices the gap and uses the Edit button to fill
                 it in. Same divider styling as the edit form. */}
-            <div className="mt-4 border-t border-slate-200 dark:border-slate-700 pt-3">
-              <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <div className="mt-4 border-t border-slate-200 dark:border-slate-800 pt-3">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Emergency contact
               </h3>
               <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-3">
                 {emergencyFields.map(([k, v]) => (
                   <div key={k} className="min-w-0">
-                    <dt className="text-[10px] uppercase tracking-wider text-slate-500">
+                    <dt className="text-xs uppercase tracking-wide text-slate-500">
                       {k}
                     </dt>
-                    <dd className="text-sm text-slate-900 dark:text-slate-100 truncate">
+                    <dd className="text-[13px] text-slate-900 dark:text-slate-100 truncate">
                       {v || <span className="text-slate-400 dark:text-slate-500">Not set</span>}
                     </dd>
                   </div>
@@ -1006,7 +1040,7 @@ export default function EmployeeDetailPage({
             exempted  → "Not required" badge + "Mark required" toggle
           The header counter respects exemptions so "Submitted X /
           Required Y · Exempt Z" stays accurate. */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
         {(() => {
           const excluded = emp?.excluded_doc_kinds ?? [];
           const requiredKinds = REQUIRED_DOC_KINDS.filter(
@@ -1078,19 +1112,56 @@ export default function EmployeeDetailPage({
               });
               setEmp(r.data);
             } catch (e) {
-              alert(e instanceof Error ? e.message : "Could not update");
+              await alert(e instanceof Error ? e.message : "Could not update");
             } finally {
               setExemptBusy(null);
             }
           }
 
+          // HR/admin upload-on-behalf. POSTs multipart to
+          // /documents?employee_id=N; the backend files it under this
+          // employee. New row is prepended so it shows immediately.
+          async function uploadDocForEmployee(file: File, kind: string) {
+            setUploadBusy(kind);
+            try {
+              const fd = new FormData();
+              fd.append("file", file);
+              fd.append("kind", kind);
+              const r = await api<{ data: EmployeeDoc }>(
+                `/documents?employee_id=${id}`,
+                { method: "POST", body: fd },
+              );
+              setDocs((prev) => [
+                r.data,
+                ...prev.filter((d) => d.id !== r.data.id),
+              ]);
+            } catch (e) {
+              await alert(e instanceof Error ? e.message : "Upload failed");
+            } finally {
+              setUploadBusy(null);
+              setUploadKind(null);
+            }
+          }
+
           return (
             <>
-              <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
+              {/* Shared hidden picker for HR/admin upload-on-behalf. */}
+              <input
+                ref={docUploadRef}
+                type="file"
+                accept="image/*,application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.currentTarget.value = "";
+                  if (f && uploadKind) void uploadDocForEmployee(f, uploadKind);
+                }}
+              />
+              <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-800/60 pb-2.5">
                 <div>
-                  <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                  <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Documents — {requiredKinds.length}{" "}
-                    <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                    <span className="text-xs font-normal normal-case text-slate-500 dark:text-slate-400">
                       (Submitted ={" "}
                       <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                         {submitted}
@@ -1127,15 +1198,15 @@ export default function EmployeeDetailPage({
                 </span>
               </div>
 
-              <div className="overflow-x-auto -mx-6 px-6">
-                <table className="w-full text-sm min-w-[640px]">
-                  <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+              <div className="overflow-x-auto -mx-4 px-4">
+                <table className="w-full text-[13px] min-w-[640px]">
+                  <thead className="bg-slate-50 dark:bg-slate-900/60 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <tr>
-                      <th className="pb-2">Type</th>
-                      <th className="pb-2">File</th>
-                      <th className="pb-2 text-right">Size</th>
-                      <th className="pb-2">Uploaded</th>
-                      <th className="pb-2 text-right">Action</th>
+                      <th className="px-3 py-2">Type</th>
+                      <th className="px-3 py-2">File</th>
+                      <th className="px-3 py-2 text-right">Size</th>
+                      <th className="px-3 py-2">Uploaded</th>
+                      <th className="px-3 py-2 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1154,20 +1225,20 @@ export default function EmployeeDetailPage({
                         return (
                           <tr
                             key={`r-${kind}-${d.id}`}
-                            className="border-b border-slate-200/50"
+                            className="border-b border-slate-100 dark:border-slate-800/60"
                           >
-                            <td className="py-2">
-                              <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                            <td className="px-3 py-2">
+                              <span className="rounded-md bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
                                 {label}
                               </span>
                             </td>
                             <td
-                              className="py-2 max-w-[260px] truncate"
+                              className="px-3 py-2 max-w-[260px] truncate"
                               title={d.title}
                             >
                               {d.title}
                             </td>
-                            <td className="py-2 text-right text-slate-600 dark:text-slate-400">
+                            <td className="px-3 py-2 text-right text-slate-600 dark:text-slate-400">
                               {(() => {
                                 const n = d.size_bytes;
                                 if (n < 1024) return `${n} B`;
@@ -1176,14 +1247,14 @@ export default function EmployeeDetailPage({
                                 return `${(n / 1024 / 1024).toFixed(1)} MB`;
                               })()}
                             </td>
-                            <td className="py-2 text-sm text-slate-600 dark:text-slate-400">
+                            <td className="px-3 py-2 text-slate-600 dark:text-slate-400">
                               {formatIndianDate(d.inserted_at)}
                             </td>
-                            <td className="py-2 text-right whitespace-nowrap">
+                            <td className="px-3 py-2 text-right whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={() => setViewerIndex(viewerIdx)}
-                                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline mr-3"
+                                className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline mr-3"
                               >
                                 View
                               </button>
@@ -1191,9 +1262,11 @@ export default function EmployeeDetailPage({
                                 type="button"
                                 onClick={async () => {
                                   if (
-                                    !window.confirm(
-                                      `Delete this ${kind.toUpperCase()} (${d.title})?\n\nThe employee will be notified by SMS / in-app to upload a valid replacement.`,
-                                    )
+                                    !(await confirm({
+                                      title: `Delete this ${kind.toUpperCase()} (${d.title})?`,
+                                      body: "The employee will be notified by SMS / in-app to upload a valid replacement.",
+                                      tone: "danger",
+                                    }))
                                   )
                                     return;
                                   try {
@@ -1204,14 +1277,14 @@ export default function EmployeeDetailPage({
                                       prev.filter((x) => x.id !== d.id),
                                     );
                                   } catch (e) {
-                                    alert(
+                                    await alert(
                                       e instanceof Error
                                         ? e.message
                                         : "Could not delete document",
                                     );
                                   }
                                 }}
-                                className="text-xs text-rose-700 dark:text-rose-300 hover:underline"
+                                className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline"
                               >
                                 Delete
                               </button>
@@ -1225,32 +1298,46 @@ export default function EmployeeDetailPage({
                         return (
                           <tr
                             key={`r-missing-${kind}-${idx}`}
-                            className="border-b border-slate-200/50"
+                            className="border-b border-slate-100 dark:border-slate-800/60"
                           >
-                            <td className="py-2">
-                              <span className="rounded-full bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                            <td className="px-3 py-2">
+                              <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-slate-600 dark:text-slate-300">
                                 {label}
                               </span>
                             </td>
-                            <td className="py-2 text-slate-400 dark:text-slate-500 italic">
+                            <td className="px-3 py-2 text-slate-400 dark:text-slate-500 italic">
                               N/A
                             </td>
-                            <td className="py-2 text-right">
+                            <td className="px-3 py-2 text-right">
                               <span className="text-slate-400 dark:text-slate-600">
                                 —
                               </span>
                             </td>
-                            <td className="py-2 text-sm">
-                              <span className="rounded-full bg-rose-100 dark:bg-rose-950/60 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                            <td className="px-3 py-2">
+                              <span className="rounded-md bg-rose-100 dark:bg-rose-950/60 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-rose-700 dark:text-rose-300">
                                 Not uploaded
                               </span>
                             </td>
-                            <td className="py-2 text-right whitespace-nowrap">
+                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                              {canManageDocs && (
+                                <button
+                                  type="button"
+                                  disabled={uploadBusy === kind}
+                                  onClick={() => {
+                                    setUploadKind(kind);
+                                    docUploadRef.current?.click();
+                                  }}
+                                  className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50 mr-3"
+                                  title="Upload this document on behalf of the employee."
+                                >
+                                  {uploadBusy === kind ? "Uploading…" : "Upload"}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 disabled={exemptBusy === kind}
                                 onClick={() => toggleExempt(kind, true)}
-                                className="text-xs text-slate-600 dark:text-slate-400 hover:underline disabled:opacity-50"
+                                className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:underline disabled:opacity-50"
                                 title="Mark this doc as not required for this employee — removes it from the Required count."
                               >
                                 {exemptBusy === kind
@@ -1266,32 +1353,32 @@ export default function EmployeeDetailPage({
                       return (
                         <tr
                           key={`r-exempt-${kind}-${idx}`}
-                          className="border-b border-slate-200/50 opacity-70"
+                          className="border-b border-slate-100 dark:border-slate-800/60 opacity-70"
                         >
-                          <td className="py-2">
-                            <span className="rounded-full bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          <td className="px-3 py-2">
+                            <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
                               {label}
                             </span>
                           </td>
-                          <td className="py-2 text-slate-400 dark:text-slate-500 italic">
+                          <td className="px-3 py-2 text-slate-400 dark:text-slate-500 italic">
                             N/A
                           </td>
-                          <td className="py-2 text-right">
+                          <td className="px-3 py-2 text-right">
                             <span className="text-slate-400 dark:text-slate-600">
                               —
                             </span>
                           </td>
-                          <td className="py-2 text-sm">
-                            <span className="rounded-full bg-slate-200 dark:bg-slate-700 px-2 py-0.5 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                          <td className="px-3 py-2">
+                            <span className="rounded-md bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-slate-600 dark:text-slate-300">
                               Not required
                             </span>
                           </td>
-                          <td className="py-2 text-right whitespace-nowrap">
+                          <td className="px-3 py-2 text-right whitespace-nowrap">
                             <button
                               type="button"
                               disabled={exemptBusy === kind}
                               onClick={() => toggleExempt(kind, false)}
-                              className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
+                              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
                             >
                               {exemptBusy === kind ? "Saving…" : "Mark required"}
                             </button>
@@ -1358,6 +1445,9 @@ export default function EmployeeDetailPage({
           employeeStatus={emp.status}
           range={attendanceRange}
           onRangeChange={setAttendanceRange}
+          employeeId={Number(id)}
+          canEdit={canEditAttendance}
+          onChanged={() => void reloadLogs()}
         />
       )}
 
@@ -1377,10 +1467,10 @@ export default function EmployeeDetailPage({
         }}
       />
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
-        <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-slate-100 dark:border-slate-800/60 pb-2.5">
           <div>
-            <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Recent payslips
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -1392,34 +1482,33 @@ export default function EmployeeDetailPage({
           )}
         </div>
         {payslips.length === 0 ? (
-          <div className="flex flex-col items-center gap-1 py-6 text-center">
-            <div className="text-3xl" aria-hidden>📭</div>
-            <p className="text-sm text-slate-600 dark:text-slate-400">No payslips yet.</p>
-            <p className="text-xs text-slate-500">Generate one from Pay Runs.</p>
+          <div className="py-8 text-center">
+            <p className="text-[13px] text-slate-600 dark:text-slate-400">No payslips yet.</p>
+            <p className="mt-0.5 text-xs text-slate-500">Generate one from Pay Runs.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto -mx-6 px-6"><table className="w-full text-sm min-w-[520px]">
-            <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+          <div className="overflow-x-auto -mx-4 px-4"><table className="w-full text-[13px] min-w-[520px]">
+            <thead className="bg-slate-50 dark:bg-slate-900/60 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
-                <th className="pb-2">Period</th>
-                <th className="pb-2 text-right">Gross</th>
-                <th className="pb-2 text-right">Deductions</th>
-                <th className="pb-2 text-right">Net</th>
+                <th className="px-3 py-2">Period</th>
+                <th className="px-3 py-2 text-right">Gross</th>
+                <th className="px-3 py-2 text-right">Deductions</th>
+                <th className="px-3 py-2 text-right">Net</th>
               </tr>
             </thead>
             <tbody>
               {payslips.map((p) => (
-                <tr key={p.id} className="border-b border-slate-200/50">
-                  <td className="py-2 font-semibold text-base">
+                <tr key={p.id} className="border-b border-slate-100 dark:border-slate-800/60">
+                  <td className="px-3 py-2 font-medium">
                     {formatIndianDate(p.snapshot?.period_start)} → {formatIndianDate(p.snapshot?.period_end)}
                   </td>
-                  <td className="py-2 text-right">
+                  <td className="px-3 py-2 text-right">
                     ₹{Number(p.gross).toLocaleString("en-IN")}
                   </td>
-                  <td className="py-2 text-right">
+                  <td className="px-3 py-2 text-right">
                     ₹{Number(p.deductions).toLocaleString("en-IN")}
                   </td>
-                  <td className="py-2 text-right font-semibold">
+                  <td className="px-3 py-2 text-right font-semibold">
                     ₹{Number(p.net).toLocaleString("en-IN")}
                   </td>
                 </tr>
@@ -1457,10 +1546,10 @@ function SalarySection({
   const net = totalEarnings - totalDeductions;
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800/60 pb-2.5">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             Salary structure
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
@@ -1469,14 +1558,14 @@ function SalarySection({
         </div>
         <button
           onClick={() => setEditing(true)}
-          className="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-400"
+          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-indigo-500"
         >
           {salary ? "Edit salary" : "Set salary"}
         </button>
       </div>
 
       {!salary ? (
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-[13px] text-slate-600 dark:text-slate-400">
           No salary set yet. Click <span className="text-indigo-600 dark:text-indigo-400">Set salary</span> to define
           basic, HRA, deductions, etc.
         </p>
@@ -1496,24 +1585,24 @@ function SalarySection({
             />
           </div>
 
-          <div className="overflow-x-auto -mx-6 px-6">
-            <table className="w-full text-sm min-w-[480px]">
-              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+          <div className="overflow-x-auto -mx-4 px-4">
+            <table className="w-full text-[13px] min-w-[480px]">
+              <thead className="bg-slate-50 dark:bg-slate-900/60 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="pb-2">Code</th>
-                  <th className="pb-2">Component</th>
-                  <th className="pb-2">Type</th>
-                  <th className="pb-2 text-right">Amount</th>
+                  <th className="px-3 py-2">Code</th>
+                  <th className="px-3 py-2">Component</th>
+                  <th className="px-3 py-2">Type</th>
+                  <th className="px-3 py-2 text-right">Amount</th>
                 </tr>
               </thead>
               <tbody>
                 {salary.components.map((c, i) => (
-                  <tr key={i} className="border-b border-slate-200/50">
-                    <td className="py-2 font-mono text-xs">{c.code}</td>
-                    <td className="py-2">{c.label}</td>
-                    <td className="py-2">
+                  <tr key={i} className="border-b border-slate-100 dark:border-slate-800/60">
+                    <td className="px-3 py-2 font-mono text-xs">{c.code}</td>
+                    <td className="px-3 py-2">{c.label}</td>
+                    <td className="px-3 py-2">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                        className={`rounded-md px-2 py-0.5 text-xs font-medium uppercase tracking-wide ${
                           c.kind === "earning"
                             ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
                             : "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300"
@@ -1522,7 +1611,7 @@ function SalarySection({
                         {c.kind}
                       </span>
                     </td>
-                    <td className="py-2 text-right">
+                    <td className="px-3 py-2 text-right">
                       ₹{Number(c.amount).toLocaleString("en-IN")}
                     </td>
                   </tr>
@@ -1588,7 +1677,7 @@ function EditField({
 }) {
   return (
     <label className="block">
-      <span className="text-xs uppercase tracking-wider text-slate-500">
+      <span className="text-xs font-medium text-slate-500">
         {label}
       </span>
       <input
@@ -1596,10 +1685,10 @@ function EditField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
       />
       {hint && (
-        <span className="mt-1 block text-[10px] text-slate-500">{hint}</span>
+        <span className="mt-1 block text-xs text-slate-500">{hint}</span>
       )}
     </label>
   );
@@ -1625,22 +1714,29 @@ const KITCHEN_TOOLS: Array<{
   {
     key: "amigo_payroll",
     label: "Amigo PayRoll",
-    icon: "₹",
+    icon: "P",
     blurb: "Attendance, payslips, leaves",
     tone: "indigo",
   },
   {
     key: "task_manager",
     label: "Task Manager",
-    icon: "✓",
+    icon: "T",
     blurb: "Daily kitchen tasks + checklists",
     tone: "amber",
   },
   {
     key: "recipe_calculator",
     label: "Recipe Calculator",
-    icon: "🥗",
+    icon: "R",
     blurb: "Ingredient costing + recipe scaling",
+    tone: "emerald",
+  },
+  {
+    key: "operations_whatsapp_group",
+    label: "Operations WhatsApp Group",
+    icon: "W",
+    blurb: "Kitchen ops coordination chat",
     tone: "emerald",
   },
 ];
@@ -1683,36 +1779,36 @@ function ToolAccessSection({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 sm:p-6">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
       <div className="flex items-baseline justify-between gap-3 mb-1">
-        <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           Tool access
         </h2>
-        <span className="text-[10px] uppercase tracking-wider text-slate-500">
+        <span className="text-xs uppercase tracking-wide text-slate-500">
           Kitchen team
         </span>
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+      <p className="text-xs text-slate-500 mb-4">
         Flip a switch to grant access to each tool. The employee will see the
         tool show up in their mobile app + web dashboard within seconds.
       </p>
 
-      <ul className="space-y-2.5">
+      <ul className="space-y-2">
         {KITCHEN_TOOLS.map((tool) => {
           const enabled = !!access[tool.key];
           const saving = savingKey === tool.key;
           return (
             <li
               key={tool.key}
-              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-800/40 p-3.5"
+              className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-3"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <ToolIconChip icon={tool.icon} tone={tool.tone} />
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
                     {tool.label}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  <div className="mt-0.5 text-xs text-slate-500 truncate">
                     {tool.blurb}
                   </div>
                 </div>
@@ -1781,6 +1877,9 @@ function KioskPinPanel({
   employeeId: number;
   employeeName: string;
 }) {
+  // Aliased to confirmDialog so it doesn't shadow the local `confirm`
+  // PIN-confirmation field below.
+  const { confirm: confirmDialog } = useDialog();
   const [editing, setEditing] = useState(false);
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -1820,9 +1919,11 @@ function KioskPinPanel({
 
   async function remove() {
     if (
-      !window.confirm(
-        `Remove kiosk PIN for ${employeeName}? They won't be able to mark attendance from the shared kiosk until you set it again.`,
-      )
+      !(await confirmDialog({
+        title: `Remove kiosk PIN for ${employeeName}?`,
+        body: "They won't be able to mark attendance from the shared kiosk until you set it again.",
+        tone: "danger",
+      }))
     ) {
       return;
     }
@@ -1842,13 +1943,14 @@ function KioskPinPanel({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            📱 Kiosk PIN
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <Smartphone className="h-3.5 w-3.5 text-slate-400" strokeWidth={2} />
+            Kiosk PIN
           </h3>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-0.5 text-xs text-slate-500">
             Set a 4–6 digit PIN this employee enters on the shared kiosk
             device when marking attendance. See{" "}
             <Link href="/admin/kiosk" className="text-indigo-600 dark:text-indigo-400 hover:underline">
@@ -1865,14 +1967,14 @@ function KioskPinPanel({
                 setMsg(null);
               }}
               disabled={busy}
-              className="rounded-lg border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 disabled:opacity-50"
+              className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
             >
               Set / reset PIN
             </button>
             <button
               onClick={remove}
               disabled={busy}
-              className="text-xs text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-50"
+              className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-50"
             >
               Remove
             </button>
@@ -1884,7 +1986,7 @@ function KioskPinPanel({
         <form onSubmit={save} className="mt-4 space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+              <span className="text-[11px] font-medium uppercase tracking-wide text-slate-600 dark:text-slate-400">
                 New PIN
               </span>
               <input
@@ -1903,7 +2005,7 @@ function KioskPinPanel({
               </span>
             </label>
             <label className="block">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+              <span className="text-[11px] font-medium uppercase tracking-wide text-slate-600 dark:text-slate-400">
                 Confirm PIN
               </span>
               <input
@@ -1935,7 +2037,7 @@ function KioskPinPanel({
             <button
               type="submit"
               disabled={busy}
-              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               {busy ? "Saving…" : "Save PIN"}
             </button>
@@ -2032,13 +2134,13 @@ function Tile({
     : "";
 
   const interactive = onClick
-    ? "cursor-pointer hover:brightness-95 hover:shadow-sm transition relative"
+    ? "cursor-pointer hover:brightness-95 transition relative"
     : "";
 
   const content = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <div className="text-[10px] uppercase tracking-wider opacity-80">{label}</div>
+        <div className="text-[10px] uppercase tracking-wide opacity-80">{label}</div>
         {onClick && (
           <span aria-hidden className="text-[10px] opacity-60">
             {active ? "▾" : "▸"}
@@ -2081,7 +2183,7 @@ function StatusBadge({ status }: { status: string }) {
           : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400";
   return (
     <span
-      className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${palette}`}
+      className={`rounded-md px-2 py-0.5 text-xs font-medium uppercase tracking-wide ${palette}`}
     >
       {status}
     </span>
@@ -2218,8 +2320,8 @@ function SalaryEditor({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/70 p-2 sm:p-8">
-      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-6 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-2 sm:p-8">
+      <div className="w-full max-w-3xl rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-xl">
         <div className="mb-5 flex items-start justify-between gap-3">
           <div>
             <h3 className="text-lg font-semibold tracking-tight">Salary structure</h3>
@@ -2227,29 +2329,29 @@ function SalaryEditor({
               Define monthly earnings and deductions. Use Autofill for an Indian-style default.
             </p>
           </div>
-          <button onClick={onClose} className="text-sm text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
-            ✕
+          <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600">
+            <X className="h-4 w-4" strokeWidth={2} />
           </button>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="block sm:col-span-2">
-            <span className="text-xs text-slate-600 dark:text-slate-400">Annual CTC (₹) *</span>
+            <span className="text-xs font-medium text-slate-500">Annual CTC (₹) *</span>
             <input
               type="number"
               value={ctc}
               onChange={(e) => onCtcChange(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
               placeholder="e.g. 600000"
             />
           </label>
           <label className="block">
-            <span className="text-xs text-slate-600 dark:text-slate-400">Effective from *</span>
+            <span className="text-xs font-medium text-slate-500">Effective from *</span>
             <input
               type="date"
               value={effectiveFrom}
               onChange={(e) => setEffectiveFrom(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
             />
           </label>
         </div>
@@ -2258,57 +2360,57 @@ function SalaryEditor({
           <button
             type="button"
             onClick={autofill}
-            className="rounded-lg border border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            ✨ Autofill from CTC
+            <Sparkles className="h-3.5 w-3.5 text-indigo-500" strokeWidth={2} /> Autofill from CTC
           </button>
           <button
             type="button"
             onClick={addComponent}
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             + Add component
           </button>
         </div>
 
         <div className="mt-5 overflow-x-auto">
-          <table className="w-full text-sm min-w-[640px]">
-            <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+          <table className="w-full text-[13px] min-w-[640px]">
+            <thead className="bg-slate-50 dark:bg-slate-900/60 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
-                <th className="pb-2">Code</th>
-                <th className="pb-2">Label</th>
-                <th className="pb-2">Type</th>
-                <th className="pb-2 text-right">Amount (monthly)</th>
-                <th className="pb-2"></th>
+                <th className="px-3 py-2">Code</th>
+                <th className="px-3 py-2">Label</th>
+                <th className="px-3 py-2">Type</th>
+                <th className="px-3 py-2 text-right">Amount (monthly)</th>
+                <th className="px-3 py-2"></th>
               </tr>
             </thead>
             <tbody>
               {components.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-xs text-slate-500">
+                  <td colSpan={5} className="px-3 py-6 text-center text-xs text-slate-500">
                     No components yet. Use Autofill or add one manually.
                   </td>
                 </tr>
               )}
               {components.map((c, i) => (
-                <tr key={i} className="border-b border-slate-200/50">
-                  <td className="py-2 pr-2">
+                <tr key={i} className="border-b border-slate-100 dark:border-slate-800/60">
+                  <td className="px-3 py-2">
                     <input
                       value={c.code}
                       onChange={(e) =>
                         updateComponent(i, { code: e.target.value.toUpperCase() })
                       }
-                      className="w-24 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 font-mono text-xs"
+                      className="w-24 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 font-mono text-xs focus:border-indigo-500 focus:outline-none"
                     />
                   </td>
-                  <td className="py-2 pr-2">
+                  <td className="px-3 py-2">
                     <input
                       value={c.label}
                       onChange={(e) => updateComponent(i, { label: e.target.value })}
-                      className="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[13px] focus:border-indigo-500 focus:outline-none"
                     />
                   </td>
-                  <td className="py-2 pr-2">
+                  <td className="px-3 py-2">
                     <select
                       value={c.kind}
                       onChange={(e) =>
@@ -2316,26 +2418,26 @@ function SalaryEditor({
                           kind: e.target.value as PayComponent["kind"],
                         })
                       }
-                      className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-xs"
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs focus:border-indigo-500 focus:outline-none"
                     >
                       <option value="earning">Earning</option>
                       <option value="deduction">Deduction</option>
                     </select>
                   </td>
-                  <td className="py-2 pr-2 text-right">
+                  <td className="px-3 py-2 text-right">
                     <input
                       type="number"
                       value={c.amount}
                       onChange={(e) =>
                         updateComponent(i, { amount: Number(e.target.value) })
                       }
-                      className="w-28 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-right text-sm"
+                      className="w-28 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-right text-[13px] focus:border-indigo-500 focus:outline-none"
                     />
                   </td>
-                  <td className="py-2 pl-2 text-right">
+                  <td className="px-3 py-2 text-right">
                     <button
                       onClick={() => removeComponent(i)}
-                      className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
+                      className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:text-rose-700"
                     >
                       Remove
                     </button>
@@ -2347,7 +2449,7 @@ function SalaryEditor({
         </div>
 
         {/* Live totals — helps admin verify the breakdown adds up to CTC */}
-        <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 sm:p-4">
+        <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3 sm:p-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
             <div>
               <div className="text-slate-500">Gross monthly</div>
@@ -2384,7 +2486,7 @@ function SalaryEditor({
             >
               {Math.abs(totals.diff) < 12
                 ? `± ₹${Math.abs(totals.diff)} rounding difference vs CTC — fine to save.`
-                : `⚠ Gross annual is off from CTC by ₹${totals.diff.toLocaleString("en-IN")}. Click ✨ Autofill from CTC to re-balance.`}
+                : `Gross annual is off from CTC by ₹${totals.diff.toLocaleString("en-IN")}. Click Autofill from CTC to re-balance.`}
             </div>
           )}
         </div>
@@ -2398,14 +2500,14 @@ function SalaryEditor({
         <div className="mt-6 flex justify-end gap-2">
           <button
             onClick={onClose}
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             Cancel
           </button>
           <button
             onClick={save}
             disabled={busy}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
           >
             {busy ? "Saving…" : "Save salary"}
           </button>
@@ -2446,7 +2548,7 @@ function ProbationBadge({ endDate }: { endDate?: string | null }) {
   }
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cls}`}
+      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium ${cls}`}
       title={`Probation ends on ${formatIndianDate(endDate)}`}
     >
       {label}
@@ -2531,6 +2633,9 @@ function RecentAttendanceCard({
   employeeStatus,
   range,
   onRangeChange,
+  employeeId,
+  canEdit,
+  onChanged,
 }: {
   logs: AttendanceLog[];
   leaves: LeaveRequest[];
@@ -2541,7 +2646,39 @@ function RecentAttendanceCard({
   employeeStatus?: string | null;
   range: DateRange;
   onRangeChange: (r: DateRange) => void;
+  employeeId: number;
+  // Owner/admin/HR get inline Edit-timing + Delete actions per row.
+  canEdit?: boolean;
+  // Refetch callback after a successful edit / delete.
+  onChanged?: () => void;
 }) {
+  // Inline attendance CRUD (owner/admin/HR). editTarget drives the
+  // edit-timing modal; deletingDate disables a row while its delete
+  // POST is in flight.
+  const [editTarget, setEditTarget] = useState<AttendanceLog | null>(null);
+  const [deletingDate, setDeletingDate] = useState<string | null>(null);
+
+  async function deleteLog(log: AttendanceLog) {
+    if (
+      !window.confirm(
+        `Delete the attendance record for ${formatIndianDate(log.work_date)}? This removes the row — the employee can re-mark if needed.`
+      )
+    )
+      return;
+    setDeletingDate(log.work_date);
+    try {
+      await api("/admin/attendance/delete-mark", {
+        method: "POST",
+        body: { employee_id: employeeId, date: log.work_date },
+      });
+      onChanged?.();
+    } catch {
+      window.alert("Couldn't delete the record. Please try again.");
+    } finally {
+      setDeletingDate(null);
+    }
+  }
+
   // Build a unified day-by-day list within the active range:
   //   - Days with a real attendance_log → "log" entry (existing UI)
   //   - Days inside an approved/pending leave → "leave" entry
@@ -2656,9 +2793,9 @@ function RecentAttendanceCard({
   );
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5 shadow-sm">
-      <div className="mb-3 border-b border-slate-100 dark:border-slate-700/60 pb-2.5">
-        <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <div className="mb-3 border-b border-slate-100 dark:border-slate-800/60 pb-2.5">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           Recent attendance
         </h2>
         <p className="mt-0.5 text-xs text-slate-500">
@@ -2668,8 +2805,8 @@ function RecentAttendanceCard({
           // Tells the admin why the table stops earlier than today —
           // ex-employees aren't being tracked anymore, so we don't
           // paint absent rows past their last working day.
-          <p className="mt-2 rounded-md border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
-            📌 This employee is <span className="font-medium uppercase">{employeeStatus}</span> — attendance shown ends at their last working day. No more rows accrue after that.
+          <p className="mt-2 rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+            This employee is <span className="font-medium uppercase">{employeeStatus}</span> — attendance shown ends at their last working day. No more rows accrue after that.
           </p>
         )}
       </div>
@@ -2689,17 +2826,18 @@ function RecentAttendanceCard({
             : 'No attendance in this range. Pick a wider range or click "All".'}
         </p>
       ) : (
-        <div className="overflow-x-auto -mx-6 px-6">
-          <table className="w-full text-sm min-w-[760px]">
-            <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+        <div className="overflow-x-auto -mx-4 px-4">
+          <table className={`w-full text-[13px] ${canEdit ? "min-w-[860px]" : "min-w-[760px]"}`}>
+            <thead className="bg-slate-50 dark:bg-slate-900/60 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
-                <th className="pb-2">Selfie</th>
-                <th className="pb-2">Date</th>
-                <th className="pb-2">In</th>
-                <th className="pb-2">Out</th>
-                <th className="pb-2 pr-5 text-right">Hours</th>
-                <th className="pb-2">Location</th>
-                <th className="pb-2">Note</th>
+                <th className="px-3 py-2">Selfie</th>
+                <th className="px-3 py-2">Date</th>
+                <th className="px-3 py-2">In</th>
+                <th className="px-3 py-2">Out</th>
+                <th className="px-3 py-2 text-right">Hours</th>
+                <th className="px-3 py-2">Location</th>
+                <th className="px-3 py-2">Note</th>
+                {canEdit && <th className="px-3 py-2 text-right">Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -2708,19 +2846,19 @@ function RecentAttendanceCard({
                   return (
                     <tr
                       key={`absent-${entry.date}`}
-                      className="border-b border-slate-200/50 align-top bg-rose-50/40 dark:bg-rose-950/15"
+                      className="border-b border-slate-100 dark:border-slate-800/60 align-top bg-rose-50/40 dark:bg-rose-950/15"
                     >
-                      <td className="py-2 pr-2">
-                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-rose-100 dark:bg-rose-950/60 text-rose-500 dark:text-rose-400">
-                          ✕
+                      <td className="px-3 py-2">
+                        <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-rose-100 dark:bg-rose-950/60 text-rose-500 dark:text-rose-400">
+                          <X className="h-4 w-4" strokeWidth={2} />
                         </span>
                       </td>
-                      <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base text-slate-700 dark:text-slate-300">
+                      <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700 dark:text-slate-300">
                         {formatIndianDate(entry.date)}
                       </td>
-                      <td className="py-2 pr-2" colSpan={5}>
+                      <td className="px-3 py-2" colSpan={canEdit ? 6 : 5}>
                         <span
-                          className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300"
+                          className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-rose-700 dark:text-rose-300"
                           title="No check-in, no leave filed — counted as absent."
                         >
                           Absent
@@ -2741,19 +2879,19 @@ function RecentAttendanceCard({
                   return (
                     <tr
                       key={`leave-${entry.date}-${r.id}`}
-                      className="border-b border-slate-200/50 align-top bg-indigo-50/40 dark:bg-indigo-950/15"
+                      className="border-b border-slate-100 dark:border-slate-800/60 align-top bg-indigo-50/40 dark:bg-indigo-950/15"
                     >
-                      <td className="py-2 pr-2">
-                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-indigo-100 dark:bg-indigo-950/60 text-indigo-500 dark:text-indigo-400 text-base">
-                          🌴
+                      <td className="px-3 py-2">
+                        <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-indigo-100 dark:bg-indigo-950/60 text-indigo-500 dark:text-indigo-400">
+                          <Plane className="h-4 w-4" strokeWidth={2} />
                         </span>
                       </td>
-                      <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base text-slate-700 dark:text-slate-300">
+                      <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700 dark:text-slate-300">
                         {formatIndianDate(entry.date)}
                       </td>
-                      <td className="py-2 pr-2" colSpan={5}>
+                      <td className="px-3 py-2" colSpan={canEdit ? 6 : 5}>
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium uppercase tracking-wide ${
                             isPending
                               ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
                               : "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"
@@ -2786,19 +2924,19 @@ function RecentAttendanceCard({
                   return (
                     <tr
                       key={l.id}
-                      className="border-b border-slate-200/50 align-top bg-rose-50/40 dark:bg-rose-950/15"
+                      className="border-b border-slate-100 dark:border-slate-800/60 align-top bg-rose-50/40 dark:bg-rose-950/15"
                     >
-                      <td className="py-2 pr-2">
-                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-rose-100 dark:bg-rose-950/60 text-rose-500 dark:text-rose-400">
-                          ✕
+                      <td className="px-3 py-2">
+                        <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-rose-100 dark:bg-rose-950/60 text-rose-500 dark:text-rose-400">
+                          <X className="h-4 w-4" strokeWidth={2} />
                         </span>
                       </td>
-                      <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base text-slate-700 dark:text-slate-300">
+                      <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700 dark:text-slate-300">
                         {formatIndianDate(l.work_date)}
                       </td>
-                      <td className="py-2 pr-2" colSpan={5}>
+                      <td className="px-3 py-2" colSpan={canEdit ? 6 : 5}>
                         <span
-                          className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300"
+                          className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-rose-700 dark:text-rose-300"
                           title={
                             isAuto
                               ? "Day-close cron at 23:59 IST recorded this absence — no one checked in and no leave was filed."
@@ -2830,19 +2968,19 @@ function RecentAttendanceCard({
                   return (
                     <tr
                       key={l.id}
-                      className="border-b border-slate-200/50 align-top bg-amber-50/40 dark:bg-amber-950/15"
+                      className="border-b border-slate-100 dark:border-slate-800/60 align-top bg-amber-50/40 dark:bg-amber-950/15"
                     >
-                      <td className="py-2 pr-2">
-                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
+                      <td className="px-3 py-2">
+                        <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-950/60 text-xs font-semibold text-amber-600 dark:text-amber-400">
                           ½
                         </span>
                       </td>
-                      <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base text-slate-700 dark:text-slate-300">
+                      <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-700 dark:text-slate-300">
                         {formatIndianDate(l.work_date)}
                       </td>
-                      <td className="py-2 pr-2" colSpan={5}>
+                      <td className="px-3 py-2" colSpan={canEdit ? 6 : 5}>
                         <span
-                          className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                          className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300"
                           title="Admin marked this day as half-day on /admin/attendance."
                         >
                           Admin marked Half-day
@@ -2862,13 +3000,13 @@ function RecentAttendanceCard({
                 return (
                 <tr
                   key={l.id}
-                  className={`border-b border-slate-200/50 align-top ${
+                  className={`border-b border-slate-100 dark:border-slate-800/60 align-top ${
                     l.review_status === "half_day"
                       ? "bg-amber-50/40 dark:bg-amber-950/15"
                       : ""
                   }`}
                 >
-                  <td className="py-2 pr-2">
+                  <td className="px-3 py-2">
                     {l.check_in_selfie_url ? (
                       <a
                         href={l.check_in_selfie_url}
@@ -2879,17 +3017,17 @@ function RecentAttendanceCard({
                         <img
                           src={l.check_in_selfie_url}
                           alt={`Selfie ${l.work_date}`}
-                          className="h-10 w-10 rounded-md object-cover ring-1 ring-slate-200 dark:ring-slate-700"
+                          className="h-9 w-9 rounded-md object-cover ring-1 ring-slate-200 dark:ring-slate-700"
                         />
                       </a>
                     ) : (
-                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 dark:bg-slate-700 text-[10px] text-slate-400 dark:text-slate-500">
+                      <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-slate-100 dark:bg-slate-800 text-xs text-slate-400 dark:text-slate-500">
                         —
                       </span>
                     )}
                   </td>
-                  <td className="py-2 pr-2 whitespace-nowrap font-semibold text-base">{formatIndianDate(l.work_date)}</td>
-                  <td className="py-2 pr-2 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  <td className="px-3 py-2 whitespace-nowrap font-medium">{formatIndianDate(l.work_date)}</td>
+                  <td className="px-3 py-2 text-slate-700 dark:text-slate-300 whitespace-nowrap">
                     {/* Admin-marked rows (no selfie) use a synthetic
                         04:00 UTC = 09:30 IST check-in time as a
                         placeholder. Showing it as a real time misled
@@ -2916,7 +3054,7 @@ function RecentAttendanceCard({
                         className="inline-flex items-center gap-1 rounded-md bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 text-[10px] text-amber-800 dark:text-amber-300"
                         title="Day-close cron at 23:59 IST recorded this absence — no one checked in and no leave was filed."
                       >
-                        <span className="uppercase tracking-wider font-semibold">
+                        <span className="uppercase tracking-wide font-semibold">
                           Auto-absent
                         </span>
                         {l.inserted_at && (
@@ -2937,7 +3075,7 @@ function RecentAttendanceCard({
                         className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-400"
                         title="An admin clicked Present / Half / Absent for this date — no selfie check-in happened."
                       >
-                        <span className="uppercase tracking-wider font-semibold">
+                        <span className="uppercase tracking-wide font-semibold">
                           Admin-marked
                         </span>
                         {l.inserted_at && (
@@ -2952,7 +3090,7 @@ function RecentAttendanceCard({
                       </span>
                     )}
                   </td>
-                  <td className="py-2 pr-2 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                  <td className="px-3 py-2 text-slate-700 dark:text-slate-300 whitespace-nowrap">
                     {l.check_out_at ? (
                       <>
                         {new Date(l.check_out_at).toLocaleTimeString([], {
@@ -2961,18 +3099,18 @@ function RecentAttendanceCard({
                         })}
                         {l.early_checkout_reason && (
                           <span
-                            className="ml-1 inline-flex rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                            className="ml-1 inline-flex rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300"
                             title={`Early checkout: ${l.early_checkout_reason}${typeof l.early_checkout_hours === "number" ? ` (worked ${l.early_checkout_hours.toFixed(1)}h)` : ""}`}
                           >
-                            🕓 early
+                            early
                           </span>
                         )}
                         {l.emergency_checkout_reason && (
                           <span
-                            className="ml-1 inline-flex rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                            className="ml-1 inline-flex rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300"
                             title={`Closed by admin: ${l.emergency_checkout_reason}`}
                           >
-                            🆘 admin
+                            admin
                           </span>
                         )}
                       </>
@@ -2980,8 +3118,8 @@ function RecentAttendanceCard({
                       "—"
                     )}
                   </td>
-                  <td className="py-2 pr-5 text-right tabular-nums">{fmtDuration(l.hours)}</td>
-                  <td className="py-2 pr-2">
+                  <td className="px-3 py-2 text-right tabular-nums">{fmtDuration(l.hours)}</td>
+                  <td className="px-3 py-2">
                     {l.check_in_latitude != null && l.check_in_longitude != null ? (
                       <a
                         href={`https://www.google.com/maps?q=${l.check_in_latitude},${l.check_in_longitude}`}
@@ -2990,13 +3128,13 @@ function RecentAttendanceCard({
                         className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
                         title={`${l.check_in_latitude.toFixed(5)}, ${l.check_in_longitude.toFixed(5)}`}
                       >
-                        📍 map
+                        <MapPin className="h-3.5 w-3.5" strokeWidth={2} /> map
                       </a>
                     ) : (
                       <span className="text-xs text-slate-400 dark:text-slate-500">—</span>
                     )}
                   </td>
-                  <td className="py-2 text-xs text-slate-600 dark:text-slate-400">
+                  <td className="px-3 py-2 text-xs text-slate-600 dark:text-slate-400">
                     {/* Surface both the late check-in reason AND the
                         early-checkout reason in the same cell, stacked,
                         so the admin sees the full why-the-day-was-off
@@ -3008,7 +3146,7 @@ function RecentAttendanceCard({
                       <div className="flex flex-col gap-1">
                         {l.review_status === "half_day" && (
                           <span
-                            className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300"
+                            className="inline-flex w-fit items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300"
                             title="Came in late — auto-marked half-day (3+ hours past shift start). Times shown are the real check-in / checkout."
                           >
                             ½ Half-day (late)
@@ -3017,7 +3155,7 @@ function RecentAttendanceCard({
                         {l.late_reason && (
                           <span title={l.late_reason}>
                             {l.review_status === "pending" && (
-                              <span className="mr-1 rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                              <span className="mr-1 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
                                 review
                               </span>
                             )}
@@ -3031,7 +3169,7 @@ function RecentAttendanceCard({
                             title={`Early checkout: ${l.early_checkout_reason}${typeof l.early_checkout_hours === "number" ? ` (worked ${l.early_checkout_hours.toFixed(1)}h)` : ""}`}
                             className="text-amber-700 dark:text-amber-400"
                           >
-                            <span className="mr-1 rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider">
+                            <span className="mr-1 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide">
                               early out
                             </span>
                             {l.early_checkout_reason.length > 30
@@ -3044,7 +3182,7 @@ function RecentAttendanceCard({
                             title={`Closed by admin: ${l.emergency_checkout_reason}`}
                             className="text-amber-700 dark:text-amber-400"
                           >
-                            <span className="mr-1 rounded-full bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[9px] uppercase tracking-wider">
+                            <span className="mr-1 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide">
                               admin closed
                             </span>
                             {l.emergency_checkout_reason.length > 30
@@ -3057,6 +3195,17 @@ function RecentAttendanceCard({
                       <span className="text-slate-400 dark:text-slate-500">—</span>
                     )}
                   </td>
+                  {canEdit && (
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <EditAttBtn onClick={() => setEditTarget(l)} />
+                        <DeleteAttBtn
+                          disabled={deletingDate === l.work_date}
+                          onClick={() => deleteLog(l)}
+                        />
+                      </div>
+                    </td>
+                  )}
                 </tr>
                 );
               })}
@@ -3064,7 +3213,183 @@ function RecentAttendanceCard({
           </table>
         </div>
       )}
+
+      {canEdit && editTarget && (
+        <EditAttendanceModal
+          log={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={() => {
+            setEditTarget(null);
+            onChanged?.();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function EditAttBtn({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+      title="Edit check-in / check-out time"
+    >
+      <Pencil className="h-3 w-3" strokeWidth={2} /> Edit
+    </button>
+  );
+}
+
+function DeleteAttBtn({
+  onClick,
+  disabled,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="inline-flex items-center gap-1 rounded-md border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40 disabled:opacity-50"
+      title="Delete this attendance record"
+    >
+      <X className="h-3 w-3" strokeWidth={2} /> Delete
+    </button>
+  );
+}
+
+// Format a UTC ISO instant as an IST "HH:MM" string for a
+// <input type="time">. Forced to Asia/Kolkata so it is correct even if
+// the admin's device clock is not on IST.
+function istHm(iso: string | null | undefined): string {
+  if (!iso) return "";
+  return new Date(iso).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Kolkata",
+  });
+}
+
+// Combine the row's IST work_date (YYYY-MM-DD) with an IST "HH:MM" time
+// into a UTC ISO instant. The explicit +05:30 offset keeps this correct
+// regardless of the admin's device timezone.
+function istToIso(workDate: string, hm: string): string {
+  return new Date(`${workDate}T${hm}:00+05:30`).toISOString();
+}
+
+// Owner/admin/HR edit of a single attendance row's check-in / check-out
+// time. Date is pinned to the row's work_date (IST) — only the time of
+// day is editable, so an edit can never move the row to another day.
+function EditAttendanceModal({
+  log,
+  onClose,
+  onSaved,
+}: {
+  log: AttendanceLog;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [checkIn, setCheckIn] = useState(istHm(log.check_in_at));
+  const [checkOut, setCheckOut] = useState(istHm(log.check_out_at));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    setErr(null);
+    if (!checkIn) {
+      setErr("Check-in time is required.");
+      return;
+    }
+    if (checkOut && checkOut <= checkIn) {
+      setErr("Check-out must be after check-in.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api(`/admin/attendance/logs/${log.id}`, {
+        method: "PATCH",
+        body: {
+          check_in_at: istToIso(log.work_date, checkIn),
+          check_out_at: checkOut ? istToIso(log.work_date, checkOut) : null,
+        },
+      });
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not update the times.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          Edit attendance time
+        </h3>
+        <p className="mt-0.5 text-xs text-slate-500">
+          {formatIndianDate(log.work_date)} — times are IST. Hours recompute
+          automatically and the change applies everywhere (history, payroll).
+        </p>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="text-xs text-slate-600 dark:text-slate-400">
+              Check-in
+            </span>
+            <input
+              type="time"
+              value={checkIn}
+              onChange={(e) => setCheckIn(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-600 dark:text-slate-400">
+              Check-out
+            </span>
+            <input
+              type="time"
+              value={checkOut}
+              onChange={(e) => setCheckOut(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+        </div>
+        <p className="mt-2 text-xs text-slate-400">
+          Leave check-out blank to mark the day as still open (no checkout).
+        </p>
+        {err && (
+          <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{err}</p>
+        )}
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={save}
+            disabled={busy}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+          >
+            {busy ? "Saving…" : "Save time"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -3085,7 +3410,7 @@ function EmployeeDetailSkeleton() {
           <div className="h-4 w-72 rounded bg-slate-200 dark:bg-slate-700" />
         </div>
       </div>
-      <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-800 p-4 sm:p-5">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
         <div className="h-3 w-28 rounded bg-slate-200 dark:bg-slate-700" />
         <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
           {[0, 1, 2, 3, 4].map((i) => (
@@ -3103,9 +3428,9 @@ function EmployeeDetailSkeleton() {
       {[0, 1, 2].map((i) => (
         <div
           key={i}
-          className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5"
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
         >
-          <div className="border-b border-slate-100 dark:border-slate-700/60 pb-3">
+          <div className="border-b border-slate-100 dark:border-slate-800/60 pb-3">
             <div className="h-4 w-40 rounded bg-slate-200 dark:bg-slate-700" />
             <div className="mt-2 h-3 w-56 rounded bg-slate-200 dark:bg-slate-700" />
           </div>
@@ -3163,22 +3488,22 @@ function DocumentViewerModal({
       aria-modal="true"
     >
       <div
-        className="relative w-full max-w-4xl max-h-[90vh] rounded-2xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col"
+        className="relative w-full max-w-4xl max-h-[90vh] rounded-xl bg-white dark:bg-slate-900 shadow-xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-700 px-5 py-3">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 px-5 py-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+              <span className="rounded-md bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
                 {label}
               </span>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-xs text-slate-500">
                 {index + 1} of {total}
               </span>
             </div>
             <div
-              className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-100 truncate"
+              className="mt-1 text-[13px] font-medium text-slate-900 dark:text-slate-100 truncate"
               title={doc.title}
             >
               {doc.title}
@@ -3189,9 +3514,9 @@ function DocumentViewerModal({
             onClick={onClose}
             aria-label="Close"
             title="Close (Esc)"
-            className="shrink-0 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 h-9 w-9 flex items-center justify-center text-lg text-slate-700 dark:text-slate-300"
+            className="shrink-0 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 h-8 w-8 flex items-center justify-center text-slate-500 hover:text-slate-700 dark:text-slate-400"
           >
-            ✕
+            <X className="h-4 w-4" strokeWidth={2} />
           </button>
         </div>
 
@@ -3211,17 +3536,17 @@ function DocumentViewerModal({
             />
           ) : (
             <div className="p-8 text-center">
-              <div className="text-4xl mb-2" aria-hidden>📎</div>
-              <p className="text-sm text-slate-600 dark:text-slate-300">
+              <Paperclip className="mx-auto mb-2 h-8 w-8 text-slate-400" strokeWidth={2} />
+              <p className="text-[13px] text-slate-600 dark:text-slate-300">
                 Preview not available for {doc.mime || "this file type"}.
               </p>
               <a
                 href={doc.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-3 inline-block text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+                className="mt-3 inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
               >
-                Open in new tab ↗
+                Open in new tab <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
               </a>
             </div>
           )}
@@ -3233,9 +3558,9 @@ function DocumentViewerModal({
               onClick={onPrev}
               aria-label="Previous"
               title="Previous (←)"
-              className="absolute left-3 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 shadow text-slate-800 dark:text-slate-100 flex items-center justify-center text-lg"
+              className="absolute left-3 top-1/2 -translate-y-1/2 h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center"
             >
-              ‹
+              <ArrowLeft className="h-4 w-4" strokeWidth={2} />
             </button>
           )}
           {onNext && (
@@ -3244,15 +3569,15 @@ function DocumentViewerModal({
               onClick={onNext}
               aria-label="Next"
               title="Next (→)"
-              className="absolute right-3 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 shadow text-slate-800 dark:text-slate-100 flex items-center justify-center text-lg"
+              className="absolute right-3 top-1/2 -translate-y-1/2 h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center"
             >
-              ›
+              <ArrowRight className="h-4 w-4" strokeWidth={2} />
             </button>
           )}
         </div>
 
         {/* Footer with the absolute URL + download link */}
-        <div className="border-t border-slate-200 dark:border-slate-700 px-5 py-2.5 flex items-center justify-between gap-3 text-xs text-slate-500">
+        <div className="border-t border-slate-200 dark:border-slate-800 px-5 py-2.5 flex items-center justify-between gap-3 text-xs text-slate-500">
           <div className="truncate" title={doc.url}>
             {doc.url}
           </div>
@@ -3260,9 +3585,9 @@ function DocumentViewerModal({
             href={doc.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="shrink-0 text-indigo-600 dark:text-indigo-400 hover:underline"
+            className="inline-flex shrink-0 items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline"
           >
-            Open ↗
+            Open <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
           </a>
         </div>
       </div>

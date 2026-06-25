@@ -36,17 +36,26 @@ export default function AtsEmployerLayout({ children }: { children: React.ReactN
     }
   }, [router]);
 
+  // Labels + order mirror THN India's employer panel (Himanshu
+  // 2026-06-18 "names should be like this"): Job Listings / Applicants /
+  // Talent pool / Hiring Pipeline / Institutes. (THN calls Talent pool
+  // "Applicants Database"; Himanshu kept our "Talent pool" wording.)
+  // Interviews + Import resumes are Amigo-only extras, kept at the
+  // bottom. THN's
+  // Dashboard (removed here 2026-06-10), Company, Team Members and
+  // WhatsApp Templates have no page yet — not added as dead links.
   const navItems: { href: string; label: string; icon: string }[] = [
-    // Dashboard removed per Himanshu 2026-06-10 (kept in git at
-    // ad187d2 for re-adding later — see dashboard/page.tsx stub).
-    // Pipeline first — it's the ATS landing page and the screen HR
-    // lives in. Himanshu 2026-06-10 "move pipeline up".
-    { href: "/ats/employer/pipeline", label: "Pipeline", icon: "📋" },
-    { href: "/ats/employer/jobs", label: "Jobs", icon: "💼" },
+    { href: "/ats/employer/dashboard", label: "Dashboard", icon: "🏠" },
+    { href: "/ats/employer/jobs", label: "Job Listings", icon: "💼" },
     { href: "/ats/employer/applicants", label: "Applicants", icon: "👥" },
-    { href: "/ats/employer/interviews", label: "Interviews", icon: "🎯" },
     { href: "/ats/employer/talent-pool", label: "Talent pool", icon: "🗂️" },
+    { href: "/ats/employer/pipeline", label: "Hiring Pipeline", icon: "📋" },
+    { href: "/ats/employer/institutes", label: "Institutes", icon: "🎓" },
+    { href: "/ats/employer/interviews", label: "Interviews", icon: "🎯" },
     { href: "/ats/employer/import", label: "Import resumes", icon: "📥" },
+    { href: "/ats/employer/company", label: "Company", icon: "🏢" },
+    { href: "/ats/employer/team", label: "Team Members", icon: "🧑‍🤝‍🧑" },
+    { href: "/ats/employer/wa-templates", label: "WhatsApp Templates", icon: "💬" },
   ];
 
   const pageLabel =

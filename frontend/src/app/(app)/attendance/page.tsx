@@ -1,8 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useState, FormEvent } from "react";
+import {
+  Check,
+  X,
+  Clock,
+  CalendarDays,
+  ClipboardList,
+  Smartphone,
+  Phone,
+  RotateCcw,
+  Hourglass,
+  Plane,
+  TriangleAlert,
+} from "lucide-react";
 import { api, type Employee, type Holiday, type LeaveRequest, type LeaveType, type LeaveUsage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useDialog } from "@/components/ui/dialog";
 import { checkInGreeting, checkOutGreeting } from "@/lib/greeting";
 import { CheckCaptureModal } from "./check-capture";
 import { LeaveRequestsTable } from "./admin-leaves";
@@ -84,6 +98,10 @@ type MySummary = {
 export default function AttendancePage() {
   const { me } = useAuth();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
+  // Owner isn't on payroll (no personal check-in / summary / leave-apply).
+  // HR (Om) sees the admin leave view but can only approve, not reject/delete.
+  const isOwner = me?.role === "owner";
+  const isHr = me?.role === "hr";
 
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [types, setTypes] = useState<LeaveType[]>([]);
@@ -277,30 +295,26 @@ export default function AttendancePage() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Page header — same gradient-bar treatment as /dashboard so
-          the brand accent reads consistently across the app shell. */}
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="mt-1.5 hidden h-6 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-300 sm:block"
-        />
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-            Attendance &amp; Leave
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-            Check in / out and manage your leaves.
-          </p>
-        </div>
+    <div className="space-y-4">
+      {/* Page header */}
+      <div className="min-w-0">
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          Attendance &amp; Leave
+        </h1>
+        <p className="mt-0.5 text-[13px] text-slate-500 dark:text-slate-400">
+          Check in / out and manage your leaves.
+        </p>
       </div>
 
-      <ClockCard
-        attendance={attendance}
-        busy={busy}
-        onCheckIn={() => setCheckMode("in")}
-        onCheckOut={() => setCheckMode("out")}
-      />
+      {/* Owner isn't on payroll — no personal check-in/out card. */}
+      {!isOwner && (
+        <ClockCard
+          attendance={attendance}
+          busy={busy}
+          onCheckIn={() => setCheckMode("in")}
+          onCheckOut={() => setCheckMode("out")}
+        />
+      )}
 
       {checkMode && (
         <CheckCaptureModal
@@ -351,22 +365,19 @@ export default function AttendancePage() {
           a colored icon circle, big number, and label. Subtle hover
           lift gives the page life without being garish. Aligned with
           the mobile app's icon-led row design for visual parity. */}
-      {summary && (
-        <section className="relative overflow-hidden rounded-3xl border border-indigo-100 dark:border-indigo-900 bg-white dark:bg-slate-800 shadow-sm">
-          {/* Gradient header band — indigo tint with a soft fade. Dark
-              variant uses a much darker indigo over slate-800 so the
-              band is just a hint instead of a bleached-out white strip. */}
-          <div className="relative border-b border-indigo-100 dark:border-indigo-900 bg-gradient-to-br from-indigo-50 via-white to-white dark:from-indigo-950/40 dark:via-slate-800 dark:to-slate-800 px-4 py-3 sm:px-5">
+      {!isOwner && summary && (
+        <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 px-4 py-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400">
                   <CalendarIcon />
                 </div>
                 <div>
-                  <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                  <h2 className="text-[13px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                     {isAdmin ? "My attendance" : "Your attendance"}
                   </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {isAdmin ? "Joined" : "You joined on"} {formatIndianDate(summary.date_of_joining)}
                   </p>
                 </div>
@@ -374,7 +385,7 @@ export default function AttendancePage() {
             </div>
           </div>
 
-          <div className="space-y-3 p-4 sm:p-5">
+          <div className="space-y-3 p-4">
             {/* This month */}
             <div>
               <div className="mb-2 flex items-center gap-2">
@@ -513,22 +524,25 @@ export default function AttendancePage() {
       )}
 
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h2 className="text-lg font-semibold tracking-tight">Leave</h2>
+        <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">Leave</h2>
         <div className="flex items-center gap-2">
           {isAdmin && (
             <button
               onClick={() => setShowTypes((v) => !v)}
-              className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
+              className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               {showTypes ? "Done" : "Manage leave types"}
             </button>
           )}
-          <button
-            onClick={() => setShowForm((v) => !v)}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
-          >
-            {showForm ? "Cancel" : "Apply for leave"}
-          </button>
+          {/* Owner doesn't apply for personal leave. */}
+          {!isOwner && (
+            <button
+              onClick={() => setShowForm((v) => !v)}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
+            >
+              {showForm ? "Cancel" : "Apply for leave"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -552,21 +566,20 @@ export default function AttendancePage() {
         />
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 lg:col-span-2">
           <LeaveRequestsTable
             requests={requests}
-            isAdmin={isAdmin}
+            isAdmin={isAdmin || isHr}
+            canManage={isAdmin}
             onChanged={() => void load()}
             types={types}
           />
         </section>
 
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm">
-          {/* Anchored card header — matches the Card pattern on
-              /dashboard so the visual rhythm carries across pages. */}
-          <div className="mb-4 border-b border-slate-100 dark:border-slate-700/60 pb-3">
-            <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div className="mb-3 border-b border-slate-100 dark:border-slate-800/60 pb-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Upcoming holidays
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -574,9 +587,9 @@ export default function AttendancePage() {
             </p>
           </div>
           {holidays.length === 0 ? (
-            <div className="flex flex-col items-center gap-1 py-6 text-center">
-              <div className="text-3xl" aria-hidden>🗓️</div>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
+            <div className="flex flex-col items-center gap-1.5 py-6 text-center">
+              <CalendarDays className="h-6 w-6 text-slate-300 dark:text-slate-600" strokeWidth={2} />
+              <p className="text-[13px] text-slate-600 dark:text-slate-400">
                 No holidays scheduled.
               </p>
               <p className="text-xs text-slate-500">
@@ -584,11 +597,11 @@ export default function AttendancePage() {
               </p>
             </div>
           ) : (
-            <ul className="space-y-2 text-sm">
+            <ul className="space-y-2 text-[13px]">
               {holidays.map((h) => (
                 <li
                   key={h.id}
-                  className="flex justify-between border-b border-slate-100 dark:border-slate-700/60 pb-2 last:border-0"
+                  className="flex justify-between border-b border-slate-100 dark:border-slate-800/60 pb-2 last:border-0"
                 >
                   <span className="font-medium text-slate-900 dark:text-slate-100">
                     {h.name}
@@ -642,8 +655,8 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm">
-      <h2 className="mb-3 text-sm font-semibold tracking-tight">Recent attendance</h2>
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Recent attendance</h2>
 
       <DateRangeFilter
         range={range}
@@ -654,9 +667,9 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
       />
 
       {filtered.length === 0 ? (
-        <div className="flex flex-col items-center gap-1 py-8 text-center">
-          <div className="text-3xl" aria-hidden>📋</div>
-          <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+        <div className="flex flex-col items-center gap-1.5 py-8 text-center">
+          <ClipboardList className="h-6 w-6 text-slate-300 dark:text-slate-600" strokeWidth={2} />
+          <p className="text-[13px] font-medium text-slate-700 dark:text-slate-300">
             Nothing in this range.
           </p>
           <p className="text-xs text-slate-500">
@@ -672,20 +685,20 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
             {filtered.map((l) => (
               <li
                 key={`m-att-${l.id}`}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-3"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="font-medium text-sm text-slate-900 dark:text-slate-100">
+                  <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
                     {formatIndianDate(l.work_date)}
                   </div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
                     {isAdminAbsent(l) ? "—" : fmtDuration(l.hours)}
                   </div>
                 </div>
                 {isAdminAbsent(l) ? (
                   <div className="mt-1">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 dark:bg-rose-900/30 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
-                      ❌ Marked absent by admin
+                    <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+                      <X className="h-3 w-3" strokeWidth={2} /> Marked absent by admin
                     </span>
                   </div>
                 ) : (
@@ -706,35 +719,35 @@ function RecentAttendanceSection({ logs }: { logs: AttendanceLog[] }) {
           </ul>
 
           {/* DESKTOP — table once we have horizontal room (≥640 px). */}
-          <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
-            <table className="w-full text-sm min-w-[460px]">
-              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+          <div className="hidden sm:block overflow-x-auto -mx-4 px-4">
+            <table className="w-full text-[13px] min-w-[460px]">
+              <thead className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="pb-2">Date</th>
-                  <th className="pb-2">Check-in</th>
-                  <th className="pb-2">Check-out</th>
-                  <th className="pb-2 text-right">Hours</th>
+                  <th className="px-3 py-2">Date</th>
+                  <th className="px-3 py-2">Check-in</th>
+                  <th className="px-3 py-2">Check-out</th>
+                  <th className="px-3 py-2 text-right">Hours</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((l) => {
                   const absent = isAdminAbsent(l);
                   return (
-                    <tr key={l.id} className="border-b border-slate-200/50">
-                      <td className="py-2">{formatIndianDate(l.work_date)}</td>
-                      <td className="py-2 text-slate-500">
+                    <tr key={l.id} className="border-b border-slate-100 dark:border-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="px-3 py-2">{formatIndianDate(l.work_date)}</td>
+                      <td className="px-3 py-2 text-slate-500">
                         {absent ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 dark:bg-rose-900/30 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
-                            ❌ Marked absent
+                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+                            <X className="h-3 w-3" strokeWidth={2} /> Marked absent
                           </span>
                         ) : (
                           new Date(l.check_in_at).toLocaleTimeString()
                         )}
                       </td>
-                      <td className="py-2 text-slate-500">
+                      <td className="px-3 py-2 text-slate-500">
                         {absent ? "—" : l.check_out_at ? new Date(l.check_out_at).toLocaleTimeString() : "—"}
                       </td>
-                      <td className="py-2 text-right">{absent ? "—" : fmtDuration(l.hours)}</td>
+                      <td className="px-3 py-2 text-right">{absent ? "—" : fmtDuration(l.hours)}</td>
                     </tr>
                   );
                 })}
@@ -785,23 +798,23 @@ function GreetingModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-800 shadow-2xl border border-emerald-200 dark:border-emerald-800"
+        className="w-full max-w-sm rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-emerald-200 dark:border-emerald-800"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800 rounded-t-2xl px-5 py-5 text-center">
+        <div className="bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800 rounded-t-xl px-5 py-5 text-center">
           <div className="text-4xl" aria-hidden>
             {emoji}
           </div>
-          <h3 className="mt-2 text-lg font-semibold text-emerald-900 dark:text-emerald-200">
+          <h3 className="mt-2 text-base font-semibold text-emerald-900 dark:text-emerald-200">
             {headline}
           </h3>
-          <p className="mt-1 text-sm text-emerald-800">{subtitle}</p>
+          <p className="mt-1 text-[13px] text-emerald-800 dark:text-emerald-300">{subtitle}</p>
         </div>
         <div className="p-4">
           <button
             type="button"
             onClick={onClose}
-            className="w-full rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400"
+            className="w-full rounded-lg bg-emerald-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-emerald-500"
           >
             Got it
           </button>
@@ -874,19 +887,19 @@ function AutoHalfDayModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-800 shadow-2xl border-2 border-orange-300"
+        className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-amber-300 dark:border-amber-800"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-orange-50 dark:bg-orange-950/40 border-b border-orange-200 rounded-t-2xl px-5 py-4">
+        <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 rounded-t-xl px-5 py-4">
           <div className="flex items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-950 text-lg">
-              ⏳
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-300">
+              <Hourglass className="h-4 w-4" strokeWidth={2} />
             </span>
             <div>
-              <h3 className="text-base font-semibold text-orange-900">
+              <h3 className="text-[13px] font-semibold text-amber-900 dark:text-amber-200">
                 Today is half day
               </h3>
-              <p className="mt-0.5 text-xs text-orange-800">
+              <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
                 You checked in more than 3 hours after your shift started, so today is logged as half day.
               </p>
             </div>
@@ -900,7 +913,7 @@ function AutoHalfDayModal({
               flashed for 2s and got missed by Divya. */}
           <EmbeddedGreetingBanner kind={greetingKind} name={greetingName} />
 
-          <p className="text-sm text-slate-700 dark:text-slate-300 mb-3">
+          <p className="text-[13px] text-slate-700 dark:text-slate-300 mb-3">
             No admin approval needed — the day has been recorded. If you want to discuss it, reach out to your admin:
           </p>
 
@@ -908,9 +921,9 @@ function AutoHalfDayModal({
             {admins.map((a, i) => (
               <li
                 key={i}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 px-3 py-2.5"
               >
-                <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
                   {a.name || "(admin)"}
                 </div>
                 <div className="mt-0.5 flex flex-col gap-0.5 text-xs text-slate-600 dark:text-slate-400">
@@ -919,7 +932,7 @@ function AutoHalfDayModal({
                       href={`tel:${a.phone}`}
                       className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline w-fit"
                     >
-                      📞 {a.phone}
+                      <Phone className="h-3.5 w-3.5" strokeWidth={2} /> {a.phone}
                     </a>
                   ) : (
                     <span className="text-slate-400 dark:text-slate-500">no phone on file</span>
@@ -932,7 +945,7 @@ function AutoHalfDayModal({
           <button
             type="button"
             onClick={onClose}
-            className="mt-5 w-full rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400"
+            className="mt-5 w-full rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
           >
             Got it
           </button>
@@ -962,19 +975,19 @@ function PendingReviewModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-800 shadow-2xl border border-amber-200 dark:border-amber-800"
+        className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-amber-200 dark:border-amber-800"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 rounded-t-2xl px-5 py-4">
+        <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 rounded-t-xl px-5 py-4">
           <div className="flex items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-950 text-lg">
-              ⏰
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-300">
+              <Clock className="h-4 w-4" strokeWidth={2} />
             </span>
             <div>
-              <h3 className="text-base font-semibold text-amber-900 dark:text-amber-200">
+              <h3 className="text-[13px] font-semibold text-amber-900 dark:text-amber-200">
                 Late check-in recorded
               </h3>
-              <p className="mt-0.5 text-xs text-amber-800">
+              <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
                 Your attendance is logged and pending admin review.
               </p>
             </div>
@@ -987,7 +1000,7 @@ function PendingReviewModal({
               a late check-in. See 2026-05-25 fix. */}
           <EmbeddedGreetingBanner kind={greetingKind} name={greetingName} />
 
-          <p className="text-sm text-slate-700 dark:text-slate-300 mb-3">
+          <p className="text-[13px] text-slate-700 dark:text-slate-300 mb-3">
             If you have any questions, please reach out to your admin:
           </p>
 
@@ -995,9 +1008,9 @@ function PendingReviewModal({
             {admins.map((a, i) => (
               <li
                 key={i}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 px-3 py-2.5"
               >
-                <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
                   {a.name || "(admin)"}
                 </div>
                 <div className="mt-0.5 flex flex-col gap-0.5 text-xs text-slate-600 dark:text-slate-400">
@@ -1006,7 +1019,7 @@ function PendingReviewModal({
                       href={`tel:${a.phone}`}
                       className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline w-fit"
                     >
-                      📞 {a.phone}
+                      <Phone className="h-3.5 w-3.5" strokeWidth={2} /> {a.phone}
                     </a>
                   ) : (
                     <span className="text-slate-400 dark:text-slate-500">no phone on file</span>
@@ -1019,7 +1032,7 @@ function PendingReviewModal({
           <button
             type="button"
             onClick={onClose}
-            className="mt-5 w-full rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400"
+            className="mt-5 w-full rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
           >
             Got it
           </button>
@@ -1286,21 +1299,21 @@ function ClockCard({
   // selfie BEFORE learning they couldn't check in this way.
   if (mustUseKiosk) {
     return (
-      <section className="rounded-2xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/30 p-5">
+      <section className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 p-4">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-xl">
-            📱
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300">
+            <Smartphone className="h-4 w-4" strokeWidth={2} />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold text-indigo-800 dark:text-indigo-200">
+            <h2 className="text-[13px] font-semibold text-indigo-800 dark:text-indigo-200">
               Use the shared restaurant phone
             </h2>
-            <p className="mt-1 text-sm text-indigo-900/90 dark:text-indigo-100/90">
+            <p className="mt-1 text-[13px] text-indigo-900/90 dark:text-indigo-100/90">
               {kioskMessage}
             </p>
             {todayShift?.overridden_today && (
-              <p className="mt-2 text-xs text-indigo-700 dark:text-indigo-300">
-                🔁 Today only: moved to <b>{todayShift.shift}</b> shift (default {todayShift.default_shift})
+              <p className="mt-2 inline-flex items-center gap-1 text-xs text-indigo-700 dark:text-indigo-300">
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} /> Today only: moved to <b>{todayShift.shift}</b> shift (default {todayShift.default_shift})
               </p>
             )}
           </div>
@@ -1310,26 +1323,26 @@ function ClockCard({
   }
 
   return (
-    <section className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 sm:flex-row sm:items-center">
+    <section className="flex flex-col items-start justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:flex-row sm:items-center">
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold">Today</h2>
+        <h2 className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">Today</h2>
         {/* Per-day shift override notice. Renders only when admin
             flipped the employee's shift for today — staff sees a
             small indigo line above the regular status so they
             understand why their cutoff changed. */}
         {todayShift?.overridden_today && !offDayActive && (
           <p className="mt-1 text-xs text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1 rounded-md bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 px-2 py-1">
-            <span aria-hidden>🔁</span>
+            <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
             Today only: moved to <b>{todayShift.shift}</b> shift (default {todayShift.default_shift})
           </p>
         )}
         {offDayActive ? (
-          <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">
-            <span aria-hidden>🌴 </span>
+          <p className="mt-1 inline-flex items-center gap-1.5 text-[13px] text-amber-700 dark:text-amber-300">
+            <Plane className="h-4 w-4" strokeWidth={2} />
             {off!.message} No check-in needed.
           </p>
         ) : checkedIn ? (
-          <p className="mt-1 text-sm text-slate-400 dark:text-slate-500">
+          <p className="mt-1 text-[13px] text-slate-400 dark:text-slate-500">
             Checked in at{" "}
             <span className="font-medium text-emerald-700 dark:text-emerald-300">
               {fmtHHMM(active!.check_in_at)}
@@ -1337,8 +1350,8 @@ function ClockCard({
           </p>
         ) : completedToday ? (
           <div className="mt-1 space-y-0.5">
-            <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
-              <span aria-hidden>✓ </span>
+            <p className="inline-flex items-center gap-1.5 text-[13px] font-medium text-emerald-700 dark:text-emerald-300">
+              <Check className="h-4 w-4" strokeWidth={2} />
               You&apos;ve completed your work today
             </p>
             <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -1352,7 +1365,7 @@ function ClockCard({
             </p>
           </div>
         ) : (
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">You haven&apos;t checked in yet.</p>
+          <p className="mt-1 text-[13px] text-slate-600 dark:text-slate-400">You haven&apos;t checked in yet.</p>
         )}
       </div>
 
@@ -1368,15 +1381,17 @@ function ClockCard({
               onClick={onCheckIn}
               disabled={checkInDisabled}
               title={offDayActive ? off!.message : undefined}
-              className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-30"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-emerald-500 disabled:opacity-30"
             >
+              <Check className="h-4 w-4" strokeWidth={2} />
               Check in
             </button>
             <button
               onClick={onCheckOut}
               disabled={checkOutDisabled}
-              className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-400 disabled:opacity-30"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-rose-500 disabled:opacity-30"
             >
+              <X className="h-4 w-4" strokeWidth={2} />
               Check out
             </button>
           </>
@@ -1537,7 +1552,7 @@ function NewLeaveForm({
   return (
     <form
       onSubmit={submit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 md:grid-cols-4"
+      className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 md:grid-cols-4"
     >
       <Select
         label="Type"
@@ -1587,7 +1602,7 @@ function NewLeaveForm({
 
       {requestedDays > 0 && startDate && endDate && (
         <div className="md:col-span-4">
-          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-700 dark:text-slate-300">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 px-3 py-2 text-xs text-slate-700 dark:text-slate-300">
             <strong>{requestedDays}</strong> working day(s) — Sundays and company
             holidays in this range are excluded from the count.
           </div>
@@ -1605,7 +1620,7 @@ function NewLeaveForm({
           >
             {wouldExceed ? (
               <>
-                ⚠️ This request would put you at{" "}
+                <TriangleAlert className="mr-1 inline h-3.5 w-3.5 align-text-bottom" strokeWidth={2} /> This request would put you at{" "}
                 <strong>{usedThisMonth + requestedDays}</strong> of{" "}
                 <strong>{monthlyQuota}</strong> {selectedUsage.name} day(s) this month —
                 you&apos;ll be over the limit. The server will reject it.
@@ -1630,7 +1645,7 @@ function NewLeaveForm({
         {err && <div className="mb-2 text-xs text-rose-700 dark:text-rose-300">{err}</div>}
         <button
           disabled={busy || wouldExceed || leaveTypeId === "" || !startDate || !endDate}
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60 disabled:cursor-not-allowed"
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed"
         >
           {busy
             ? "Submitting…"
@@ -1666,7 +1681,7 @@ function Input({
 }) {
   return (
     <label className="block">
-      <span className="text-xs text-slate-600 dark:text-slate-400">{label}</span>
+      <span className="text-xs text-slate-500">{label}</span>
       <input
         type={type}
         value={value}
@@ -1674,7 +1689,7 @@ function Input({
         min={min}
         placeholder={placeholder}
         required={required}
-        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
       />
     </label>
   );
@@ -1695,14 +1710,14 @@ function Select({
 }) {
   return (
     <label className="block">
-      <span className="text-xs text-slate-600 dark:text-slate-400">
+      <span className="text-xs text-slate-500">
         {label}
         {required && <span className="text-rose-600 dark:text-rose-400"> *</span>}
       </span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
       >
         {children}
       </select>
@@ -1713,12 +1728,12 @@ function Select({
 function StatusPill({ status }: { status: string }) {
   const cls =
     status === "approved"
-      ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+      ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
       : status === "rejected"
-        ? "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300"
-        : "bg-amber-100 dark:bg-amber-950 text-amber-600";
+        ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+        : "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300";
   return (
-    <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${cls}`}>
+    <span className={`rounded-md px-2 py-0.5 text-xs font-medium capitalize ${cls}`}>
       {status}
     </span>
   );
@@ -1731,8 +1746,8 @@ function QuotaSummary({ usage }: { usage: LeaveUsage[] }) {
   if (withQuota.length === 0) return null;
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
         This month
       </h3>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1744,15 +1759,15 @@ function QuotaSummary({ usage }: { usage: LeaveUsage[] }) {
           return (
             <div
               key={u.id}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3"
+              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-3"
             >
               <div className="flex items-baseline justify-between">
-                <span className="text-sm font-medium text-slate-800 dark:text-slate-200">{u.name}</span>
+                <span className="text-[13px] font-medium text-slate-800 dark:text-slate-200">{u.name}</span>
                 <span className="text-xs text-slate-600 dark:text-slate-400">
                   {used} / {quota} day(s)
                 </span>
               </div>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-700">
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                 <div
                   className={`h-full transition-all ${
                     overLimit
@@ -1781,6 +1796,7 @@ function LeaveTypesManager({
   types: LeaveType[];
   onChanged: () => void;
 }) {
+  const { confirm } = useDialog();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [annual, setAnnual] = useState("");
@@ -1828,7 +1844,14 @@ function LeaveTypesManager({
   }
 
   async function remove(id: number) {
-    if (!confirm("Delete this leave type? Existing requests will keep referring to it.")) return;
+    if (
+      !(await confirm({
+        title: "Delete this leave type?",
+        body: "Existing requests will keep referring to it.",
+        tone: "danger",
+      }))
+    )
+      return;
     setBusy(true);
     try {
       await api(`/leave/types/${id}`, { method: "DELETE" });
@@ -1841,18 +1864,18 @@ function LeaveTypesManager({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-      <h3 className="mb-4 text-sm font-semibold tracking-tight">Leave types</h3>
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Leave types</h3>
 
-      <div className="overflow-x-auto -mx-5 px-5">
-        <table className="w-full text-sm min-w-[640px]">
-          <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+      <div className="overflow-x-auto -mx-4 px-4">
+        <table className="w-full text-[13px] min-w-[640px]">
+          <thead className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr>
-              <th className="pb-2">Code</th>
-              <th className="pb-2">Name</th>
-              <th className="pb-2 text-right">Annual quota</th>
-              <th className="pb-2 text-right">Monthly quota</th>
-              <th className="pb-2 text-right"></th>
+              <th className="px-3 py-2">Code</th>
+              <th className="px-3 py-2">Name</th>
+              <th className="px-3 py-2 text-right">Annual quota</th>
+              <th className="px-3 py-2 text-right">Monthly quota</th>
+              <th className="px-3 py-2 text-right"></th>
             </tr>
           </thead>
           <tbody>
@@ -1864,10 +1887,10 @@ function LeaveTypesManager({
               </tr>
             )}
             {types.map((t) => (
-              <tr key={t.id} className="border-b border-slate-200/50">
-                <td className="py-2 font-mono text-xs">{t.code}</td>
-                <td className="py-2">{t.name}</td>
-                <td className="py-2 text-right">
+              <tr key={t.id} className="border-b border-slate-100 dark:border-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <td className="px-3 py-2 font-mono text-xs">{t.code}</td>
+                <td className="px-3 py-2">{t.name}</td>
+                <td className="px-3 py-2 text-right">
                   <input
                     type="number"
                     defaultValue={t.annual_quota || ""}
@@ -1877,11 +1900,11 @@ function LeaveTypesManager({
                         annual_quota: e.target.value ? (Number(e.target.value) as unknown as string) : null,
                       })
                     }
-                    className="w-20 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-right text-xs"
+                    className="w-20 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-right text-xs"
                     placeholder="—"
                   />
                 </td>
-                <td className="py-2 text-right">
+                <td className="px-3 py-2 text-right">
                   <input
                     type="number"
                     defaultValue={t.monthly_quota || ""}
@@ -1891,14 +1914,14 @@ function LeaveTypesManager({
                         monthly_quota: e.target.value ? (Number(e.target.value) as unknown as string) : null,
                       })
                     }
-                    className="w-20 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-right text-xs"
+                    className="w-20 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-right text-xs"
                     placeholder="—"
                   />
                 </td>
-                <td className="py-2 text-right">
+                <td className="px-3 py-2 text-right">
                   <button
                     onClick={() => remove(t.id)}
-                    className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
+                    className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:text-rose-700"
                   >
                     Delete
                   </button>
@@ -1911,7 +1934,7 @@ function LeaveTypesManager({
 
       <form
         onSubmit={add}
-        className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-200 dark:border-slate-700 pt-4 sm:grid-cols-5"
+        className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-200 dark:border-slate-800 pt-4 sm:grid-cols-5"
       >
         <Input label="Name" value={name} onChange={setName} />
         <Input label="Code (auto if blank)" value={code} onChange={setCode} />
@@ -1921,7 +1944,7 @@ function LeaveTypesManager({
           <button
             type="submit"
             disabled={busy || !name}
-            className="w-full rounded-lg bg-indigo-500 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+            className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
           >
             {busy ? "Adding…" : "Add type"}
           </button>

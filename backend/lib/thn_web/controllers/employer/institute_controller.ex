@@ -5,7 +5,7 @@ defmodule ThnWeb.Employer.InstituteController do
   alias ThnWeb.JSONHelpers
 
   def index(conn, params) do
-    list = Institutes.list(q: params["q"], state: params["state"], city: params["city"])
+    list = Institutes.list(q: params["q"], state: params["state"], city: params["city"], category: params["category"])
     json(conn, %{data: Enum.map(list, &JSONHelpers.institute/1)})
   end
 

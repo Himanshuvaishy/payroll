@@ -2,23 +2,33 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { api, type Holiday } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
+import { useDialog } from "@/components/ui/dialog";
+import { SkeletonRows } from "@/components/ui/skeleton";
 
 export default function HolidaysAdminPage() {
   const { me } = useAuth();
+  const { confirm, alert } = useDialog();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
 
   const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
 
   async function load() {
-    const r = await api<{ data: Holiday[] }>(`/leave/holidays`);
-    setHolidays(r.data);
+    setLoading(true);
+    try {
+      const r = await api<{ data: Holiday[] }>(`/leave/holidays`);
+      setHolidays(r.data);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -28,13 +38,24 @@ export default function HolidaysAdminPage() {
   }, [me]);
 
   async function remove(h: Holiday) {
-    if (!confirm(`Remove "${h.name}" on ${formatIndianDate(h.date)}? Employees will be able to check in on this day again.`)) return;
+    if (
+      !(await confirm({
+        title: `Remove "${h.name}"?`,
+        body: `On ${formatIndianDate(h.date)}. Employees will be able to check in on this day again.`,
+        tone: "danger",
+      }))
+    )
+      return;
     setBusyId(h.id);
     try {
       await api(`/leave/holidays/${h.id}`, { method: "DELETE" });
       await load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Delete failed");
+      await alert({
+        title: "Delete failed",
+        body: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
     } finally {
       setBusyId(null);
     }
@@ -43,7 +64,7 @@ export default function HolidaysAdminPage() {
   if (!me) return null;
   if (!isAdmin) {
     return (
-      <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-5 text-sm text-rose-700 dark:text-rose-300">
+      <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-4 text-[13px] text-rose-700 dark:text-rose-300">
         Admin access only.
       </div>
     );
@@ -70,13 +91,14 @@ export default function HolidaysAdminPage() {
         <div className="flex items-center gap-2">
           <Link
             href="/admin/attendance"
-            className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            ← Daily attendance
+            <ArrowLeft className="h-4 w-4" strokeWidth={2} />
+            Daily attendance
           </Link>
           <button
             onClick={() => setShowNew((v) => !v)}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
           >
             {showNew ? "Cancel" : "Add holiday"}
           </button>
@@ -97,13 +119,21 @@ export default function HolidaysAdminPage() {
           Stored on the company row, default [7] (Sunday only). */}
       <WeeklyOffSection />
 
-
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-        <h2 className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
+      {loading ? (
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Upcoming
+          </h2>
+          <SkeletonRows rows={4} />
+        </section>
+      ) : (
+      <>
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
           Upcoming ({upcoming.length})
         </h2>
         {upcoming.length === 0 ? (
-          <p className="text-sm text-slate-600 dark:text-slate-400">No upcoming holidays.</p>
+          <p className="text-[13px] text-slate-600 dark:text-slate-400">No upcoming holidays.</p>
         ) : (
           <ul className="space-y-2">
             {upcoming.map((h) =>
@@ -133,8 +163,8 @@ export default function HolidaysAdminPage() {
       </section>
 
       {past.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-          <h2 className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
             Past ({past.length})
           </h2>
           <ul className="space-y-2">
@@ -150,6 +180,8 @@ export default function HolidaysAdminPage() {
             ))}
           </ul>
         </section>
+      )}
+      </>
       )}
     </div>
   );
@@ -170,13 +202,13 @@ function HolidayRow({
 }) {
   return (
     <li
-      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 ${
-        muted ? "bg-slate-50 dark:bg-slate-800 opacity-80" : "bg-white dark:bg-slate-800"
+      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 ${
+        muted ? "bg-slate-50 dark:bg-slate-900 opacity-80" : "bg-white dark:bg-slate-900"
       }`}
     >
       <div>
-        <div className="font-semibold text-base text-slate-800 dark:text-slate-200">{h.name}</div>
-        <div className="text-sm text-slate-600 dark:text-slate-400 font-mono">{formatIndianDate(h.date)}</div>
+        <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100">{h.name}</div>
+        <div className="text-xs text-slate-500 font-mono">{formatIndianDate(h.date)}</div>
       </div>
       <div className="flex items-center gap-3 text-xs">
         <button
@@ -221,10 +253,10 @@ function NewHolidayForm({ onCreated }: { onCreated: () => void }) {
   return (
     <form
       onSubmit={submit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 md:grid-cols-3"
     >
       <label className="block md:col-span-2">
-        <span className="text-xs text-slate-600 dark:text-slate-400">
+        <span className="text-xs text-slate-500">
           Name <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
         <input
@@ -232,11 +264,11 @@ function NewHolidayForm({ onCreated }: { onCreated: () => void }) {
           onChange={(e) => setName(e.target.value)}
           required
           placeholder="e.g. Diwali / Republic Day / Annual closure"
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <label className="block">
-        <span className="text-xs text-slate-600 dark:text-slate-400">
+        <span className="text-xs text-slate-500">
           Date <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
         <input
@@ -244,13 +276,13 @@ function NewHolidayForm({ onCreated }: { onCreated: () => void }) {
           onChange={(e) => setDate(e.target.value)}
           required
           type="date"
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
         />
       </label>
       <div className="md:col-span-3 flex items-center justify-end gap-2">
         <button
           disabled={busy}
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
         >
           {busy ? "Saving…" : "Add holiday"}
         </button>
@@ -275,6 +307,7 @@ function EditCard({
   onCancel: () => void;
   onSaved: () => void;
 }) {
+  const { alert } = useDialog();
   const [name, setName] = useState(holiday.name);
   const [date, setDate] = useState(holiday.date);
   const [saving, setSaving] = useState(false);
@@ -288,25 +321,29 @@ function EditCard({
       });
       onSaved();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Save failed");
+      await alert({
+        title: "Save failed",
+        body: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <li className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/30 p-3">
+    <li className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 dark:bg-indigo-950/20 p-3">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="sm:col-span-2 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-sm"
+          className="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[13px]"
         />
         <input
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          className="rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-sm font-mono"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[13px] font-mono"
         />
       </div>
       <div className="mt-2 flex justify-end gap-3 text-xs">
@@ -320,7 +357,7 @@ function EditCard({
         <button
           disabled={saving || busy}
           onClick={save}
-          className="rounded bg-indigo-500 px-3 py-1 font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+          className="rounded-lg bg-indigo-600 px-3 py-1 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save"}
         </button>
@@ -403,18 +440,18 @@ function WeeklyOffSection() {
 
   if (selected === null) {
     return (
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-        <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Weekly off days</h2>
-        <p className="mt-2 text-xs text-slate-500">Loading…</p>
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Weekly off days</h2>
+        <SkeletonRows rows={2} className="mt-3" />
       </section>
     );
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
       <div className="mb-3">
-        <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Weekly off days</h2>
-        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Weekly off days</h2>
+        <p className="mt-1 text-xs text-slate-500">
           Days of the week that are non-working for the entire company. These are treated
           exactly like a declared holiday — no check-in expected, no SMS, no absent
           mark, no salary deduction. Default is Sunday only.
@@ -431,8 +468,8 @@ function WeeklyOffSection() {
               onClick={() => toggle(day.iso)}
               className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
                 on
-                  ? "border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
-                  : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
+                  ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-200"
+                  : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               }`}
               title={day.long}
             >
@@ -455,7 +492,7 @@ function WeeklyOffSection() {
         <button
           disabled={saving || !dirty}
           onClick={save}
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save changes"}
         </button>

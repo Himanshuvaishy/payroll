@@ -1,8 +1,10 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useDialog } from "@/components/ui/dialog";
 import { formatIndianDate } from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
 
@@ -91,6 +93,7 @@ const SELECTABLE_KINDS: DocKind[] = [
 
 export default function DocumentsPage() {
   const { me } = useAuth();
+  const { confirm, alert } = useDialog();
   const isOwner = me?.role === "owner";
 
   const [docs, setDocs] = useState<Doc[]>([]);
@@ -168,12 +171,12 @@ export default function DocumentsPage() {
       );
 
       if (stillMissing.length === 0) {
-        setInfo(`✓ Uploaded ${KIND_LABELS[uploadedKind]}. All documents on file — thanks!`);
+        setInfo(`Uploaded ${KIND_LABELS[uploadedKind]}. All documents on file — thanks!`);
         setKind("other");
       } else {
         setKind(nextKind);
         setInfo(
-          `✓ Uploaded ${KIND_LABELS[uploadedKind]}. Next: ${KIND_LABELS[nextKind]}.`,
+          `Uploaded ${KIND_LABELS[uploadedKind]}. Next: ${KIND_LABELS[nextKind]}.`,
         );
       }
     } catch (e) {
@@ -184,50 +187,57 @@ export default function DocumentsPage() {
   }
 
   async function remove(id: number, title: string) {
-    if (!confirm(`Delete "${title}"? This cannot be undone.`)) return;
+    if (
+      !(await confirm({
+        title: `Delete "${title}"?`,
+        body: "This cannot be undone.",
+        tone: "danger",
+      }))
+    )
+      return;
     try {
       await api(`/documents/${id}`, { method: "DELETE" });
       await load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Delete failed");
+      await alert(e instanceof Error ? e.message : "Delete failed");
     }
   }
 
   if (isOwner) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         <PageHeader title="Documents" />
-        <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-6 text-sm text-amber-700 dark:text-amber-300">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-4 text-[13px] text-amber-700 dark:text-amber-300">
           Owners aren&apos;t on payroll, so there are no personal documents to upload here. To
           view employee documents, drill into an employee from{" "}
-          <a href="/admin/employees" className="text-indigo-700 dark:text-indigo-300 hover:underline">Employees</a>.
+          <a href="/admin/employees" className="text-indigo-600 dark:text-indigo-400 hover:underline">Employees</a>.
         </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Documents"
         subtitle="Upload your PAN card and Aadhaar. PDFs and images (jpg/png/webp) up to 5 MB."
       />
 
       {/* Upload form */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
         <form onSubmit={upload} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_2fr_auto] sm:items-end">
           <label className="block">
-            <span className="text-xs text-slate-600 dark:text-slate-400">Type *</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Type *</span>
             <select
               value={kind}
               onChange={(e) => setKind(e.target.value as DocKind)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               {SELECTABLE_KINDS.map((k) => {
                 const done = docs.some((d) => d.kind === k);
                 return (
                   <option key={k} value={k}>
-                    {done ? "✓ " : ""}{KIND_LABELS[k]}
+                    {done ? "Done — " : ""}{KIND_LABELS[k]}
                   </option>
                 );
               })}
@@ -235,42 +245,43 @@ export default function DocumentsPage() {
           </label>
 
           <label className="block">
-            <span className="text-xs text-slate-600 dark:text-slate-400">File *</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">File *</span>
             <input
               ref={fileRef}
               type="file"
               accept=".pdf,image/jpeg,image/png,image/webp"
               required
-              className="mt-1 block w-full cursor-pointer rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-200 file:mr-3 file:cursor-pointer file:border-0 file:bg-indigo-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100"
+              className="mt-1 block w-full cursor-pointer rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[13px] text-slate-800 dark:text-slate-200 file:mr-3 file:cursor-pointer file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:px-3 file:py-2 file:text-[13px] file:font-medium file:text-slate-700 dark:file:text-slate-200 hover:file:bg-slate-200 dark:hover:file:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             />
           </label>
 
           <button
             type="submit"
             disabled={busy}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
           >
             {busy ? "Uploading…" : "Upload"}
           </button>
         </form>
 
         {info && (
-          <div className="mt-3 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-            {info}
+          <div className="mt-3 flex items-start gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            <span>{info}</span>
           </div>
         )}
         {err && (
-          <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+          <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
             {err}
           </div>
         )}
       </section>
 
       {/* List */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-        <h2 className="mb-3 text-sm font-semibold tracking-tight">Your documents ({docs.length})</h2>
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Your documents ({docs.length})</h2>
         {docs.length === 0 ? (
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+          <p className="text-[13px] text-slate-500 dark:text-slate-400">
             Nothing uploaded yet. Pick a type, choose a file, and tap Upload.
           </p>
         ) : (
@@ -281,14 +292,14 @@ export default function DocumentsPage() {
             {docs.map((d) => (
               <li
                 key={`m-doc-${d.id}`}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 p-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                    <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-600 dark:text-slate-300">
                       {KIND_LABELS[d.kind] ?? d.kind}
                     </span>
-                    <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100 break-all" title={d.title}>
+                    <div className="mt-1 text-[13px] font-semibold text-slate-900 dark:text-slate-100 break-all" title={d.title}>
                       {d.title}
                     </div>
                   </div>
@@ -297,18 +308,18 @@ export default function DocumentsPage() {
                   <span>{prettyBytes(d.size_bytes)}</span>
                   <span>Uploaded {formatIndianDate(d.inserted_at)}</span>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 dark:border-slate-700/60 pt-2">
+                <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 dark:border-slate-800/60 pt-2">
                   <a
                     href={d.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-md bg-indigo-100 dark:bg-indigo-950 px-3 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+                    className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     View
                   </a>
                   <button
                     onClick={() => remove(d.id, d.title)}
-                    className="rounded-md bg-rose-100 dark:bg-rose-950 px-3 py-1 text-xs font-medium text-rose-700 dark:text-rose-300"
+                    className="rounded-lg border border-rose-200 dark:border-rose-900 px-3 py-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                   >
                     Delete
                   </button>
@@ -318,44 +329,44 @@ export default function DocumentsPage() {
           </ul>
 
           {/* DESKTOP — table once we have horizontal room. */}
-          <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
-            <table className="w-full text-sm min-w-[560px]">
-              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+          <div className="hidden sm:block overflow-x-auto -mx-4 px-4">
+            <table className="w-full min-w-[560px] text-[13px]">
+              <thead className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="pb-2">Type</th>
-                  <th className="pb-2">File</th>
-                  <th className="pb-2 text-right">Size</th>
-                  <th className="pb-2">Uploaded</th>
-                  <th className="pb-2 text-right">Actions</th>
+                  <th className="px-3 py-2">Type</th>
+                  <th className="px-3 py-2">File</th>
+                  <th className="px-3 py-2 text-right">Size</th>
+                  <th className="px-3 py-2">Uploaded</th>
+                  <th className="px-3 py-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {docs.map((d) => (
-                  <tr key={d.id} className="border-b border-slate-200/50">
-                    <td className="py-2">
-                      <span className="rounded-full bg-indigo-100 dark:bg-indigo-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                  <tr key={d.id} className="border-b border-slate-100 dark:border-slate-800/60 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="px-3 py-2">
+                      <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-600 dark:text-slate-300">
                         {KIND_LABELS[d.kind] ?? d.kind}
                       </span>
                     </td>
-                    <td className="py-2 font-semibold text-base max-w-[260px] truncate" title={d.title}>
+                    <td className="px-3 py-2 font-medium max-w-[260px] truncate text-slate-800 dark:text-slate-200" title={d.title}>
                       {d.title}
                     </td>
-                    <td className="py-2 text-right text-sm text-slate-600 dark:text-slate-400">{prettyBytes(d.size_bytes)}</td>
-                    <td className="py-2 text-sm text-slate-600 dark:text-slate-400">
+                    <td className="px-3 py-2 text-right text-slate-500 dark:text-slate-400">{prettyBytes(d.size_bytes)}</td>
+                    <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
                       {formatIndianDate(d.inserted_at)}
                     </td>
-                    <td className="py-2 text-right whitespace-nowrap">
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
                       <a
                         href={d.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 mr-3"
+                        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline mr-3"
                       >
                         View
                       </a>
                       <button
                         onClick={() => remove(d.id, d.title)}
-                        className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
+                        className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline"
                       >
                         Delete
                       </button>
@@ -369,7 +380,7 @@ export default function DocumentsPage() {
         )}
       </section>
 
-      <p className="text-[11px] text-slate-500">
+      <p className="text-xs text-slate-500">
         Files are stored privately on the server and served over HTTPS. Only you (and your admin)
         can view your documents.
       </p>

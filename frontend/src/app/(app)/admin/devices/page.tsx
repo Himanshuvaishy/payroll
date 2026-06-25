@@ -17,9 +17,12 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Smartphone, Plus, Check } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
+import { useDialog } from "@/components/ui/dialog";
+import { SkeletonRows } from "@/components/ui/skeleton";
 
 type Device = {
   id: number;
@@ -32,6 +35,7 @@ type Device = {
 
 export default function DevicesPage() {
   const { me, loading } = useAuth();
+  const { confirm } = useDialog();
   const router = useRouter();
   const isOwnerOrAdmin = me?.role === "owner" || me?.role === "admin";
 
@@ -114,9 +118,11 @@ export default function DevicesPage() {
 
   async function revoke(d: Device) {
     if (
-      !confirm(
-        `Revoke "${d.name}" as kiosk device? They'll no longer be able to use the kiosk screen, but their user account stays.`,
-      )
+      !(await confirm({
+        title: `Revoke "${d.name}" as kiosk device?`,
+        body: "They'll no longer be able to use the kiosk screen, but their user account stays.",
+        tone: "danger",
+      }))
     )
       return;
     setBusy(d.id);
@@ -180,12 +186,12 @@ export default function DevicesPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="📱 Kiosk Devices"
+        title="Kiosk devices"
         subtitle="Dedicated phones that show only the team-check-in screen. Each device logs in via OTP on its own phone number, then lands on a full-screen attendance grid. No admin sidebar, no other features — just attendance."
       />
 
       <div className="flex items-center justify-between gap-3">
-        <div className="text-xs text-slate-600 dark:text-slate-400">
+        <div className="text-xs text-slate-500">
           {devices.length} active device{devices.length === 1 ? "" : "s"}
         </div>
         {!showNew && (
@@ -194,36 +200,38 @@ export default function DevicesPage() {
               setShowNew(true);
               setCreatedMsg(null);
             }}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
           >
-            + Add kiosk device
+            <Plus className="h-4 w-4" strokeWidth={2} />
+            Add kiosk device
           </button>
         )}
       </div>
 
       {err && (
-        <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
 
       {createdMsg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300">
-          ✓ {createdMsg}
+        <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" strokeWidth={2} />
+          {createdMsg}
         </div>
       )}
 
       {showNew && (
         <form
           onSubmit={create}
-          className="rounded-2xl border-2 border-indigo-300 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 p-5 space-y-3"
+          className="rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-3"
         >
-          <div className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             New kiosk device
           </div>
 
           <label className="block">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
               Device label
             </span>
             <input
@@ -231,7 +239,7 @@ export default function DevicesPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Kitchen entrance phone"
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
               autoFocus
             />
             <span className="mt-0.5 block text-[10px] text-slate-500">
@@ -241,7 +249,7 @@ export default function DevicesPage() {
           </label>
 
           <label className="block">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
               Device phone number
             </span>
             <input
@@ -249,7 +257,7 @@ export default function DevicesPage() {
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+91-7355059591"
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-mono"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] font-mono focus:border-indigo-500 focus:outline-none"
             />
             <span className="mt-0.5 block text-[10px] text-slate-500">
               The SIM number on the kiosk phone. This is where the OTP
@@ -273,7 +281,7 @@ export default function DevicesPage() {
             <button
               type="submit"
               disabled={busy === "new"}
-              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+              className="rounded-lg bg-indigo-600 px-4 py-1.5 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               {busy === "new" ? "Creating…" : "Create device"}
             </button>
@@ -282,10 +290,10 @@ export default function DevicesPage() {
       )}
 
       {listLoading ? (
-        <div className="text-sm text-slate-500">Loading…</div>
+        <SkeletonRows rows={4} />
       ) : devices.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-          No kiosk devices yet. Click &quot;+ Add kiosk device&quot; to create
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-[13px] text-slate-500">
+          No kiosk devices yet. Click &quot;Add kiosk device&quot; to create
           one.
         </div>
       ) : (
@@ -295,7 +303,7 @@ export default function DevicesPage() {
             return (
               <div
                 key={d.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4"
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
               >
                 {isEditing ? (
                   // Inline rename mode — replaces the name row with an
@@ -321,10 +329,10 @@ export default function DevicesPage() {
                       }}
                       autoFocus
                       placeholder="Device label"
-                      className="w-full rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm font-semibold"
+                      className="w-full rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] font-semibold focus:border-indigo-500 focus:outline-none"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
                         <span className="font-mono">{d.phone || "—"}</span>
                         <span>·</span>
                         <span>Added {new Date(d.created_at).toLocaleDateString()}</span>
@@ -340,7 +348,7 @@ export default function DevicesPage() {
                         <button
                           onClick={() => void saveEdit(d)}
                           disabled={busy === d.id || !editName.trim()}
-                          className="rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
+                          className="rounded-md bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
                         >
                           {busy === d.id ? "Saving…" : "Save"}
                         </button>
@@ -350,10 +358,11 @@ export default function DevicesPage() {
                 ) : (
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        📱 {d.name}
+                      <h3 className="inline-flex max-w-full items-center gap-1.5 text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+                        <Smartphone className="h-4 w-4 shrink-0 text-slate-400" strokeWidth={2} />
+                        <span className="truncate">{d.name}</span>
                       </h3>
-                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
                         <span className="font-mono">{d.phone || "—"}</span>
                         <span>·</span>
                         <span>Added {new Date(d.created_at).toLocaleDateString()}</span>
@@ -384,8 +393,8 @@ export default function DevicesPage() {
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 p-4 text-xs text-slate-600 dark:text-slate-400 space-y-2">
-        <div className="font-semibold text-slate-700 dark:text-slate-300">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-4 text-xs text-slate-600 dark:text-slate-400 space-y-2">
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           How it works
         </div>
         <ol className="list-decimal pl-5 space-y-1">

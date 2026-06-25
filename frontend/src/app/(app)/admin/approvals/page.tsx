@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { CheckCircle2, AlertTriangle } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
+import { useDialog } from "@/components/ui/dialog";
 
 type Common = {
   id: number;
@@ -115,6 +117,7 @@ function formatPendingMs(ms: number): string {
 
 export default function ApprovalsPage() {
   const { me } = useAuth();
+  const { alert, prompt } = useDialog();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
 
   const [items, setItems] = useState<Approval[]>([]);
@@ -148,7 +151,11 @@ export default function ApprovalsPage() {
       });
       await load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Action failed");
+      await alert({
+        title: "Action failed",
+        body: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
     } finally {
       setBusyId(null);
     }
@@ -167,7 +174,11 @@ export default function ApprovalsPage() {
       });
       await load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Action failed");
+      await alert({
+        title: "Action failed",
+        body: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
     } finally {
       setBusyId(null);
     }
@@ -181,8 +192,14 @@ export default function ApprovalsPage() {
     setBusyId(key);
     try {
       if (action === "reject") {
-        const reason = window.prompt("Reject reason?") || "";
-        if (!reason) {
+        const reason = await prompt({
+          title: "Reject claim",
+          label: "Reason",
+          multiline: true,
+          required: true,
+        });
+        // null => admin cancelled the dialog; abort without rejecting.
+        if (reason === null) {
           setBusyId(null);
           return;
         }
@@ -198,7 +215,11 @@ export default function ApprovalsPage() {
       }
       await load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Action failed");
+      await alert({
+        title: "Action failed",
+        body: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
     } finally {
       setBusyId(null);
     }
@@ -207,7 +228,7 @@ export default function ApprovalsPage() {
   if (!me) return null;
   if (!isAdmin) {
     return (
-      <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-5 text-sm text-rose-700 dark:text-rose-300">
+      <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 p-4 text-[13px] text-rose-700 dark:text-rose-300">
         Admin access only.
       </div>
     );
@@ -225,26 +246,17 @@ export default function ApprovalsPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        {/* Page header — gradient accent bar matches /dashboard and
-            /attendance so navigating between admin pages doesn't feel
-            visually jarring. */}
-        <div className="flex items-start gap-3 min-w-0">
-          <span
-            aria-hidden
-            className="mt-1.5 hidden h-6 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-300 sm:block"
-          />
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-              Approvals queue
-            </h1>
-            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-              Everything that needs your decision — leaves, late check-ins, reimbursements — in one place.
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            Approvals queue
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+            Everything that needs your decision — leaves, late check-ins, reimbursements — in one place.
+          </p>
         </div>
-        <div className="rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1 text-xs text-slate-600 dark:text-slate-400 shrink-0">
+        <div className="shrink-0 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-500">
           <span className="font-semibold text-slate-900 dark:text-slate-100">
             {items.length}
           </span>{" "}
@@ -255,12 +267,12 @@ export default function ApprovalsPage() {
       {loading ? (
         <ApprovalsSkeleton />
       ) : items.length === 0 ? (
-        <section className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-10 text-center shadow-sm">
-          <div className="text-5xl">🎉</div>
-          <div className="mt-3 text-base font-semibold text-emerald-800 dark:text-emerald-200">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center">
+          <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-500" strokeWidth={2} />
+          <div className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
             All caught up
           </div>
-          <p className="mt-1 text-sm text-emerald-700 dark:text-emerald-300">
+          <p className="mt-1 text-[13px] text-slate-500">
             Nothing waiting on you right now. Take a breath.
           </p>
         </section>
@@ -279,7 +291,7 @@ export default function ApprovalsPage() {
               the visual difference is the red border + 🚨 pill. */}
           {emergencyLeaves.length > 0 && (
             <Section
-              title="🚨 Emergency leaves"
+              title="Emergency leaves"
               count={emergencyLeaves.length}
               tone="rose"
             >
@@ -291,11 +303,13 @@ export default function ApprovalsPage() {
                     submittedAt={l.submitted_at}
                     primary={
                       <>
-                        <Badge tone="rose">🚨 URGENT</Badge>
-                        <span className="font-semibold text-base text-slate-900 dark:text-slate-100">
+                        <Badge tone="rose">
+                          <AlertTriangle className="h-3 w-3" strokeWidth={2} /> Urgent
+                        </Badge>
+                        <span className="font-semibold text-[13px] text-slate-900 dark:text-slate-100">
                           {l.employee.name || l.employee.employee_code}
                         </span>
-                        <span className="text-sm text-slate-600 dark:text-slate-400 font-mono">
+                        <span className="text-xs text-slate-500 font-mono">
                           {l.employee.employee_code}
                         </span>
                       </>
@@ -354,10 +368,10 @@ export default function ApprovalsPage() {
                     primary={
                       <>
                         <Badge tone="indigo">Leave</Badge>
-                        <span className="font-semibold text-base text-slate-900 dark:text-slate-100">
+                        <span className="font-semibold text-[13px] text-slate-900 dark:text-slate-100">
                           {l.employee.name || l.employee.employee_code}
                         </span>
-                        <span className="text-sm text-slate-600 dark:text-slate-400 font-mono">
+                        <span className="text-xs text-slate-500 font-mono">
                           {l.employee.employee_code}
                         </span>
                       </>
@@ -413,10 +427,10 @@ export default function ApprovalsPage() {
                     primary={
                       <>
                         <Badge tone="amber">Late check-in</Badge>
-                        <span className="font-semibold text-base text-slate-900 dark:text-slate-100">
+                        <span className="font-semibold text-[13px] text-slate-900 dark:text-slate-100">
                           {l.employee.name || l.employee.employee_code}
                         </span>
-                        <span className="text-sm text-slate-600 dark:text-slate-400 font-mono">
+                        <span className="text-xs text-slate-500 font-mono">
                           {l.employee.employee_code}
                         </span>
                       </>
@@ -475,10 +489,10 @@ export default function ApprovalsPage() {
                     primary={
                       <>
                         <Badge tone="emerald">Reimbursement</Badge>
-                        <span className="font-semibold text-base text-slate-900 dark:text-slate-100">
+                        <span className="font-semibold text-[13px] text-slate-900 dark:text-slate-100">
                           {c.employee.name || c.employee.employee_code}
                         </span>
-                        <span className="text-sm text-slate-600 dark:text-slate-400 font-mono">
+                        <span className="text-xs text-slate-500 font-mono">
                           {c.employee.employee_code}
                         </span>
                       </>
@@ -489,7 +503,7 @@ export default function ApprovalsPage() {
                         <span>·</span>
                         <span>{formatIndianDate(c.expense_date)}</span>
                         <span>·</span>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                           ₹{inr(c.amount)}
                         </span>
                       </>
@@ -498,7 +512,7 @@ export default function ApprovalsPage() {
                     extraLink={
                       <Link
                         href="/reimbursements"
-                        className="text-[11px] text-slate-500 hover:text-slate-700"
+                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
                       >
                         Open details →
                       </Link>
@@ -549,7 +563,7 @@ function SummaryStrip({
   const showEmergency = emergencyLeaves > 0;
   return (
     <div className={`grid gap-3 ${showEmergency ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3"}`}>
-      {showEmergency && <Tile label="🚨 Emergency" value={emergencyLeaves} tone="rose" />}
+      {showEmergency && <Tile label="Emergency" value={emergencyLeaves} tone="rose" />}
       <Tile label="Leaves" value={leaves} tone="indigo" />
       <Tile label="Late check-ins" value={lateCheckIns} tone="amber" />
       <Tile label="Reimbursements" value={reimbursements} tone="emerald" />
@@ -566,18 +580,19 @@ function Tile({
   value: number;
   tone: "indigo" | "amber" | "emerald" | "rose";
 }) {
-  const palette = {
-    indigo: "border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300",
-    amber: "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
-    emerald: "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
-    rose: "border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300",
+  const dot = {
+    indigo: "bg-indigo-500",
+    amber: "bg-amber-500",
+    emerald: "bg-emerald-500",
+    rose: "bg-rose-500",
   }[tone];
   return (
-    <div className={`rounded-xl border ${palette} p-4`}>
-      <div className="text-[11px] uppercase tracking-wider opacity-80">
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden />
         {label}
       </div>
-      <div className="mt-1 text-2xl font-semibold">{value}</div>
+      <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">{value}</div>
     </div>
   );
 }
@@ -607,17 +622,17 @@ function Section({
   children: React.ReactNode;
 }) {
   const borderColor = {
-    indigo: "border-indigo-200 dark:border-indigo-900",
-    amber: "border-amber-200 dark:border-amber-800",
-    emerald: "border-emerald-200 dark:border-emerald-800",
-    // Rose for the emergency-leaves section — a thicker visual cue
+    indigo: "border-slate-200 dark:border-slate-800",
+    amber: "border-slate-200 dark:border-slate-800",
+    emerald: "border-slate-200 dark:border-slate-800",
+    // Rose for the emergency-leaves section — a coloured hairline cue
     // so the admin reads "urgent" before reading the heading.
-    rose: "border-2 border-rose-300 dark:border-rose-800",
+    rose: "border-rose-300 dark:border-rose-900",
   }[tone];
   return (
-    <section className={`rounded-2xl border ${borderColor} bg-white dark:bg-slate-800 p-5`}>
+    <section className={`rounded-xl border ${borderColor} bg-white dark:bg-slate-900 p-4`}>
       <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h2>
         <span className="text-xs text-slate-500">{count} pending</span>
       </div>
       {children}
@@ -650,21 +665,21 @@ function ApprovalRow({
   const overdue = pendingMs >= overdueThresholdHours * 3600_000;
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-4 text-base sm:flex-row sm:items-center sm:justify-between">
+    <li className="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           {primary}
           {overdue && (
-            <span className="rounded-full bg-rose-100 dark:bg-rose-950 px-2 py-0.5 text-[11px] uppercase tracking-wider text-rose-700 dark:text-rose-300">
-              overdue
+            <span className="rounded-md bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+              Overdue
             </span>
           )}
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm text-slate-700 dark:text-slate-300">
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-600 dark:text-slate-300">
           {detail}
         </div>
         {secondary && (
-          <div className="mt-1.5 truncate text-sm text-slate-700 dark:text-slate-300">{secondary}</div>
+          <div className="mt-1.5 truncate text-[13px] text-slate-600 dark:text-slate-300">{secondary}</div>
         )}
         {/* Applied-at + pending duration. Shown on EVERY row so admins
             see when the request was filed and how long it's been
@@ -692,14 +707,14 @@ function Badge({
   children: React.ReactNode;
 }) {
   const palette = {
-    indigo: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
-    amber: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
-    emerald: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
-    rose: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 font-bold",
+    indigo: "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300",
+    amber: "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
+    emerald: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
+    rose: "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300",
   }[tone];
   return (
     <span
-      className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${palette}`}
+      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ${palette}`}
     >
       {children}
     </span>
@@ -718,15 +733,15 @@ function ActionButton({
   children: React.ReactNode;
 }) {
   const palette = {
-    emerald: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200",
-    amber: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 hover:bg-amber-200",
-    rose: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 hover:bg-rose-200",
+    emerald: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60",
+    amber: "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/60",
+    rose: "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60",
   }[tone];
   return (
     <button
       disabled={busy}
       onClick={onClick}
-      className={`rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${palette}`}
+      className={`rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${palette}`}
     >
       {children}
     </button>
@@ -740,33 +755,33 @@ function ActionButton({
  */
 function ApprovalsSkeleton() {
   return (
-    <div className="space-y-6 animate-pulse">
+    <div className="space-y-5 animate-pulse">
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
           >
-            <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-700" />
-            <div className="mt-2 h-6 w-10 rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-800" />
+            <div className="mt-2 h-6 w-10 rounded bg-slate-200 dark:bg-slate-800" />
           </div>
         ))}
       </div>
       {[0, 1].map((i) => (
         <div
           key={i}
-          className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5"
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
         >
-          <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-700" />
+          <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800" />
           <div className="mt-4 space-y-3">
             {[0, 1].map((j) => (
-              <div key={j} className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-4">
-                <div className="h-8 w-8 rounded-full bg-slate-200 dark:bg-slate-700" />
+              <div key={j} className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
+                <div className="h-8 w-8 rounded-full bg-slate-200 dark:bg-slate-800" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-3 w-1/3 rounded bg-slate-200 dark:bg-slate-700" />
-                  <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-slate-700" />
+                  <div className="h-3 w-1/3 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
                 </div>
-                <div className="h-7 w-16 rounded-md bg-slate-200 dark:bg-slate-700" />
+                <div className="h-7 w-16 rounded-md bg-slate-200 dark:bg-slate-800" />
               </div>
             ))}
           </div>

@@ -253,6 +253,10 @@ defmodule ThnWeb.Employer.ImportController do
     digits = String.replace(raw, ~r/\D/, "")
 
     cond do
+      # Blank phone allowed for manual no-resume adds (walk-ins): mint a
+      # synthetic +910... placeholder (same as the resume path) so DB
+      # constraints hold; talent-pool detail flags it as needs-phone.
+      digits == "" -> {:ok, elem(resolve_phone(%{phone: nil}), 0)}
       String.match?(digits, ~r/^[6-9]\d{9}$/) -> {:ok, "+91" <> digits}
       String.match?(digits, ~r/^91[6-9]\d{9}$/) -> {:ok, "+" <> digits}
       String.match?(digits, ~r/^0[6-9]\d{9}$/) -> {:ok, "+91" <> String.slice(digits, 1, 10)}
@@ -260,7 +264,7 @@ defmodule ThnWeb.Employer.ImportController do
     end
   end
 
-  defp normalize_manual_phone(_), do: {:error, :invalid_phone}
+  defp normalize_manual_phone(_), do: {:ok, elem(resolve_phone(%{phone: nil}), 0)}
 
   # Profile upsert for manual entries: no resume file, so preserve any
   # resume_url already on the profile (the person may have been resume-

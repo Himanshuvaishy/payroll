@@ -365,7 +365,7 @@ function TalentPoolInner() {
         <>
         {/* Desktop ≥md: table. Mobile gets the card list below — same
             data + actions, vertical stack, no horizontal scroll. */}
-        <div className="hidden md:block overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+        <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 dark:bg-slate-800 text-left text-xs uppercase tracking-wider text-slate-500">
               <tr>
@@ -450,13 +450,6 @@ function TalentPoolInner() {
                       >
                         <span>🗑️</span> Delete
                       </button>
-                      <Link
-                        href={`/ats/employer/talent-pool/${r.id}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white transition"
-                      >
-                        Open →
-                      </Link>
                     </div>
                   </td>
                 </tr>
@@ -528,13 +521,6 @@ function TalentPoolInner() {
                 >
                   <span>🗑️</span> Delete
                 </button>
-                <Link
-                  href={`/ats/employer/talent-pool/${r.id}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white transition"
-                >
-                  Open →
-                </Link>
               </div>
             </li>
           ))}

@@ -15,12 +15,15 @@
  * See backend/lib/payroll/kiosk.ex for the design rationale.
  */
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Plus, Check, Smartphone } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
+import { useDialog, useModalA11y } from "@/components/ui/dialog";
+import { SkeletonRows } from "@/components/ui/skeleton";
 
 type KioskToken = {
   id: number;
@@ -35,6 +38,7 @@ type KioskToken = {
 
 export default function KioskAdminPage() {
   const { me, loading } = useAuth();
+  const { confirm } = useDialog();
   const router = useRouter();
 
   const isOwnerOrAdmin = me?.role === "owner" || me?.role === "admin";
@@ -97,7 +101,14 @@ export default function KioskAdminPage() {
   }
 
   async function revoke(t: KioskToken) {
-    if (!confirm(`Revoke "${t.label}"? The kiosk will stop working immediately.`)) return;
+    if (
+      !(await confirm({
+        title: `Revoke "${t.label}"?`,
+        body: "The kiosk will stop working immediately.",
+        tone: "danger",
+      }))
+    )
+      return;
     setBusyId(t.id);
     try {
       await api(`/admin/kiosks/${t.id}`, { method: "DELETE" });
@@ -128,7 +139,7 @@ export default function KioskAdminPage() {
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-slate-600 dark:text-slate-400">
+        <div className="text-xs text-slate-500">
           {activeTokens.length} active kiosk{activeTokens.length === 1 ? "" : "s"}
           {revokedTokens.length > 0 && (
             <span className="ml-2">· {revokedTokens.length} revoked</span>
@@ -137,9 +148,10 @@ export default function KioskAdminPage() {
         {!showNew && (
           <button
             onClick={() => setShowNew(true)}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
           >
-            + Generate kiosk token
+            <Plus className="h-4 w-4" strokeWidth={2} />
+            Generate kiosk token
           </button>
         )}
       </div>
@@ -153,13 +165,13 @@ export default function KioskAdminPage() {
       {showNew && (
         <form
           onSubmit={create}
-          className="rounded-2xl border-2 border-indigo-300 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 p-5 space-y-3"
+          className="rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-3"
         >
-          <div className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             New kiosk device
           </div>
           <label className="block">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-600 dark:text-slate-400">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Label
             </span>
             <input
@@ -168,10 +180,10 @@ export default function KioskAdminPage() {
               onChange={(e) => setNewLabel(e.target.value)}
               placeholder="e.g. Kitchen entrance"
               maxLength={80}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
               autoFocus
             />
-            <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+            <span className="mt-0.5 block text-xs text-slate-500">
               Helps you recognise this kiosk later (e.g. &quot;Kitchen entrance&quot;,
               &quot;Office reception&quot;).
             </span>
@@ -183,7 +195,7 @@ export default function KioskAdminPage() {
                 setShowNew(false);
                 setNewLabel("");
               }}
-              className="text-xs text-slate-600 dark:text-slate-400 hover:underline"
+              className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
               disabled={busyId === "new"}
             >
               Cancel
@@ -191,7 +203,7 @@ export default function KioskAdminPage() {
             <button
               type="submit"
               disabled={busyId === "new"}
-              className="rounded-lg bg-indigo-500 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               {busyId === "new" ? "Generating…" : "Generate"}
             </button>
@@ -202,52 +214,17 @@ export default function KioskAdminPage() {
       {/* One-time token reveal modal — admin must copy it now; we never
           show it again (only the first-8-char preview). */}
       {justCreated?.token && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm px-4"
-          onClick={() => setJustCreated(null)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl border-2 border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-800 p-6 space-y-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="text-base font-semibold text-emerald-700 dark:text-emerald-300">
-              ✓ Kiosk &quot;{justCreated.label}&quot; created
-            </div>
-            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-              Copy this token and paste it into the kiosk device&apos;s mobile app
-              (Settings → Kiosk Mode → Paste token). <strong>You will not be able
-              to see this token again</strong> — only the first 8 characters are
-              shown in the list below. If you lose it, revoke this kiosk and
-              generate a new one.
-            </p>
-            <div className="rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 p-3 font-mono text-xs break-all select-all">
-              {justCreated.token}
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => {
-                  void navigator.clipboard.writeText(justCreated.token || "");
-                }}
-                className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-700"
-              >
-                Copy to clipboard
-              </button>
-              <button
-                onClick={() => setJustCreated(null)}
-                className="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-400"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
+        <TokenRevealModal
+          token={justCreated}
+          onClose={() => setJustCreated(null)}
+        />
       )}
 
       {loadingList ? (
-        <div className="text-sm text-slate-500">Loading…</div>
+        <SkeletonRows rows={4} />
       ) : tokens.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-          No kiosk devices set up yet. Click &quot;+ Generate kiosk token&quot;
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-[13px] text-slate-500">
+          No kiosk devices set up yet. Click &quot;Generate kiosk token&quot;
           above to create one.
         </div>
       ) : (
@@ -257,18 +234,19 @@ export default function KioskAdminPage() {
               key={t.id}
               className={`rounded-xl border p-4 ${
                 t.active
-                  ? "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
-                  : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 opacity-60"
+                  ? "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+                  : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 opacity-60"
               }`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2 flex-wrap">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      📱 {t.label}
+                    <h3 className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <Smartphone className="h-4 w-4 text-slate-400" strokeWidth={2} />
+                      {t.label}
                     </h3>
                     {!t.active && (
-                      <span className="rounded-full bg-rose-100 dark:bg-rose-950/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                      <span className="rounded-md bg-rose-100 dark:bg-rose-950/40 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
                         revoked
                       </span>
                     )}
@@ -308,8 +286,8 @@ export default function KioskAdminPage() {
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 p-4 text-xs text-slate-600 dark:text-slate-400 space-y-2">
-        <div className="font-semibold text-slate-700 dark:text-slate-300">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-4 text-xs text-slate-500 space-y-2">
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           How Kiosk Mode works
         </div>
         <ol className="list-decimal pl-5 space-y-1">
@@ -328,6 +306,91 @@ export default function KioskAdminPage() {
             (late stamp, auto-shift detection, snapshot SMS, auto-checkout).
           </li>
         </ol>
+      </div>
+    </div>
+  );
+}
+
+// One-time token reveal modal. The plaintext token is shown exactly
+// ONCE — so this modal is deliberately stricter than the shared Modal:
+//
+//   * Backdrop clicks do NOT dismiss it. A stray click outside the
+//     panel must not throw away a token the admin can never see again;
+//     only the explicit "Done" button (or Esc) closes it.
+//   * useModalA11y gives Esc-to-close + focus-trap + body-scroll-lock
+//     and restores focus to the trigger on unmount.
+//
+// The Copy button flips to a "Copied" + Check state for ~1.5s so the
+// admin gets clear confirmation the token reached their clipboard.
+function TokenRevealModal({
+  token,
+  onClose,
+}: {
+  token: KioskToken;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState(false);
+  useModalA11y(ref, { open: true, onClose });
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(token.token || "");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard may be blocked (insecure context) — the token is
+         still selectable in the box above, so fail silently. */
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm px-4">
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-lg rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-xl"
+      >
+        <div className="inline-flex items-center gap-1.5 text-base font-semibold text-emerald-700 dark:text-emerald-300">
+          <Check className="h-4 w-4" strokeWidth={2} />
+          Kiosk &quot;{token.label}&quot; created
+        </div>
+        <p className="text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed">
+          Copy this token and paste it into the kiosk device&apos;s mobile app
+          (Settings → Kiosk Mode → Paste token). <strong>You will not be able
+          to see this token again</strong> — only the first 8 characters are
+          shown in the list below. If you lose it, revoke this kiosk and
+          generate a new one.
+        </p>
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 p-3 font-mono text-xs break-all select-all">
+          {token.token}
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={copy}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+              copied
+                ? "border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+                : "border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+            }`}
+          >
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                Copied
+              </>
+            ) : (
+              "Copy to clipboard"
+            )}
+          </button>
+          <button
+            onClick={onClose}
+            className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
+          >
+            Done
+          </button>
+        </div>
       </div>
     </div>
   );

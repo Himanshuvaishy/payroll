@@ -32,6 +32,9 @@ const TEMPLATES: Record<string, string> = {
   applied:
     "Hello {name}, thank you for applying for the {job} role at The Salad House. We have received your application and will review your profile carefully. We'll be in touch with the next steps shortly.",
 
+  contacted:
+    "Hello {name}, this is regarding your application for the {job} role at The Salad House. We'd like to connect for a quick chat — could you share a convenient time to talk?",
+
   shortlisted:
     "Hello {name}, great news — you have been shortlisted for the {job} role at The Salad House. We'd like to invite you for a trial day at our kitchen. Could you share your availability this week?",
 

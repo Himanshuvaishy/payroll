@@ -20,8 +20,10 @@ defmodule Thn.Applications.Application do
   # rows; the UI surfaces the new labels but the DB still accepts
   # the legacy values so validate_inclusion passes on old data.
   # `withdrawn` stays as the soft-delete state.
+  # `contacted` (2026-06-18) — HR reached out (call / WhatsApp) but the
+  # candidate isn't shortlisted yet; sits between applied and shortlisted.
   @statuses ~w(
-    applied shortlisted trial_scheduled offered accepted hired joined
+    applied contacted shortlisted trial_scheduled offered accepted hired joined
     rejected no_show_for_trial rejected_post_trial on_hold
     withdrawn interview no_show
   )

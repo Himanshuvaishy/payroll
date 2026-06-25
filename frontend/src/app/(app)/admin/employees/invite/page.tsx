@@ -3,6 +3,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  Check,
+  Mail,
+  Phone,
+  User,
+} from "lucide-react";
 import { api, type Department } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
@@ -237,13 +246,13 @@ export default function InviteWizardPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-xl">
+    <div className="space-y-4 max-w-xl">
       <div className="flex items-center justify-between">
         <Link
           href="/admin/employees"
-          className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
+          className="inline-flex items-center gap-1 text-[13px] text-slate-500 hover:text-indigo-600"
         >
-          ← Back to employees
+          <ArrowLeft className="h-4 w-4" strokeWidth={2} /> Back to employees
         </Link>
         <span className="text-xs text-slate-500">
           Step {step + 1} of {STEPS.length}
@@ -262,14 +271,14 @@ export default function InviteWizardPage() {
             <div
               className={`h-1.5 rounded-full transition-colors ${
                 i < step
-                  ? "bg-indigo-500"
+                  ? "bg-indigo-600"
                   : i === step
                     ? "bg-indigo-400"
-                    : "bg-slate-200 dark:bg-slate-700"
+                    : "bg-slate-200 dark:bg-slate-800"
               }`}
             />
             <div
-              className={`mt-1 text-[10px] ${
+              className={`mt-1 text-xs ${
                 i === step ? "text-indigo-700 dark:text-indigo-300 font-medium" : "text-slate-500"
               }`}
             >
@@ -281,25 +290,25 @@ export default function InviteWizardPage() {
 
       {/* Summary chips of completed steps */}
       {step > 0 && (
-        <div className="flex flex-wrap gap-2 text-[11px] text-slate-600 dark:text-slate-400">
-          {step > 0 && s.phone && <Chip label={`📱 ${s.phone}`} />}
-          {step > 0 && s.email && <Chip label={`✉️ ${s.email}`} />}
-          {step > 1 && <Chip label={`👤 ${s.name}`} />}
-          {step > 2 && <Chip label={`${s.role} · ${s.shift}`} />}
-          {step > 3 && <Chip label={`#${s.employee_code || "auto"}`} />}
-          {step > 4 && <Chip label={`📅 ${formatIndianDate(s.date_of_joining)}`} />}
+        <div className="flex flex-wrap gap-2 text-xs text-slate-600 dark:text-slate-400">
+          {step > 0 && s.phone && <Chip Icon={Phone}>{s.phone}</Chip>}
+          {step > 0 && s.email && <Chip Icon={Mail}>{s.email}</Chip>}
+          {step > 1 && <Chip Icon={User}>{s.name}</Chip>}
+          {step > 2 && <Chip>{s.role} · {s.shift}</Chip>}
+          {step > 3 && <Chip>#{s.employee_code || "auto"}</Chip>}
+          {step > 4 && <Chip Icon={Calendar}>{formatIndianDate(s.date_of_joining)}</Chip>}
         </div>
       )}
 
       {/* Step body */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 sm:p-6">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
         {step === 0 && (
           <StepBlock
             title="How should we reach them?"
             desc="Enter a phone number, an email, or both. The invite link will be sent via SMS, email, or both — whichever you provide. At least one is required."
           >
             <label className="block">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Phone</span>
+              <span className="text-xs font-medium text-slate-500">Phone</span>
               <input
                 autoFocus
                 type="tel"
@@ -308,19 +317,19 @@ export default function InviteWizardPage() {
                 placeholder="98XXXXXXXX  or  +91 98XXXXXXXX"
                 className={`mt-1 ${inputCls}`}
               />
-              <span className="mt-1 block text-[11px] text-slate-500">
+              <span className="mt-1 block text-xs text-slate-500">
                 Indian 10-digit numbers auto-prefix with +91.
               </span>
             </label>
 
-            <div className="my-4 flex items-center gap-3 text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+            <div className="my-4 flex items-center gap-3 text-xs uppercase tracking-wide text-slate-400">
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
               and / or
-              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
             </div>
 
             <label className="block">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Email</span>
+              <span className="text-xs font-medium text-slate-500">Email</span>
               <input
                 type="email"
                 value={s.email}
@@ -328,7 +337,7 @@ export default function InviteWizardPage() {
                 placeholder="name@company.com"
                 className={`mt-1 ${inputCls}`}
               />
-              <span className="mt-1 block text-[11px] text-slate-500">
+              <span className="mt-1 block text-xs text-slate-500">
                 Useful for payslip delivery and password recovery later.
               </span>
             </label>
@@ -369,7 +378,7 @@ export default function InviteWizardPage() {
               />
               <div>
                 <label className="block">
-                  <span className="text-xs text-slate-600 dark:text-slate-400">Shift</span>
+                  <span className="text-xs font-medium text-slate-500">Shift</span>
                   <select
                     value={s.shift}
                     onChange={(e) => {
@@ -414,7 +423,7 @@ export default function InviteWizardPage() {
 
                 {creatingShift && (
                   <div className="mt-2 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50/60 dark:bg-indigo-950/30 p-3 space-y-2">
-                    <div className="text-[11px] uppercase tracking-wider text-indigo-700 dark:text-indigo-300 font-semibold">
+                    <div className="text-xs uppercase tracking-wide text-indigo-700 dark:text-indigo-300 font-semibold">
                       New custom shift
                     </div>
                     <input
@@ -426,7 +435,7 @@ export default function InviteWizardPage() {
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <label className="block">
-                        <span className="text-[10px] text-slate-600 dark:text-slate-400">
+                        <span className="text-xs text-slate-500">
                           Start
                         </span>
                         <input
@@ -437,7 +446,7 @@ export default function InviteWizardPage() {
                         />
                       </label>
                       <label className="block">
-                        <span className="text-[10px] text-slate-600 dark:text-slate-400">
+                        <span className="text-xs text-slate-500">
                           End
                         </span>
                         <input
@@ -449,7 +458,7 @@ export default function InviteWizardPage() {
                       </label>
                     </div>
                     {createShiftErr && (
-                      <div className="text-[11px] text-rose-600 dark:text-rose-300">
+                      <div className="text-xs text-rose-600 dark:text-rose-300">
                         {createShiftErr}
                       </div>
                     )}
@@ -458,7 +467,7 @@ export default function InviteWizardPage() {
                         type="button"
                         disabled={creatingShiftBusy}
                         onClick={() => void createShiftInline()}
-                        className="text-xs rounded-md bg-indigo-500 hover:bg-indigo-400 text-white px-3 py-1.5 font-medium disabled:opacity-60"
+                        className="rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 text-xs font-medium disabled:opacity-60"
                       >
                         {creatingShiftBusy ? "Saving…" : "Save shift"}
                       </button>
@@ -473,7 +482,7 @@ export default function InviteWizardPage() {
                             setS({ ...s, shift: shifts[0]?.code || "morning" });
                           }
                         }}
-                        className="text-xs text-slate-500 dark:text-slate-400 hover:underline"
+                        className="text-xs text-slate-500 hover:underline"
                       >
                         Cancel
                       </button>
@@ -484,7 +493,7 @@ export default function InviteWizardPage() {
             </div>
             <div className="mt-3 space-y-2">
               <label className="block">
-                <span className="text-xs text-slate-600 dark:text-slate-400">Team (optional)</span>
+                <span className="text-xs font-medium text-slate-500">Team (optional)</span>
                 <select
                   value={s.department_id === "" ? "" : String(s.department_id)}
                   onChange={(e) =>
@@ -522,7 +531,7 @@ export default function InviteWizardPage() {
                 </button>
               ) : (
                 <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/30 p-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
                     New team
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -537,13 +546,13 @@ export default function InviteWizardPage() {
                         }
                       }}
                       placeholder="e.g. Front desk"
-                      className="flex-1 min-w-[180px] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                      className="flex-1 min-w-[180px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
                     />
                     <button
                       type="button"
                       disabled={creatingBusy || !newTeamName.trim()}
                       onClick={() => void createTeamInline()}
-                      className="rounded-lg bg-indigo-500 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+                      className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
                     >
                       {creatingBusy ? "Saving…" : "Create"}
                     </button>
@@ -555,13 +564,13 @@ export default function InviteWizardPage() {
                         setNewTeamName("");
                         setCreateErr(null);
                       }}
-                      className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
+                      className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 disabled:opacity-50"
                     >
                       Cancel
                     </button>
                   </div>
                   {createErr && (
-                    <div className="mt-2 rounded-md border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-2 py-1 text-[11px] text-rose-700 dark:text-rose-300">
+                    <div className="mt-2 rounded-md border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-2 py-1 text-xs text-rose-700 dark:text-rose-300">
                       {createErr}
                     </div>
                   )}
@@ -569,7 +578,7 @@ export default function InviteWizardPage() {
               )}
 
               {teams.length === 0 && !creatingTeam && (
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   No teams set up yet — create one above, or{" "}
                   <Link
                     href="/admin/teams"
@@ -618,8 +627,8 @@ export default function InviteWizardPage() {
             title="Review and send"
             desc="Double-check the details. Invitation link expires in 7 days."
           >
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-4">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Summary
               </div>
               <ReviewRow label="Name" value={s.name} />
@@ -638,7 +647,7 @@ export default function InviteWizardPage() {
               <ReviewRow label="Joining" value={formatIndianDate(s.date_of_joining)} />
             </div>
 
-            <div className="mt-4 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-2 text-[11px] text-indigo-700 dark:text-indigo-300">
+            <div className="mt-4 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-2 text-xs text-indigo-700 dark:text-indigo-300">
               {s.phone && s.email && "Invite will be sent via both SMS and email."}
               {s.phone && !s.email && "Invite will be sent via SMS."}
               {!s.phone && s.email && "Invite will be sent via email."}
@@ -647,37 +656,38 @@ export default function InviteWizardPage() {
         )}
 
         {err && (
-          <div className="mt-4 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
+          <div className="mt-4 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-[13px] text-rose-700 dark:text-rose-300">
             {err}
           </div>
         )}
 
-        <div className="mt-6 flex gap-3">
+        <div className="mt-6 flex gap-2">
           {step > 0 && (
             <button
               type="button"
               onClick={back}
-              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
-              ← Back
+              <ArrowLeft className="h-4 w-4" strokeWidth={2} /> Back
             </button>
           )}
           {step < STEPS.length - 1 ? (
             <button
               type="button"
               onClick={next}
-              className="flex-1 rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
             >
-              Next →
+              Next <ArrowRight className="h-4 w-4" strokeWidth={2} />
             </button>
           ) : (
             <button
               type="button"
               onClick={send}
               disabled={busy}
-              className="flex-1 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-60"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
             >
-              {busy ? "Sending…" : "✓ Send invitation"}
+              <Check className="h-4 w-4" strokeWidth={2} />
+              {busy ? "Sending…" : "Send invitation"}
             </button>
           )}
         </div>
@@ -687,7 +697,7 @@ export default function InviteWizardPage() {
 }
 
 const inputCls =
-  "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-4 py-3 text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200";
+  "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none";
 
 // "09:15" / "15:00" → "9:15 AM" / "3 PM". Keeps the dropdown label
 // short on small screens. Anything we can't parse is passed through
@@ -714,20 +724,29 @@ function StepBlock({
 }) {
   return (
     <div>
-      <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
-      <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{desc}</p>
+      <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">{title}</h2>
+      <p className="mt-1 text-[13px] text-slate-500">{desc}</p>
       <div className="mt-4">{children}</div>
     </div>
   );
 }
 
-function Chip({ label }: { label: string }) {
+function Chip({
+  Icon,
+  children,
+}: {
+  Icon?: LucideIconType;
+  children: ReactNode;
+}) {
   return (
-    <span className="rounded-full bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-700 px-2.5 py-0.5">
-      {label}
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-2 py-0.5 text-xs font-medium text-slate-700 dark:text-slate-200">
+      {Icon && <Icon className="h-3.5 w-3.5 text-slate-400" strokeWidth={2} />}
+      {children}
     </span>
   );
 }
+
+type LucideIconType = React.ComponentType<{ className?: string; strokeWidth?: number }>;
 
 function SelectField({
   label,
@@ -742,11 +761,11 @@ function SelectField({
 }) {
   return (
     <label className="block">
-      <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{label}</span>
+      <span className="text-xs font-medium text-slate-500">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
       >
         {options.map(([v, l]) => (
           <option key={v} value={v}>
@@ -760,7 +779,7 @@ function SelectField({
 
 function ReviewRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between gap-3 py-1 text-sm">
+    <div className="flex justify-between gap-3 py-1 text-[13px]">
       <span className="text-slate-500">{label}</span>
       <span className="text-slate-900 dark:text-slate-100 font-medium text-right">{value}</span>
     </div>

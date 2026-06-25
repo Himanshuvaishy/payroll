@@ -412,9 +412,14 @@ defmodule PayrollWeb.AttendanceController do
                 Payroll.Attendance.check_in(target_id, attrs)
 
               :out ->
+                # Forward an early_checkout_reason if the kiosk/client
+                # supplied one, so the re-submit after the reason prompt
+                # actually clears the 8h gate (mirrors do_personal_check_out/3).
                 Payroll.Attendance.check_out(
                   target_id,
-                  Map.put(attrs, "enforce_early_checkout_gate", not is_real_admin?)
+                  attrs
+                  |> Map.put("enforce_early_checkout_gate", not is_real_admin?)
+                  |> Map.merge(early_checkout_attrs(params))
                 )
             end
 
@@ -450,6 +455,22 @@ defmodule PayrollWeb.AttendanceController do
 
             {:error, :not_checked_in} ->
               conn |> put_status(:conflict) |> json(%{error: "not_checked_in"})
+
+            {:error, {:early_checkout_reason_required, %{hours_worked: hw, required_hours: rh}}} ->
+              # Kiosk/admin early-checkout gate tripped (employee tapped out
+              # before the 8h minimum). Mirror do_personal_check_out/3 so the
+              # client gets a recognizable key + re-submits with a reason —
+              # instead of the raw inspect(other) tuple that used to leak.
+              conn
+              |> put_status(:unprocessable_entity)
+              |> json(%{
+                error: "early_checkout_reason_required",
+                hours_worked: Float.round(hw, 2),
+                required_hours: rh,
+                message:
+                  "You've worked #{:erlang.float_to_binary(hw, decimals: 1)} hours today. " <>
+                    "Please add a reason for leaving early — your manager will be notified."
+              })
 
             {:error, :weekly_off} ->
               conn |> put_status(:unprocessable_entity) |> json(%{error: "weekly_off"})
@@ -528,7 +549,7 @@ defmodule PayrollWeb.AttendanceController do
   GET /api/v1/admin/attendance/export.csv?from=2026-04-01&to=2026-04-30
   """
   def export_csv(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
+    if not Scope.viewer?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       today = Date.utc_today()
@@ -583,7 +604,7 @@ defmodule PayrollWeb.AttendanceController do
   GET /api/v1/admin/attendance/summary.csv?from=2026-04-01&to=2026-04-30
   """
   def summary_csv(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
+    if not Scope.viewer?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       today = Date.utc_today()
@@ -663,7 +684,7 @@ defmodule PayrollWeb.AttendanceController do
   GET /admin/attendance/report.html?type=summary&from=2026-04-01&to=2026-04-30
   """
   def report_html(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
+    if not Scope.viewer?(scope) do
       conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
     else
       today = Date.utc_today()
@@ -695,6 +716,32 @@ defmodule PayrollWeb.AttendanceController do
       conn
       |> put_resp_content_type("text/html; charset=utf-8")
       |> send_resp(200, html)
+    end
+  end
+
+  # JSON twin of report_html (summary flavor) — drives the in-app
+  # (React) attendance preview where owner/admin/HR review the summary
+  # and edit the underlying day records inline. Per Himanshu 2026-06-25.
+  def report_json(%{assigns: %{scope: scope}} = conn, params) do
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+    else
+      today = Date.utc_today()
+      default_from = %{today | day: 1}
+      default_to = %{today | day: :calendar.last_day_of_the_month(today.year, today.month)}
+      from = parse_date(params["from"]) || default_from
+      to = parse_date(params["to"]) || default_to
+
+      summary = Attendance.attendance_summary_per_employee(scope, from, to)
+
+      json(conn, %{
+        data: %{
+          company: (scope.company && scope.company.name) || "",
+          from: Date.to_iso8601(from),
+          to: Date.to_iso8601(to),
+          summary: summary
+        }
+      })
     end
   end
 
@@ -749,6 +796,7 @@ defmodule PayrollWeb.AttendanceController do
                 <th>Att %</th>
                 <th>Net %</th>
                 <th>Total Leaves</th>
+                <th>Total L + A</th>
                 <th>Remark</th>
               </tr>
             </thead>
@@ -1282,6 +1330,7 @@ defmodule PayrollWeb.AttendanceController do
         <td class="num #{att_class}">#{att}#{if att != "—", do: "%", else: ""}</td>
         <td class="num #{net_class}">#{net}#{if net != "—", do: "%", else: ""}</td>
         <td class="num">#{r.total_leaves}</td>
+        <td class="num">#{r.leave_plus_absent}</td>
         <td class="remark">#{remark_html}</td>
       </tr>
       """
@@ -1318,6 +1367,7 @@ defmodule PayrollWeb.AttendanceController do
               <th>Att %</th>
               <th>Net %</th>
               <th>Total Leaves</th>
+                <th>Total L + A</th>
               <th>Remark</th>
             </tr>
           </thead>
@@ -1532,9 +1582,74 @@ defmodule PayrollWeb.AttendanceController do
   POST /api/v1/admin/attendance/mark
   Body: %{ "date" => "2026-05-07", "entries" => [%{"employee_id" => 1, "status" => "absent", "reason" => "Sick"}] }
   """
+  # Owner/admin/HR delete of a WRONG attendance record (one employee, one
+  # day) — e.g. tapped in under the wrong name on the shared phone. Clears
+  # the attendance_log so the day is blank/re-markable. viewer? = owner/admin/hr.
+  def delete_mark(%{assigns: %{scope: scope}} = conn, %{"employee_id" => eid, "date" => d}) do
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+    else
+      with emp_id when not is_nil(emp_id) <- parse_int(eid),
+           {:ok, date} <- Date.from_iso8601(to_string(d)) do
+        case Attendance.delete_attendance(scope, emp_id, date) do
+          {:ok, count} -> json(conn, %{ok: true, deleted: count})
+          {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+        end
+      else
+        _ -> conn |> put_status(:bad_request) |> json(%{error: "invalid_params"})
+      end
+    end
+  end
+
+  def delete_mark(conn, _),
+    do: conn |> put_status(:bad_request) |> json(%{error: "employee_id and date required"})
+
+  # Owner/admin/HR inline edit of a single attendance row's check-in /
+  # check-out time from the Recent Attendance table on the employee
+  # detail page. Scope.viewer? so HR (Om) can correct times too; the
+  # company scope is enforced inside Attendance.update_attendance_log/3.
+  # Per Himanshu 2026-06-25.
+  def update_log(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+    else
+      with log_id when not is_nil(log_id) <- parse_int(id) do
+        attrs = Map.take(params, ["check_in_at", "check_out_at"])
+
+        case Attendance.update_attendance_log(scope, log_id, attrs) do
+          {:ok, _log} ->
+            json(conn, %{ok: true})
+
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+          {:error, :forbidden} ->
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+
+          {:error, %Ecto.Changeset{} = cs} ->
+            msg =
+              cs.errors
+              |> Enum.map(fn {field, {m, _}} -> "#{field} #{m}" end)
+              |> Enum.join("; ")
+
+            conn
+            |> put_status(:unprocessable_entity)
+            |> json(%{error: if(msg == "", do: "invalid", else: msg)})
+        end
+      else
+        _ -> conn |> put_status(:bad_request) |> json(%{error: "invalid_params"})
+      end
+    end
+  end
+
+  def update_log(conn, _),
+    do: conn |> put_status(:bad_request) |> json(%{error: "id required"})
+
   def mark_daily(%{assigns: %{scope: scope, current_user: user}} = conn, %{"date" => d, "entries" => entries}) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    # HR (Om) can mark daily attendance (Present/Half/Absent) like the owner.
+    # viewer? = owner/admin/hr; this is attendance-only (no salary). Himanshu 2026-06-24.
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       with {:ok, date} <- Date.from_iso8601(d) do
         marker = HR.get_employee_for_user(scope, user.id)
@@ -1605,8 +1720,10 @@ defmodule PayrollWeb.AttendanceController do
   owner a one-tap fix.
   """
   def emergency_checkout(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    # HR can close a forgotten checkout too (same /admin/attendance page,
+    # viewer?-gated, attendance-only). Himanshu 2026-06-24.
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       emp_id = parse_int(params["employee_id"])
 
@@ -1884,6 +2001,21 @@ defmodule PayrollWeb.AttendanceController do
       opts = []
       opts = if params["employee_id"], do: Keyword.put(opts, :employee_id, params["employee_id"]), else: opts
 
+      opts =
+        case Date.from_iso8601(to_string(params["from"] || "")) do
+          {:ok, d} -> Keyword.put(opts, :from, d)
+          _ -> opts
+        end
+
+      opts =
+        case Date.from_iso8601(to_string(params["to"] || "")) do
+          {:ok, d} -> Keyword.put(opts, :to, d)
+          _ -> opts
+        end
+
+      # A date range can span more than the default 30 rows.
+      opts = if opts[:from] || opts[:to], do: Keyword.put(opts, :limit, 400), else: opts
+
       logs = Attendance.list_logs(scope, opts)
       json(conn, %{data: Enum.map(logs, &render_log/1)})
     end
@@ -1954,15 +2086,43 @@ defmodule PayrollWeb.AttendanceController do
         ts = DateTime.utc_now() |> DateTime.to_unix(:millisecond)
         rand = :crypto.strong_rand_bytes(6) |> Base.url_encode64(padding: false)
         rel = "selfies/#{employee_id}/#{ts}-#{kind_str}-#{rand}.#{ext}"
-        full = Path.join(@uploads_root, rel)
-        File.mkdir_p!(Path.dirname(full))
-        File.cp!(tmp_path, full)
-        {:ok, "#{@public_path_prefix}/#{rel}"}
+        put_selfie(rel, tmp_path, ct)
     end
   end
 
   defp save_selfie(_, _, _),
     do: {:error, %{kind: :validation, message: "selfie is required — enable camera to check in/out"}}
+
+  # Selfie storage: DigitalOcean Spaces when SPACES_BUCKET is set
+  # (prod), local disk under @uploads_root otherwise (dev/local).
+  defp put_selfie(rel_key, tmp_path, content_type) do
+    case Application.get_env(:payroll, :spaces) do
+      %{bucket: bucket, public_base: public_base} when is_binary(bucket) ->
+        body = File.read!(tmp_path)
+
+        op =
+          ExAws.S3.put_object(bucket, rel_key, body,
+            acl: "public-read",
+            content_type: content_type,
+            cache_control: "public, max-age=31536000, immutable"
+          )
+
+        case ExAws.request(op) do
+          {:ok, _} ->
+            {:ok, "#{public_base}/#{rel_key}"}
+
+          {:error, reason} ->
+            {:error,
+             %{kind: :upload, message: "failed to upload selfie", detail: inspect(reason)}}
+        end
+
+      _ ->
+        full = Path.join(@uploads_root, rel_key)
+        File.mkdir_p!(Path.dirname(full))
+        File.cp!(tmp_path, full)
+        {:ok, "#{@public_path_prefix}/#{rel_key}"}
+    end
+  end
 
   defp ext_for("image/jpeg"), do: "jpg"
   defp ext_for("image/png"), do: "png"

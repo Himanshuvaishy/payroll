@@ -3,8 +3,17 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Upload, UsersRound, UserPlus, Plus, Check } from "lucide-react";
 import { api, type Employee } from "@/lib/api";
 import { formatIndianDate } from "@/lib/dates";
+import {
+  useTableSort,
+  SortHeader,
+  usePagination,
+  Pagination,
+} from "@/components/ui/table";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { useDialog } from "@/components/ui/dialog";
 import { AddManualForm } from "./add-manual-form";
 
 type EmployeeFilter = "active" | "kitchen" | "tech" | "ops" | "ex";
@@ -94,7 +103,12 @@ type InviteSuccess = {
 export default function EmployeesAdminPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [items, setItems] = useState<Employee[]>([]);
+  const { confirm, alert } = useDialog();
+  // Init items as null (not []) + a loading flag so the FIRST paint
+  // shows a skeleton, not the "No employees yet" empty card, while the
+  // initial fetch is in flight.
+  const [items, setItems] = useState<Employee[] | null>(null);
+  const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState<Invitation[]>([]);
   const [editing, setEditing] = useState<EditState | null>(null);
   const [inviting, setInviting] = useState<InviteFormState | null>(null);
@@ -155,12 +169,16 @@ export default function EmployeesAdminPage() {
       : `/admin/employees/${id}?from=${filter}`;
 
   async function load() {
-    const [emps, invs] = await Promise.all([
-      api<{ data: Employee[] }>("/employees"),
-      api<{ data: Invitation[] }>("/invitations").catch(() => ({ data: [] })),
-    ]);
-    setItems(emps.data);
-    setPending(invs.data.filter((i) => !i.accepted_at));
+    try {
+      const [emps, invs] = await Promise.all([
+        api<{ data: Employee[] }>("/employees"),
+        api<{ data: Invitation[] }>("/invitations").catch(() => ({ data: [] })),
+      ]);
+      setItems(emps.data);
+      setPending(invs.data.filter((i) => !i.accepted_at));
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -189,8 +207,11 @@ export default function EmployeesAdminPage() {
   const TECH_SHIFTS = ["tech"];
   const OPS_SHIFTS = ["ops"];
 
-  const activeOnly = items.filter((e) => e.status === "active");
-  const archivedCount = items.filter((e) => e.status !== "active").length;
+  // `items` is null until the first fetch resolves; treat that as an
+  // empty list for all the derived counts/filters below.
+  const itemsArr = items ?? [];
+  const activeOnly = itemsArr.filter((e) => e.status === "active");
+  const archivedCount = itemsArr.filter((e) => e.status !== "active").length;
   const kitchenCount = activeOnly.filter((e) =>
     KITCHEN_SHIFTS.includes(e.shift || "")
   ).length;
@@ -204,7 +225,7 @@ export default function EmployeesAdminPage() {
   const visibleItems = (() => {
     switch (filter) {
       case "ex":
-        return items.filter((e) => e.status !== "active");
+        return itemsArr.filter((e) => e.status !== "active");
       case "kitchen":
         return activeOnly.filter((e) => KITCHEN_SHIFTS.includes(e.shift || ""));
       case "tech":
@@ -216,6 +237,24 @@ export default function EmployeesAdminPage() {
         return activeOnly;
     }
   })();
+
+  // Desktop table: sortable by Code / Name / Department / Designation /
+  // Joined / Status, then paged at 30/page. Mobile keeps its simple
+  // card list (visibleItems) unchanged. `shift` lives on Employee at
+  // runtime but isn't on the base type, hence the cast for accessors.
+  const sort = useTableSort(
+    visibleItems,
+    {
+      code: (r) => r.employee_code,
+      name: (r) => r.user?.name ?? "",
+      department: (r) => r.department?.name ?? "",
+      designation: (r) => r.designation?.title ?? "",
+      doj: (r) => r.date_of_joining,
+      status: (r) => r.status,
+    },
+    { key: "name" }
+  );
+  const pg = usePagination(sort.sorted, 30);
 
   function startEdit(e: Employee) {
     setEditing({
@@ -248,7 +287,7 @@ export default function EmployeesAdminPage() {
       setEditing(null);
       await load();
     } catch (err) {
-      alert("Save failed: " + (err instanceof Error ? err.message : "unknown"));
+      await alert("Save failed: " + (err instanceof Error ? err.message : "unknown"));
     } finally {
       setBusy(false);
     }
@@ -277,7 +316,7 @@ export default function EmployeesAdminPage() {
       setInviting(null);
       await load();
     } catch (err) {
-      alert("Invite failed: " + (err instanceof Error ? err.message : "unknown"));
+      await alert("Invite failed: " + (err instanceof Error ? err.message : "unknown"));
     } finally {
       setBusy(false);
     }
@@ -285,9 +324,11 @@ export default function EmployeesAdminPage() {
 
   async function remove(id: number) {
     if (
-      !confirm(
-        "Remove this employee?\n\n• They lose access immediately\n• Records are preserved (Indian payroll law)\n• Restore via the 'Ex. Employees' filter"
-      )
+      !(await confirm({
+        title: "Remove this employee?",
+        body: "They lose access immediately. Records are preserved (Indian payroll law). Restore via the 'Ex. Employees' filter.",
+        tone: "danger",
+      }))
     )
       return;
     setBusy(true);
@@ -310,7 +351,7 @@ export default function EmployeesAdminPage() {
   }
 
   async function revokeInvite(id: number) {
-    if (!confirm("Cancel this invitation?")) return;
+    if (!(await confirm({ title: "Cancel this invitation?", tone: "danger" }))) return;
     setBusy(true);
     try {
       await api(`/invitations/${id}`, { method: "DELETE" });
@@ -321,34 +362,25 @@ export default function EmployeesAdminPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        {/* Consistent page header — gradient accent bar matches the
-            rest of the admin shell (/dashboard, /attendance,
-            /admin/approvals). */}
-        <div className="flex items-start gap-3 min-w-0">
-          <span
-            aria-hidden
-            className="mt-1.5 hidden h-6 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-300 sm:block"
-          />
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-              Employees
-            </h1>
-            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-              Manage your team — invite, edit, archive.
-            </p>
-          </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            Employees
+          </h1>
+          <span className="text-xs text-slate-500">
+            {visibleItems.length} of {activeOnly.length}
+          </span>
         </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+        <div className="flex items-center gap-2 flex-wrap">
+          <label className="flex items-center gap-2 text-xs text-slate-500">
             <span className="hidden sm:inline">Show</span>
             <select
               value={filter}
               onChange={(e) =>
                 setFilter(e.target.value as typeof filter)
               }
-              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1.5 text-xs text-slate-700 dark:text-slate-300 focus:border-indigo-500 focus:outline-none"
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               <option value="active">All Employees ({activeOnly.length})</option>
               <option value="kitchen">Kitchen Team ({kitchenCount})</option>
@@ -361,31 +393,34 @@ export default function EmployeesAdminPage() {
           </label>
           <Link
             href="/admin/employees/import"
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            📁 Import Excel
+            <Upload className="h-4 w-4 text-slate-400" strokeWidth={2} /> Import Excel
           </Link>
           <Link
             href="/admin/teams"
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            👥 Teams
+            <UsersRound className="h-4 w-4 text-slate-400" strokeWidth={2} /> Teams
           </Link>
           <button
             onClick={() => setAddingManual(true)}
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             title="Register a new employee directly — for staff without their own phone, no invite link needed"
           >
-            ✍️ Add new employee
+            <UserPlus className="h-4 w-4 text-slate-400" strokeWidth={2} /> Add new employee
           </button>
           <Link
             href="/admin/employees/invite"
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
           >
-            + Invite employee
+            <Plus className="h-4 w-4" strokeWidth={2} /> Invite employee
           </Link>
         </div>
       </div>
+      <p className="-mt-1 text-[13px] text-slate-500">
+        Manage your team — invite, edit, archive.
+      </p>
 
       {success && <SuccessBanner success={success} onClose={() => setSuccess(null)} />}
 
@@ -420,9 +455,9 @@ export default function EmployeesAdminPage() {
       )}
 
       {pending.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm">
-          <div className="mb-4 border-b border-slate-100 dark:border-slate-700/60 pb-3">
-            <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <div className="mb-3 border-b border-slate-100 dark:border-slate-800/60 pb-2.5">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Pending invitations
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
@@ -437,25 +472,25 @@ export default function EmployeesAdminPage() {
             {pending.map((inv) => (
               <li
                 key={`m-inv-${inv.id}`}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/40 dark:bg-slate-700/40 p-3"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/40 p-3"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-medium text-sm text-slate-900 dark:text-slate-100 truncate">
+                    <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100 truncate">
                       {inv.email || <span className="text-slate-500">No email</span>}
                     </div>
-                    <div className="mt-0.5 text-[11px] uppercase tracking-wider text-slate-500">
+                    <div className="mt-0.5 text-xs uppercase tracking-wide text-slate-500">
                       {inv.role}
                     </div>
                   </div>
                   <button
                     onClick={() => revokeInvite(inv.id)}
-                    className="rounded-md bg-rose-100 dark:bg-rose-950 px-2.5 py-1 text-xs font-medium text-rose-700 dark:text-rose-300"
+                    className="rounded-md border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     Cancel
                   </button>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500">
                   <span>Sent {formatIndianDate(inv.created_at)}</span>
                   <span>Expires {formatIndianDate(inv.expires_at)}</span>
                 </div>
@@ -464,32 +499,32 @@ export default function EmployeesAdminPage() {
           </ul>
 
           {/* DESKTOP — table, only past sm where horizontal space exists. */}
-          <div className="hidden sm:block overflow-x-auto -mx-5 px-5">
-            <table className="w-full text-sm min-w-[560px]">
-              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+          <div className="hidden sm:block overflow-x-auto -mx-4 px-4">
+            <table className="w-full text-[13px] min-w-[560px]">
+              <thead className="bg-slate-50 dark:bg-slate-900/60 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="pb-2">Email</th>
-                  <th className="pb-2">Role</th>
-                  <th className="pb-2">Sent</th>
-                  <th className="pb-2">Expires</th>
-                  <th className="pb-2 text-right">Action</th>
+                  <th className="px-3 py-2 text-left">Email</th>
+                  <th className="px-3 py-2 text-left">Role</th>
+                  <th className="px-3 py-2 text-left">Sent</th>
+                  <th className="px-3 py-2 text-left">Expires</th>
+                  <th className="px-3 py-2 text-right">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {pending.map((inv) => (
-                  <tr key={inv.id} className="border-b border-slate-200/50">
-                    <td className="py-2 text-sm">{inv.email || <span className="text-slate-500">—</span>}</td>
-                    <td className="py-2 text-xs uppercase tracking-wider">{inv.role}</td>
-                    <td className="py-2 text-slate-600 dark:text-slate-400 text-sm">
+                  <tr key={inv.id} className="border-b border-slate-100 dark:border-slate-800/60">
+                    <td className="px-3 py-2">{inv.email || <span className="text-slate-500">—</span>}</td>
+                    <td className="px-3 py-2 text-xs uppercase tracking-wide text-slate-500">{inv.role}</td>
+                    <td className="px-3 py-2 text-slate-600 dark:text-slate-400">
                       {formatIndianDate(inv.created_at)}
                     </td>
-                    <td className="py-2 text-slate-600 dark:text-slate-400 text-sm">
+                    <td className="px-3 py-2 text-slate-600 dark:text-slate-400">
                       {formatIndianDate(inv.expires_at)}
                     </td>
-                    <td className="py-2 text-right">
+                    <td className="px-3 py-2 text-right">
                       <button
                         onClick={() => revokeInvite(inv.id)}
-                        className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
+                        className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:text-rose-700"
                       >
                         Cancel
                       </button>
@@ -502,78 +537,81 @@ export default function EmployeesAdminPage() {
         </section>
       )}
 
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-        <h2 className="mb-3 text-sm font-semibold">
-          {{
-            active: "Active Employees",
-            kitchen: "Kitchen Team",
-            tech: "Tech Team",
-            ops: "Ops Team",
-            ex: "Ex. Employees",
-          }[filter]}
-        </h2>
+      <section className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <div className="border-b border-slate-100 dark:border-slate-800/60 px-4 py-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            {{
+              active: "Active Employees",
+              kitchen: "Kitchen Team",
+              tech: "Tech Team",
+              ops: "Ops Team",
+              ex: "Ex. Employees",
+            }[filter]}
+          </h2>
+        </div>
 
+        {loading ? (
+          /* First-paint skeleton — shown until the initial fetch lands,
+             so we never flash the "No employees yet" empty card before
+             we actually know whether there are any. */
+          <div className="p-4">
+            <SkeletonRows rows={8} />
+          </div>
+        ) : (
+        <>
         {/* Mobile cards */}
-        <ul className="space-y-2 sm:hidden">
+        <ul className="space-y-2 p-3 sm:hidden">
           {visibleItems.length === 0 ? (
-            <li className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 text-center text-sm text-slate-500">
-              {items.length === 0
-                ? 'No employees yet — tap "+ Invite employee" to get started.'
+            <li className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 text-center text-[13px] text-slate-500">
+              {itemsArr.length === 0
+                ? 'No employees yet — tap "Invite employee" to get started.'
                 : emptyMessageForFilter(filter)}
             </li>
           ) : (
             visibleItems.map((e) => (
               <li
                 key={e.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3"
+                className="rounded-lg border border-slate-200 dark:border-slate-800 p-3"
               >
                 <Link href={detailHref(e.id)} className="block">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                      <div className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {e.user?.name || "—"}
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                         <span className="font-mono">{e.employee_code}</span>
                         <span>·</span>
                         <span>{e.designation?.title || e.department?.name || "Employee"}</span>
                       </div>
-                      <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                      <div className="mt-0.5 truncate text-xs text-slate-500">
                         {e.user?.email}
                       </div>
                     </div>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
-                        e.status === "active"
-                          ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
-                          : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                      }`}
-                    >
-                      {e.status}
-                    </span>
+                    <StatusPill status={e.status} />
                   </div>
-                  <div className="mt-2 text-[11px] text-slate-500">
+                  <div className="mt-2 text-xs text-slate-500">
                     Joined {formatIndianDate(e.date_of_joining)}
                   </div>
                 </Link>
-                <div className="mt-2 flex gap-2 border-t border-slate-200 dark:border-slate-700 pt-2">
+                <div className="mt-2 flex gap-2 border-t border-slate-100 dark:border-slate-800/60 pt-2">
                   <button
                     onClick={() => startEdit(e)}
-                    className="flex-1 rounded-md bg-indigo-100 dark:bg-indigo-950 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+                    className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     Edit
                   </button>
                   {e.status === "active" ? (
                     <button
                       onClick={() => remove(e.id)}
-                      className="flex-1 rounded-md bg-rose-100 dark:bg-rose-950 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100"
+                      className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       Remove
                     </button>
                   ) : (
                     <button
                       onClick={() => reactivate(e.id)}
-                      className="flex-1 rounded-md bg-emerald-100 dark:bg-emerald-950 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                      className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 py-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       Restore
                     </button>
@@ -584,101 +622,120 @@ export default function EmployeesAdminPage() {
           )}
         </ul>
 
-        {/* Desktop table */}
-        <div className="hidden sm:block overflow-x-auto -mx-5 px-5"><table className="w-full text-sm min-w-[720px]">
-          <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
-            <tr>
-              <th className="pb-2">Code</th>
-              <th className="pb-2">Name</th>
-              <th className="pb-2">Department</th>
-              <th className="pb-2">Designation</th>
-              <th className="pb-2">Joined</th>
-              <th className="pb-2">Status</th>
-              <th className="pb-2 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibleItems.length === 0 && (
+        {/* Desktop dense data grid — sortable headers + 30/page.
+            Wrapped in a bounded-height scroll container so the
+            `sticky top-0` thead actually sticks while the rows
+            scroll underneath. */}
+        <div className="hidden sm:block max-h-[70vh] overflow-y-auto overflow-x-auto">
+          <table className="w-full text-[13px] min-w-[720px]">
+            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-900/60 text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
-                <td colSpan={7} className="py-6 text-center text-sm text-slate-500">
-                  {items.length === 0
-                    ? 'No employees yet — click "+ Invite employee" to get started.'
-                    : emptyMessageForFilter(filter)}
-                </td>
+                <th className="px-3 py-2 text-left"><SortHeader label="Code" sortKey="code" state={sort} /></th>
+                <th className="px-3 py-2 text-left"><SortHeader label="Name" sortKey="name" state={sort} /></th>
+                <th className="px-3 py-2 text-left"><SortHeader label="Department" sortKey="department" state={sort} /></th>
+                <th className="px-3 py-2 text-left"><SortHeader label="Designation" sortKey="designation" state={sort} /></th>
+                <th className="px-3 py-2 text-left"><SortHeader label="Joined" sortKey="doj" state={sort} /></th>
+                <th className="px-3 py-2 text-left"><SortHeader label="Status" sortKey="status" state={sort} /></th>
+                <th className="px-3 py-2 text-right">Actions</th>
               </tr>
-            )}
-            {visibleItems.map((e) => (
-              <tr
-                key={e.id}
-                className="border-b border-slate-200/50 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition"
-                onClick={(ev) => {
-                  if ((ev.target as HTMLElement).closest("button, a")) return;
-                  router.push(detailHref(e.id));
-                }}
-              >
-                <td className="py-2 font-mono text-sm">{e.employee_code}</td>
-                <td className="py-2">
-                  <div className="flex items-center gap-2.5">
-                    <EmployeeAvatar
-                      name={e.user?.name || e.employee_code}
-                      avatarUrl={e.user?.avatar_url ?? null}
-                    />
-                    <div className="min-w-0">
-                      <div className="font-semibold text-base text-slate-900 dark:text-slate-100 truncate">{e.user?.name}</div>
-                      <div className="text-sm text-slate-600 dark:text-slate-400 truncate">{e.user?.email}</div>
+            </thead>
+            <tbody>
+              {visibleItems.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-3 py-6 text-center text-[13px] text-slate-500">
+                    {itemsArr.length === 0
+                      ? 'No employees yet — click "Invite employee" to get started.'
+                      : emptyMessageForFilter(filter)}
+                  </td>
+                </tr>
+              )}
+              {pg.paged.map((e) => (
+                <tr
+                  key={e.id}
+                  className="border-b border-slate-100 dark:border-slate-800/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 transition"
+                  onClick={(ev) => {
+                    if ((ev.target as HTMLElement).closest("button, a")) return;
+                    router.push(detailHref(e.id));
+                  }}
+                >
+                  <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-400">{e.employee_code}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex items-center gap-2.5">
+                      <EmployeeAvatar
+                        name={e.user?.name || e.employee_code}
+                        avatarUrl={e.user?.avatar_url ?? null}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-900 dark:text-slate-100 truncate">{e.user?.name}</div>
+                        <div className="text-xs text-slate-500 truncate">{e.user?.email}</div>
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td className="py-2">{e.department?.name || "—"}</td>
-                <td className="py-2">{e.designation?.title || "—"}</td>
-                <td className="py-2 text-sm text-slate-600 dark:text-slate-400">{formatIndianDate(e.date_of_joining)}</td>
-                <td className="py-2">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
-                      e.status === "active"
-                        ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
-                        : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
-                    }`}
-                  >
-                    {e.status}
-                  </span>
-                </td>
-                <td className="py-2 text-right">
-                  <Link
-                    href={detailHref(e.id)}
-                    className="text-xs text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 mr-3"
-                    onClick={(ev) => ev.stopPropagation()}
-                  >
-                    View
-                  </Link>
-                  <button
-                    onClick={(ev) => { ev.stopPropagation(); startEdit(e); }}
-                    className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 mr-3"
-                  >
-                    Edit
-                  </button>
-                  {e.status === "active" ? (
-                    <button
-                      onClick={(ev) => { ev.stopPropagation(); remove(e.id); }}
-                      className="text-xs text-rose-700 dark:text-rose-300 hover:text-rose-700"
+                  </td>
+                  <td className="px-3 py-2 text-slate-600 dark:text-slate-400">{e.department?.name || "—"}</td>
+                  <td className="px-3 py-2 text-slate-600 dark:text-slate-400">{e.designation?.title || "—"}</td>
+                  <td className="px-3 py-2 text-slate-600 dark:text-slate-400">{formatIndianDate(e.date_of_joining)}</td>
+                  <td className="px-3 py-2">
+                    <StatusPill status={e.status} />
+                  </td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">
+                    <Link
+                      href={detailHref(e.id)}
+                      className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 mr-3"
+                      onClick={(ev) => ev.stopPropagation()}
                     >
-                      Remove
-                    </button>
-                  ) : (
+                      View
+                    </Link>
                     <button
-                      onClick={(ev) => { ev.stopPropagation(); reactivate(e.id); }}
-                      className="text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-700"
+                      onClick={(ev) => { ev.stopPropagation(); startEdit(e); }}
+                      className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 mr-3"
                     >
-                      Restore
+                      Edit
                     </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
+                    {e.status === "active" ? (
+                      <button
+                        onClick={(ev) => { ev.stopPropagation(); remove(e.id); }}
+                        className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:text-rose-700"
+                      >
+                        Remove
+                      </button>
+                    ) : (
+                      <button
+                        onClick={(ev) => { ev.stopPropagation(); reactivate(e.id); }}
+                        className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:text-emerald-700"
+                      >
+                        Restore
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination — desktop only; mobile shows the full card list.
+            Renders nothing when there's a single page. */}
+        <div className="hidden sm:block px-4 pb-3">
+          <Pagination state={pg} />
+        </div>
+        </>
+        )}
       </section>
     </div>
+  );
+}
+
+function StatusPill({ status }: { status: string }) {
+  return (
+    <span
+      className={`inline-flex rounded-md px-2 py-0.5 text-xs font-medium ${
+        status === "active"
+          ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+      }`}
+    >
+      {status}
+    </span>
   );
 }
 
@@ -698,10 +755,11 @@ function SuccessBanner({
   }
 
   return (
-    <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-5">
+    <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-4">
       <div className="flex items-start justify-between">
         <div>
-          <h3 className="font-medium text-emerald-700 dark:text-emerald-300">
+          <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700 dark:text-emerald-300">
+            <Check className="h-4 w-4" strokeWidth={2} />
             Invitation created for {success.email || success.phone || "employee"}
           </h3>
           <p className="mt-1 text-xs text-emerald-700/70">
@@ -715,12 +773,12 @@ function SuccessBanner({
         </button>
       </div>
       <div className="mt-3 flex items-center gap-2">
-        <code className="flex-1 rounded-lg bg-white dark:bg-slate-800 px-3 py-2 text-[11px] font-mono text-slate-400 dark:text-slate-500 truncate">
+        <code className="flex-1 rounded-lg bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-500 truncate">
           {success.url}
         </code>
         <button
           onClick={copy}
-          className="rounded-lg bg-emerald-100 dark:bg-emerald-950 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+          className="rounded-lg border border-emerald-300 dark:border-emerald-800 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950"
         >
           {copied ? "Copied!" : "Copy link"}
         </button>
@@ -748,9 +806,9 @@ function InviteForm({
   return (
     <form
       onSubmit={onSubmit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 md:grid-cols-3"
     >
-      <h2 className="md:col-span-3 text-sm font-semibold">Invite an employee</h2>
+      <h2 className="md:col-span-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Invite an employee</h2>
       <p className="md:col-span-3 -mt-2 text-xs text-slate-500">
         We&apos;ll text them a link to set their own password and join your company.
       </p>
@@ -777,11 +835,11 @@ function InviteForm({
       />
 
       <label className="block">
-        <span className="text-xs text-slate-600 dark:text-slate-400">Role *</span>
+        <span className="text-xs font-medium text-slate-500">Role *</span>
         <select
           value={state.role}
           onChange={(e) => upd("role", e.target.value as InviteFormState["role"])}
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <option value="employee">Employee</option>
           <option value="manager">Manager</option>
@@ -808,14 +866,14 @@ function InviteForm({
         <button
           type="submit"
           disabled={busy}
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
         >
           {busy ? "Sending…" : "Send invitation"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
         >
           Cancel
         </button>
@@ -843,9 +901,9 @@ function EditForm({
   return (
     <form
       onSubmit={onSubmit}
-      className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 md:grid-cols-3"
+      className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 md:grid-cols-3"
     >
-      <h2 className="md:col-span-3 text-sm font-semibold">Edit employee #{state.id}</h2>
+      <h2 className="md:col-span-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Edit employee #{state.id}</h2>
       <Field label="Full name" value={state.name} onChange={(v) => upd("name", v)} />
       <Field label="Email" value={state.email} onChange={(v) => upd("email", v)} type="email" />
       <Field label="Phone" value={state.phone} onChange={(v) => upd("phone", v)} />
@@ -871,11 +929,11 @@ function EditForm({
       <Field label="PAN" value={state.pan} onChange={(v) => upd("pan", v)} />
 
       <label className="block">
-        <span className="text-xs text-slate-600 dark:text-slate-400">Status</span>
+        <span className="text-xs font-medium text-slate-500">Status</span>
         <select
           value={state.status}
           onChange={(e) => upd("status", e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
@@ -885,11 +943,11 @@ function EditForm({
       </label>
 
       <label className="block">
-        <span className="text-xs text-slate-600 dark:text-slate-400">Shift</span>
+        <span className="text-xs font-medium text-slate-500">Shift</span>
         <select
           value={state.shift}
           onChange={(e) => upd("shift", e.target.value)}
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           {/* Shift labels intentionally do NOT show cutoff times — per
               Divya, cutoffs are private team policy. Configure them in
@@ -905,14 +963,14 @@ function EditForm({
         <button
           type="submit"
           disabled={busy}
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
         >
           {busy ? "Saving…" : "Save changes"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
         >
           Cancel
         </button>
@@ -940,16 +998,16 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="text-xs text-slate-600 dark:text-slate-400">{label}</span>
+      <span className="text-xs font-medium text-slate-500">{label}</span>
       <input
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         required={required}
         readOnly={readonly}
-        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none read-only:opacity-60"
+        className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 read-only:opacity-60"
       />
-      {hint && <span className="mt-1 block text-[10px] text-slate-500">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
     </label>
   );
 }
@@ -973,7 +1031,7 @@ function EmployeeAvatar({
       <img
         src={avatarUrl}
         alt={name}
-        className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700"
+        className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700"
       />
     );
   }
@@ -1004,7 +1062,7 @@ function EmployeeAvatar({
 
   return (
     <div
-      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ring-slate-200 dark:ring-slate-700 ${palette}`}
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 ring-slate-200 dark:ring-slate-700 ${palette}`}
     >
       {initials || "?"}
     </div>

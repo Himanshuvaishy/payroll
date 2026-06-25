@@ -2,6 +2,26 @@
 
 import { FormEvent, Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import {
+  Car,
+  Calendar,
+  UtensilsCrossed,
+  Users,
+  Fuel,
+  Gauge,
+  Hotel,
+  MapPin,
+  Stethoscope,
+  Phone,
+  ArrowLeftRight,
+  ArrowRight,
+  Send,
+  Paperclip,
+  Upload,
+  Check,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import {
   api,
@@ -11,8 +31,13 @@ import {
   type ReimbursementType,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useDialog } from "@/components/ui/dialog";
+import { SortHeader, useTableSort } from "@/components/ui/table";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { type DateRange, rangeForPreset, formatIndianDate } from "@/lib/dates";
+
+const inputCls =
+  "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none";
 
 type View = "all" | "mine";
 
@@ -163,6 +188,7 @@ function formatDetailValue(key: string, val: unknown): string {
 }
 
 // Tiny pill primitive shared across the category-specific layouts.
+// Neutral by default; indigo only when a value needs the accent.
 function Pill({
   tone = "slate",
   children,
@@ -171,15 +197,15 @@ function Pill({
   children: React.ReactNode;
 }) {
   const palette = {
-    slate: "bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300",
-    indigo: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
-    emerald: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
-    amber: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
-    rose: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300",
+    slate: "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300",
+    indigo: "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300",
+    emerald: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
+    amber: "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
+    rose: "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300",
   }[tone];
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${palette}`}
+      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ${palette}`}
     >
       {children}
     </span>
@@ -214,25 +240,35 @@ function renderDetailsInline(
       return (
         <MetaLine>
           {has("from") && (
-            <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
+            <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300">
               {String(details.from)}
             </span>
           )}
           {has("from") && has("to") && (
-            <span aria-hidden className="text-slate-400 dark:text-slate-500">→</span>
+            <ArrowRight aria-hidden className="h-3.5 w-3.5 text-slate-400" strokeWidth={2} />
           )}
           {has("to") && (
-            <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
+            <span className="rounded-md bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300">
               {String(details.to)}
             </span>
           )}
-          {has("mode") && <Pill tone="indigo">🚕 {String(details.mode)}</Pill>}
+          {has("mode") && (
+            <Pill tone="indigo">
+              <Car className="h-3 w-3" strokeWidth={2} /> {String(details.mode)}
+            </Pill>
+          )}
           {has("travel_date") && (
-            <Pill>📅 {formatDate(String(details.travel_date))}</Pill>
+            <Pill>
+              <Calendar className="h-3 w-3" strokeWidth={2} /> {formatDate(String(details.travel_date))}
+            </Pill>
           )}
           {has("round_trip") && (
             <Pill tone={details.round_trip ? "emerald" : "slate"}>
-              {details.round_trip ? "↔ Round trip" : "→ One way"}
+              {details.round_trip ? (
+                <><ArrowLeftRight className="h-3 w-3" strokeWidth={2} /> Round trip</>
+              ) : (
+                <><ArrowRight className="h-3 w-3" strokeWidth={2} /> One way</>
+              )}
             </Pill>
           )}
         </MetaLine>
@@ -241,10 +277,18 @@ function renderDetailsInline(
     case "food":
       return (
         <MetaLine>
-          {has("meal_type") && <Pill tone="indigo">🍽 {String(details.meal_type)}</Pill>}
-          {has("people") && <Pill>👥 {String(details.people)} people</Pill>}
+          {has("meal_type") && (
+            <Pill tone="indigo">
+              <UtensilsCrossed className="h-3 w-3" strokeWidth={2} /> {String(details.meal_type)}
+            </Pill>
+          )}
+          {has("people") && (
+            <Pill>
+              <Users className="h-3 w-3" strokeWidth={2} /> {String(details.people)} people
+            </Pill>
+          )}
           {has("restaurant") && (
-            <span className="text-slate-600 dark:text-slate-400">@ {String(details.restaurant)}</span>
+            <span className="text-slate-500">@ {String(details.restaurant)}</span>
           )}
         </MetaLine>
       );
@@ -253,10 +297,20 @@ function renderDetailsInline(
       return (
         <MetaLine>
           {has("vehicle_type") && (
-            <Pill tone="indigo">🚗 {String(details.vehicle_type)} vehicle</Pill>
+            <Pill tone="indigo">
+              <Car className="h-3 w-3" strokeWidth={2} /> {String(details.vehicle_type)} vehicle
+            </Pill>
           )}
-          {has("fuel_type") && <Pill>⛽ {String(details.fuel_type)}</Pill>}
-          {has("distance_km") && <Pill>📏 {String(details.distance_km)} km</Pill>}
+          {has("fuel_type") && (
+            <Pill>
+              <Fuel className="h-3 w-3" strokeWidth={2} /> {String(details.fuel_type)}
+            </Pill>
+          )}
+          {has("distance_km") && (
+            <Pill>
+              <Gauge className="h-3 w-3" strokeWidth={2} /> {String(details.distance_km)} km
+            </Pill>
+          )}
         </MetaLine>
       );
 
@@ -264,9 +318,15 @@ function renderDetailsInline(
       return (
         <MetaLine>
           {has("hotel_name") && (
-            <Pill tone="indigo">🏨 {String(details.hotel_name)}</Pill>
+            <Pill tone="indigo">
+              <Hotel className="h-3 w-3" strokeWidth={2} /> {String(details.hotel_name)}
+            </Pill>
           )}
-          {has("city") && <Pill>📍 {String(details.city)}</Pill>}
+          {has("city") && (
+            <Pill>
+              <MapPin className="h-3 w-3" strokeWidth={2} /> {String(details.city)}
+            </Pill>
+          )}
           {has("purpose") && <Pill>{String(details.purpose)}</Pill>}
         </MetaLine>
       );
@@ -274,9 +334,13 @@ function renderDetailsInline(
     case "medical":
       return (
         <MetaLine>
-          {has("nature") && <Pill tone="indigo">🩺 {String(details.nature)}</Pill>}
+          {has("nature") && (
+            <Pill tone="indigo">
+              <Stethoscope className="h-3 w-3" strokeWidth={2} /> {String(details.nature)}
+            </Pill>
+          )}
           {has("provider") && (
-            <span className="text-slate-600 dark:text-slate-400">@ {String(details.provider)}</span>
+            <span className="text-slate-500">@ {String(details.provider)}</span>
           )}
         </MetaLine>
       );
@@ -285,16 +349,22 @@ function renderDetailsInline(
       return (
         <MetaLine>
           {has("billing_month") && (
-            <Pill tone="indigo">📅 {formatDate(String(details.billing_month))}</Pill>
+            <Pill tone="indigo">
+              <Calendar className="h-3 w-3" strokeWidth={2} /> {formatDate(String(details.billing_month))}
+            </Pill>
           )}
-          {has("provider") && <Pill>📞 {String(details.provider)}</Pill>}
+          {has("provider") && (
+            <Pill>
+              <Phone className="h-3 w-3" strokeWidth={2} /> {String(details.provider)}
+            </Pill>
+          )}
           {has("plan") && <Pill>{String(details.plan)}</Pill>}
         </MetaLine>
       );
 
     case "other":
       return has("purpose") ? (
-        <div className="mt-1.5 rounded-md border-l-2 border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs italic text-slate-600 dark:text-slate-400">
+        <div className="mt-1.5 rounded-md border-l-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs italic text-slate-500">
           “{String(details.purpose)}”
         </div>
       ) : null;
@@ -347,6 +417,7 @@ function formatDate(d?: string | null) {
 
 export default function ReimbursementsPage() {
   const { me } = useAuth();
+  const { alert } = useDialog();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
 
   const [items, setItems] = useState<Claim[]>([]);
@@ -488,7 +559,7 @@ export default function ReimbursementsPage() {
       await api(`/reimbursements/${id}/${action}`, { method: "POST", body: {} });
       await refresh();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Action failed");
+      await alert(e instanceof Error ? e.message : "Action failed");
     } finally {
       setBusyId(null);
     }
@@ -504,7 +575,7 @@ export default function ReimbursementsPage() {
       setRejectingId(null);
       await refresh();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Reject failed");
+      await alert(e instanceof Error ? e.message : "Reject failed");
     } finally {
       setBusyId(null);
     }
@@ -529,7 +600,7 @@ export default function ReimbursementsPage() {
       setEditingId(null);
       await refresh();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Could not save changes");
+      await alert(e instanceof Error ? e.message : "Could not save changes");
     } finally {
       setBusyId(null);
     }
@@ -545,48 +616,46 @@ export default function ReimbursementsPage() {
             : "Submit organisational expenses you paid out of pocket. Attach receipts and we'll route them for approval."
         }
       />
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <div className="flex items-center gap-2">
-          {isAdmin && (
-            <Link
-              href="/admin/finance-contacts"
-              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
-            >
-              Finance contacts
-            </Link>
-          )}
-          {isAdmin && (
-            <Link
-              href="/admin/reimbursement-types"
-              className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
-            >
-              Manage types
-            </Link>
-          )}
-          {/* Admins/owners are a pure management role here — no "My claims"
-              toggle and no "New claim" button. They review what employees
-              submit. If an owner ever needs to file a personal expense,
-              they can do it via an employee account or we'll add it back
-              behind a setting. */}
-          {!isAdmin && (
-            <button
-              onClick={() => setShowForm((v) => !v)}
-              className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
-            >
-              {showForm ? "Cancel" : "New claim"}
-            </button>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {isAdmin && (
+          <Link
+            href="/admin/finance-contacts"
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            Finance contacts
+          </Link>
+        )}
+        {isAdmin && (
+          <Link
+            href="/admin/reimbursement-types"
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            Manage types
+          </Link>
+        )}
+        {/* Admins/owners are a pure management role here — no "My claims"
+            toggle and no "New claim" button. They review what employees
+            submit. If an owner ever needs to file a personal expense,
+            they can do it via an employee account or we'll add it back
+            behind a setting. */}
+        {!isAdmin && (
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
+          >
+            {showForm ? "Cancel" : "New claim"}
+          </button>
+        )}
       </div>
 
       {isAdmin && financeContactsCount === 0 && (
-        <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-sm text-amber-800">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-[13px] text-amber-800 dark:text-amber-300">
           <div className="font-medium">No finance contacts set up yet</div>
           <div className="mt-1 text-xs">
             When you approve a reimbursement we&apos;d auto-message your finance team on WhatsApp / SMS — but no contacts are configured.{" "}
             <Link
               href="/admin/finance-contacts"
-              className="underline font-medium hover:text-amber-900"
+              className="underline font-medium hover:text-amber-900 dark:hover:text-amber-200"
             >
               Add a contact →
             </Link>
@@ -606,7 +675,7 @@ export default function ReimbursementsPage() {
                 .getElementById("past-requests")
                 ?.scrollIntoView({ behavior: "smooth" });
             }}
-            className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 underline"
+            className="text-indigo-600 dark:text-indigo-400 hover:underline"
           >
             View past requests
           </a>
@@ -689,54 +758,35 @@ function StatCard({
   amount: string | number;
   tone: "amber" | "emerald" | "indigo" | "rose";
 }) {
-  const palette = {
-    amber: "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
-    emerald: "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
-    indigo: "border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300",
-    rose: "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300",
+  const dot = {
+    amber: "bg-amber-500",
+    emerald: "bg-emerald-500",
+    indigo: "bg-indigo-500",
+    rose: "bg-rose-500",
   }[tone];
   return (
-    <div className={`rounded-xl border ${palette} p-4`}>
-      <div className="text-[11px] uppercase tracking-wider opacity-80">{label}</div>
-      <div className="mt-1 text-2xl font-semibold">{count}</div>
-      <div className="text-xs opacity-90">₹{inr(amount)}</div>
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden />
+        {label}
+      </div>
+      <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">{count}</div>
+      <div className="text-xs tabular-nums text-slate-500">₹{inr(amount)}</div>
     </div>
-  );
-}
-
-function ViewTab({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded-md px-3 py-1.5 transition ${
-        active ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300" : "text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 
 function StatusPill({ status }: { status: string }) {
   const cls =
     status === "approved"
-      ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+      ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
       : status === "rejected"
-        ? "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300"
+        ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
         : status === "paid"
-          ? "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300"
-          : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300";
+          ? "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
+          : "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300";
   return (
-    <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${cls}`}>
+    <span className={`rounded-md px-2 py-0.5 text-xs font-medium capitalize ${cls}`}>
       {status}
     </span>
   );
@@ -749,8 +799,8 @@ function ForwardedToFinanceStamp({ claim }: { claim: Claim }) {
   if (!claim.shared_with_finance_at) return null;
   const n = claim.shared_with_finance_phones?.length || 0;
   return (
-    <div className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-300">
-      📤 Forwarded to finance{n > 1 ? ` (${n} contacts)` : ""} ·{" "}
+    <div className="mt-1 inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
+      <Send className="h-3 w-3" strokeWidth={2} /> Forwarded to finance{n > 1 ? ` (${n} contacts)` : ""} ·{" "}
       {formatDate(claim.shared_with_finance_at)}
     </div>
   );
@@ -758,7 +808,7 @@ function ForwardedToFinanceStamp({ claim }: { claim: Claim }) {
 
 function AttachmentChips({ atts }: { atts?: Claim["attachments"] }) {
   if (!atts || atts.length === 0)
-    return <span className="text-xs text-slate-400 dark:text-slate-500">—</span>;
+    return <span className="text-xs text-slate-400">—</span>;
   return (
     <div className="flex flex-wrap gap-1">
       {atts.map((a) => (
@@ -767,10 +817,10 @@ function AttachmentChips({ atts }: { atts?: Claim["attachments"] }) {
           href={attachmentUrl(a.path)}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[11px] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+          className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
           title={a.title}
         >
-          <span aria-hidden>📎</span>
+          <Paperclip className="h-3 w-3 shrink-0 text-slate-400" strokeWidth={2} />
           <span className="max-w-[140px] truncate">{a.title}</span>
         </a>
       ))}
@@ -833,13 +883,29 @@ function EmployeeRollupTable({
     });
   }, [rollups, statusFilter, query]);
 
+  // Sort the visible rollups. Count/amount accessors mirror the
+  // shownCount/shownAmount the row renders (status-filter-aware) so the
+  // sort order always matches the numbers on screen. Default: highest
+  // total amount first — admins usually scan for the biggest spenders.
+  const sort = useTableSort(
+    visibleRollups,
+    {
+      name: (r) => r.employee_name ?? r.employee_code ?? "",
+      count: (r) => (statusFilter === "all" ? r.total_count : countFor(r, statusFilter)),
+      amount: (r) =>
+        Number(statusFilter === "all" ? r.total_amount : amountFor(r, statusFilter)),
+      last: (r) => r.last_claim_at ?? "",
+    },
+    { key: "amount", dir: "desc" }
+  );
+
   const filterClaims = (claims: Claim[]) =>
     statusFilter === "all" ? claims : claims.filter((c) => c.status === statusFilter);
 
   return (
-    <section id={id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
+    <section id={id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">By employee</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">By employee</h2>
         <span className="text-xs text-slate-500">
           {visibleRollups.length === rollups.length
             ? `${rollups.length} employee(s)`
@@ -854,27 +920,27 @@ function EmployeeRollupTable({
               const active = statusFilter === s;
               const palette: Record<StatusFilter, string> = {
                 all: active
-                  ? "bg-slate-700 text-white dark:bg-slate-200 dark:text-slate-900"
-                  : "bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600",
+                  ? "border-indigo-600 bg-indigo-600 text-white"
+                  : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800",
                 pending: active
-                  ? "bg-amber-500 text-white"
-                  : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900",
+                  ? "border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                  : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800",
                 approved: active
-                  ? "bg-emerald-600 text-white"
-                  : "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 dark:hover:bg-emerald-900",
+                  ? "border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+                  : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800",
                 paid: active
-                  ? "bg-indigo-600 text-white"
-                  : "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200 dark:hover:bg-indigo-900",
+                  ? "border-indigo-300 bg-indigo-100 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200"
+                  : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800",
                 rejected: active
-                  ? "bg-rose-600 text-white"
-                  : "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 hover:bg-rose-200 dark:hover:bg-rose-900",
+                  ? "border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
+                  : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800",
               };
               return (
                 <button
                   key={s}
                   type="button"
                   onClick={() => setStatusFilter(s)}
-                  className={`rounded-full px-3 py-1 text-[11px] font-medium uppercase tracking-wider transition ${palette[s]}`}
+                  className={`rounded-md border px-2.5 py-1 text-xs font-medium capitalize transition ${palette[s]}`}
                 >
                   {s === "all" ? "All" : s} · {totals[s]}
                 </button>
@@ -886,34 +952,42 @@ function EmployeeRollupTable({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search employee…"
-            className="ml-auto w-full sm:w-52 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+            className="ml-auto w-full sm:w-52 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-[13px] focus:border-indigo-500 focus:outline-none"
           />
         </div>
       )}
 
       {rollups.length === 0 ? (
-        <p className="text-sm text-slate-600 dark:text-slate-400">No claims submitted yet.</p>
+        <p className="text-[13px] text-slate-500">No claims submitted yet.</p>
       ) : visibleRollups.length === 0 ? (
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-[13px] text-slate-500">
           No employees match this filter. Clear the search or click &quot;All&quot;.
         </p>
       ) : (
         <>
           {/* Desktop ≥md: table layout */}
-          <div className="hidden md:block overflow-x-auto -mx-5 px-5">
-            <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+          <div className="hidden md:block overflow-x-auto -mx-4 px-4">
+            <table className="w-full text-[13px]">
+              <thead className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="pb-2 w-6"></th>
-                  <th className="pb-2">Employee</th>
-                  <th className="pb-2">Breakdown</th>
-                  <th className="pb-2 text-right">Total claims</th>
-                  <th className="pb-2 text-right">Total amount</th>
-                  <th className="pb-2 text-right">Last claim</th>
+                  <th className="w-6 px-3 py-2"></th>
+                  <th className="px-3 py-2">
+                    <SortHeader label="Employee" sortKey="name" state={sort} />
+                  </th>
+                  <th className="px-3 py-2">Breakdown</th>
+                  <th className="px-3 py-2 text-right">
+                    <SortHeader label="Total claims" sortKey="count" state={sort} align="right" />
+                  </th>
+                  <th className="px-3 py-2 text-right">
+                    <SortHeader label="Total amount" sortKey="amount" state={sort} align="right" />
+                  </th>
+                  <th className="px-3 py-2 text-right">
+                    <SortHeader label="Last claim" sortKey="last" state={sort} align="right" />
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {visibleRollups.map((r) => {
+                {sort.sorted.map((r) => {
                   const isOpen = expanded[r.employee_id] !== undefined;
                   const raw = expanded[r.employee_id];
                   const claims = Array.isArray(raw) ? filterClaims(raw) : raw;
@@ -924,35 +998,39 @@ function EmployeeRollupTable({
                   return (
                     <Fragment key={r.employee_id}>
                       <tr
-                        className={`cursor-pointer border-b border-slate-200/50 transition hover:bg-indigo-50/40 ${
-                          isOpen ? "bg-indigo-50/40" : ""
+                        className={`cursor-pointer border-b border-slate-100 dark:border-slate-800/60 transition hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
+                          isOpen ? "bg-slate-50 dark:bg-slate-800/40" : ""
                         }`}
                         onClick={() => onToggle(r.employee_id)}
                       >
-                        <td className="py-2 text-slate-500 text-xs">
-                          {isOpen ? "▾" : "▸"}
+                        <td className="px-3 py-2 text-slate-400">
+                          {isOpen ? (
+                            <ChevronDown className="h-4 w-4" strokeWidth={2} />
+                          ) : (
+                            <ChevronRight className="h-4 w-4" strokeWidth={2} />
+                          )}
                         </td>
-                        <td className="py-2">
-                          <div className="font-semibold text-base">{r.employee_name || "—"}</div>
-                          <div className="text-sm text-slate-600 dark:text-slate-400 font-mono">
+                        <td className="px-3 py-2">
+                          <div className="font-medium text-slate-900 dark:text-slate-100">{r.employee_name || "—"}</div>
+                          <div className="font-mono text-xs text-slate-500">
                             {r.employee_code}
                           </div>
                         </td>
-                        <td className="py-2">
+                        <td className="px-3 py-2">
                           <RollupChips r={r} only={statusFilter} />
                         </td>
-                        <td className="py-2 text-right font-medium">{shownCount}</td>
-                        <td className="py-2 text-right font-medium">
+                        <td className="px-3 py-2 text-right font-medium tabular-nums">{shownCount}</td>
+                        <td className="px-3 py-2 text-right font-medium tabular-nums">
                           ₹{inr(shownAmount)}
                         </td>
-                        <td className="py-2 text-right text-sm text-slate-500">
+                        <td className="px-3 py-2 text-right text-slate-500">
                           {formatDate(r.last_claim_at)}
                         </td>
                       </tr>
                       {isOpen && (
-                        <tr className="bg-slate-50 dark:bg-slate-800">
+                        <tr className="bg-slate-50 dark:bg-slate-900/60">
                           <td colSpan={6} className="p-0">
-                            <div className="border-l-2 border-indigo-200 dark:border-indigo-900 px-5 py-4">
+                            <div className="border-l-2 border-indigo-300 dark:border-indigo-800 px-4 py-3">
                               {claims === "loading" ? (
                                 <p className="text-xs text-slate-500">Loading claims…</p>
                               ) : !claims || claims.length === 0 ? (
@@ -984,7 +1062,7 @@ function EmployeeRollupTable({
 
           {/* Mobile <md: card list — same data, vertical stack so it
               never forces horizontal scroll on a phone. */}
-          <ul className="md:hidden space-y-3">
+          <ul className="md:hidden space-y-2">
             {visibleRollups.map((r) => {
               const isOpen = expanded[r.employee_id] !== undefined;
               const raw = expanded[r.employee_id];
@@ -996,34 +1074,38 @@ function EmployeeRollupTable({
               return (
                 <li
                   key={r.employee_id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
                 >
                   <button
                     type="button"
                     onClick={() => onToggle(r.employee_id)}
                     className={`w-full text-left p-3 ${
-                      isOpen ? "bg-indigo-50/40" : ""
+                      isOpen ? "bg-slate-50 dark:bg-slate-800/40" : ""
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-slate-500">
-                            {isOpen ? "▾" : "▸"}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-slate-400">
+                            {isOpen ? (
+                              <ChevronDown className="h-4 w-4" strokeWidth={2} />
+                            ) : (
+                              <ChevronRight className="h-4 w-4" strokeWidth={2} />
+                            )}
                           </span>
-                          <span className="font-medium truncate">
+                          <span className="truncate font-medium text-slate-900 dark:text-slate-100">
                             {r.employee_name || "—"}
                           </span>
                         </div>
-                        <div className="ml-5 text-[11px] text-slate-600 dark:text-slate-400 font-mono">
+                        <div className="ml-5 font-mono text-xs text-slate-500">
                           {r.employee_code}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="text-sm font-semibold">
+                        <div className="text-[13px] font-semibold tabular-nums">
                           ₹{inr(shownAmount)}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-xs text-slate-500">
                           {shownCount} claim{shownCount === 1 ? "" : "s"}
                         </div>
                       </div>
@@ -1031,12 +1113,12 @@ function EmployeeRollupTable({
                     <div className="mt-2">
                       <RollupChips r={r} only={statusFilter} />
                     </div>
-                    <div className="mt-1 text-[11px] text-slate-500">
+                    <div className="mt-1 text-xs text-slate-500">
                       Last claim: {formatDate(r.last_claim_at)}
                     </div>
                   </button>
                   {isOpen && (
-                    <div className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-3">
+                    <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 px-3 py-3">
                       {claims === "loading" ? (
                         <p className="text-xs text-slate-500">Loading claims…</p>
                       ) : !claims || claims.length === 0 ? (
@@ -1074,10 +1156,10 @@ function RollupChips({ r, only = "all" }: { r: EmployeeRollup; only?: StatusFilt
   ];
   if (only !== "all") chips = chips.filter((c) => c.label === only);
   const palette: Record<string, string> = {
-    amber: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
-    emerald: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
-    indigo: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
-    rose: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300",
+    amber: "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
+    emerald: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
+    indigo: "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300",
+    rose: "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300",
   };
   return (
     <div className="flex flex-wrap gap-1">
@@ -1086,13 +1168,13 @@ function RollupChips({ r, only = "all" }: { r: EmployeeRollup; only?: StatusFilt
         .map((c) => (
           <span
             key={c.label}
-            className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${palette[c.tone]}`}
+            className={`rounded-md px-2 py-0.5 text-xs font-medium capitalize ${palette[c.tone]}`}
           >
             {c.count} {c.label} · ₹{inr(c.amount)}
           </span>
         ))}
       {chips.every((c) => c.count === 0) && (
-        <span className="text-xs text-slate-400 dark:text-slate-500">—</span>
+        <span className="text-xs text-slate-400">—</span>
       )}
     </div>
   );
@@ -1118,16 +1200,16 @@ function ExpandedClaimsList({
   onReject: (id: number, reason: string) => void;
 }) {
   return (
-    <ul className="space-y-3">
+    <ul className="space-y-2">
       {claims.map((c) => (
         <li
           key={c.id}
-          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3"
+          className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-slate-800 dark:text-slate-200">
+                <span className="font-medium text-slate-900 dark:text-slate-100">
                   {c.reimbursement_type?.name || c.category || "—"}
                 </span>
                 <StatusPill status={c.status} />
@@ -1136,7 +1218,7 @@ function ExpandedClaimsList({
                 </span>
               </div>
               {c.description && (
-                <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">{c.description}</div>
+                <div className="mt-1 text-xs text-slate-500">{c.description}</div>
               )}
               {renderDetailsInline(c.details, c.reimbursement_type?.code)}
               {c.status === "rejected" && c.reject_reason && (
@@ -1150,7 +1232,7 @@ function ExpandedClaimsList({
               </div>
             </div>
             <div className="text-right">
-              <div className="text-sm font-semibold">₹{inr(c.amount)}</div>
+              <div className="text-[13px] font-semibold tabular-nums">₹{inr(c.amount)}</div>
               <div className="mt-2 whitespace-nowrap">
                 {rejectingId === c.id ? (
                   <InlineReject
@@ -1243,9 +1325,9 @@ function ClaimsTable({
   );
 
   return (
-    <section id={id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
+    <section id={id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">Past requests</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Past requests</h2>
         <span className="text-xs text-slate-500">{items.length} record(s) total</span>
       </div>
 
@@ -1257,7 +1339,7 @@ function ClaimsTable({
       />
 
       {dateFiltered.length === 0 ? (
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-[13px] text-slate-500">
           {items.length === 0
             ? `No claims ${view === "mine" ? "from you yet" : "submitted yet"}.`
             : 'No claims in this range. Pick a wider range or click "All".'}
@@ -1265,18 +1347,18 @@ function ClaimsTable({
       ) : (
         <>
           {/* Desktop ≥md: table */}
-          <div className="hidden md:block overflow-x-auto -mx-5 px-5">
-            <table className="w-full text-sm">
-              <thead className="border-b border-slate-200 dark:border-slate-700 text-left text-xs uppercase tracking-wider text-slate-500">
+          <div className="hidden md:block overflow-x-auto -mx-4 px-4">
+            <table className="w-full text-[13px]">
+              <thead className="border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="pb-2">Expense date</th>
-                  {showAdminCols && <th className="pb-2">Employee</th>}
-                  <th className="pb-2">Type</th>
-                  <th className="pb-2">Description</th>
-                  <th className="pb-2">Receipts</th>
-                  <th className="pb-2 text-right">Amount</th>
-                  <th className="pb-2">Status</th>
-                  {showAdminCols && <th className="pb-2 text-right">Actions</th>}
+                  <th className="px-3 py-2">Expense date</th>
+                  {showAdminCols && <th className="px-3 py-2">Employee</th>}
+                  <th className="px-3 py-2">Type</th>
+                  <th className="px-3 py-2">Description</th>
+                  <th className="px-3 py-2">Receipts</th>
+                  <th className="px-3 py-2 text-right">Amount</th>
+                  <th className="px-3 py-2">Status</th>
+                  {showAdminCols && <th className="px-3 py-2 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1286,8 +1368,8 @@ function ClaimsTable({
 
                   if (isEditing && types && onSaveEdit && onCancelEdit) {
                     return (
-                      <tr key={c.id} className="border-b border-slate-200/50">
-                        <td colSpan={colSpan} className="py-3">
+                      <tr key={c.id} className="border-b border-slate-100 dark:border-slate-800/60">
+                        <td colSpan={colSpan} className="px-3 py-3">
                           <InlineEditClaim
                             claim={c}
                             types={types}
@@ -1301,16 +1383,16 @@ function ClaimsTable({
                   }
 
                   return (
-                    <tr key={c.id} className="border-b border-slate-200/50 align-top">
-                      <td className="py-2 text-sm text-slate-700 dark:text-slate-300">{formatDate(c.expense_date || c.inserted_at)}</td>
+                    <tr key={c.id} className="border-b border-slate-100 dark:border-slate-800/60 align-top hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="px-3 py-2 text-slate-600 dark:text-slate-300">{formatDate(c.expense_date || c.inserted_at)}</td>
                       {showAdminCols && (
-                        <td className="py-2">
-                          <div className="font-semibold text-base">{c.employee?.name || "—"}</div>
-                          <div className="text-sm text-slate-600 dark:text-slate-400 font-mono">{c.employee?.employee_code}</div>
+                        <td className="px-3 py-2">
+                          <div className="font-medium text-slate-900 dark:text-slate-100">{c.employee?.name || "—"}</div>
+                          <div className="font-mono text-xs text-slate-500">{c.employee?.employee_code}</div>
                         </td>
                       )}
-                      <td className="py-2">{c.reimbursement_type?.name || c.category || "—"}</td>
-                      <td className="py-2 text-slate-600 dark:text-slate-400">
+                      <td className="px-3 py-2 text-slate-700 dark:text-slate-200">{c.reimbursement_type?.name || c.category || "—"}</td>
+                      <td className="px-3 py-2 text-slate-500">
                         {c.description || (c.details && Object.keys(c.details).length > 0 ? "" : "—")}
                         {renderDetailsInline(c.details, c.reimbursement_type?.code)}
                         {c.status === "rejected" && c.reject_reason && (
@@ -1320,16 +1402,16 @@ function ClaimsTable({
                         )}
                         <ForwardedToFinanceStamp claim={c} />
                       </td>
-                      <td className="py-2"><AttachmentChips atts={c.attachments} /></td>
-                      <td className="py-2 text-right font-medium">₹{inr(c.amount)}</td>
-                      <td className="py-2">
+                      <td className="px-3 py-2"><AttachmentChips atts={c.attachments} /></td>
+                      <td className="px-3 py-2 text-right font-medium tabular-nums">₹{inr(c.amount)}</td>
+                      <td className="px-3 py-2">
                         <div className="flex flex-col items-start gap-1">
                           <StatusPill status={c.status} />
                           {canEditOwn && c.status === "pending" && onStartEdit && (
                             <button
                               type="button"
                               onClick={() => onStartEdit(c.id)}
-                              className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                              className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
                               title="Edit this claim — only allowed while pending"
                             >
                               Edit
@@ -1338,7 +1420,7 @@ function ClaimsTable({
                         </div>
                       </td>
                       {showAdminCols && (
-                        <td className="py-2 text-right whitespace-nowrap">
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
                           {rejectingId === c.id ? (
                             <InlineReject
                               busy={busyId === c.id}
@@ -1364,14 +1446,14 @@ function ClaimsTable({
           </div>
 
           {/* Mobile <md: card list */}
-          <ul className="md:hidden space-y-3">
+          <ul className="md:hidden space-y-2">
             {dateFiltered.map((c) => {
               const isEditing = editingId === c.id;
               if (isEditing && types && onSaveEdit && onCancelEdit) {
                 return (
                   <li
                     key={c.id}
-                    className="rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-800 p-3"
+                    className="rounded-lg border border-indigo-300 dark:border-indigo-800 bg-white dark:bg-slate-900 p-3"
                   >
                     <InlineEditClaim
                       claim={c}
@@ -1386,34 +1468,34 @@ function ClaimsTable({
               return (
                 <li
                   key={c.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3"
+                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                        <span className="font-medium text-slate-900 dark:text-slate-100">
                           {c.reimbursement_type?.name || c.category || "—"}
                         </span>
                         <StatusPill status={c.status} />
                       </div>
-                      <div className="mt-0.5 text-sm text-slate-500">
+                      <div className="mt-0.5 text-xs text-slate-500">
                         {formatDate(c.expense_date || c.inserted_at)}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-sm font-semibold">₹{inr(c.amount)}</div>
+                      <div className="text-[13px] font-semibold tabular-nums">₹{inr(c.amount)}</div>
                     </div>
                   </div>
 
                   {showAdminCols && c.employee && (
-                    <div className="mt-2 text-[11px] text-slate-600 dark:text-slate-400">
+                    <div className="mt-2 text-xs text-slate-500">
                       {c.employee.name}{" "}
                       <span className="font-mono">· {c.employee.employee_code}</span>
                     </div>
                   )}
 
                   {c.description && (
-                    <div className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">{c.description}</div>
+                    <div className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">{c.description}</div>
                   )}
                   {renderDetailsInline(c.details, c.reimbursement_type?.code)}
 
@@ -1432,7 +1514,7 @@ function ClaimsTable({
                   )}
 
                   {canEditOwn && c.status === "pending" && onStartEdit && (
-                    <div className="mt-3 border-t border-slate-100 dark:border-slate-800 pt-2 flex justify-end">
+                    <div className="mt-3 border-t border-slate-100 dark:border-slate-800/60 pt-2 flex justify-end">
                       <button
                         type="button"
                         onClick={() => onStartEdit(c.id)}
@@ -1444,7 +1526,7 @@ function ClaimsTable({
                   )}
 
                   {showAdminCols && (
-                    <div className="mt-3 border-t border-slate-100 dark:border-slate-800 pt-2">
+                    <div className="mt-3 border-t border-slate-100 dark:border-slate-800/60 pt-2">
                       {rejectingId === c.id ? (
                         <InlineReject
                           busy={busyId === c.id}
@@ -1493,14 +1575,14 @@ function ActionButtons({
         <button
           disabled={busy}
           onClick={onApprove}
-          className="mr-3 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 disabled:opacity-50"
+          className="mr-3 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 disabled:opacity-50"
         >
           Approve
         </button>
         <button
           disabled={busy}
           onClick={onReject}
-          className="text-xs font-medium text-rose-700 dark:text-rose-300 hover:text-rose-800 disabled:opacity-50"
+          className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:text-rose-500 disabled:opacity-50"
         >
           Reject
         </button>
@@ -1512,13 +1594,13 @@ function ActionButtons({
       <button
         disabled={busy}
         onClick={onPay}
-        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 disabled:opacity-50"
+        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 disabled:opacity-50"
       >
         Mark paid
       </button>
     );
   }
-  return <span className="text-xs text-slate-400 dark:text-slate-500">—</span>;
+  return <span className="text-xs text-slate-400">—</span>;
 }
 
 function InlineReject({
@@ -1532,25 +1614,25 @@ function InlineReject({
 }) {
   const [reason, setReason] = useState("");
   return (
-    <div className="flex items-center justify-end gap-1">
+    <div className="flex items-center justify-end gap-1.5">
       <input
         value={reason}
         onChange={(e) => setReason(e.target.value)}
         placeholder="Reason"
-        className="w-40 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs focus:border-rose-500 focus:outline-none"
+        className="w-40 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs focus:border-rose-500 focus:outline-none"
         autoFocus
       />
       <button
         disabled={busy || !reason.trim()}
         onClick={() => onSubmit(reason.trim())}
-        className="rounded bg-rose-600 px-2 py-1 text-xs font-medium text-white hover:bg-rose-500 disabled:opacity-50"
+        className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-rose-500 disabled:opacity-50"
       >
         Confirm
       </button>
       <button
         disabled={busy}
         onClick={onCancel}
-        className="text-xs text-slate-500 hover:text-slate-700 disabled:opacity-50"
+        className="text-xs font-medium text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 disabled:opacity-50"
       >
         Cancel
       </button>
@@ -1568,15 +1650,15 @@ function SubFieldsSection({
   onChange: (key: string, val: unknown) => void;
 }) {
   return (
-    <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 p-4">
-      <div className="mb-2 text-xs font-medium text-indigo-700 dark:text-indigo-300">
+    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 p-4">
+      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
         Tell us more about this expense
       </div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {fields.map((f) => {
           const required = "required" in f && f.required;
           const labelEl = (
-            <span className="text-xs text-slate-600 dark:text-slate-400">
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
               {f.label}
               {required && <span className="text-rose-600 dark:text-rose-400"> *</span>}
             </span>
@@ -1589,7 +1671,7 @@ function SubFieldsSection({
                 <select
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className={inputCls + " mt-1"}
                 >
                   <option value="">Select…</option>
                   {f.options.map((opt) => (
@@ -1610,7 +1692,7 @@ function SubFieldsSection({
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
                   placeholder={f.placeholder}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className={inputCls + " mt-1"}
                 />
               </label>
             );
@@ -1625,7 +1707,7 @@ function SubFieldsSection({
                   min={f.min}
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className={inputCls + " mt-1"}
                 />
               </label>
             );
@@ -1638,7 +1720,7 @@ function SubFieldsSection({
                   type="date"
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className={inputCls + " mt-1"}
                 />
               </label>
             );
@@ -1651,7 +1733,7 @@ function SubFieldsSection({
                   type="month"
                   value={String(values[f.key] ?? "")}
                   onChange={(e) => onChange(f.key, e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className={inputCls + " mt-1"}
                 />
               </label>
             );
@@ -1663,9 +1745,9 @@ function SubFieldsSection({
                   type="checkbox"
                   checked={Boolean(values[f.key])}
                   onChange={(e) => onChange(f.key, e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 focus:ring-indigo-500"
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500"
                 />
-                <span className="text-xs text-slate-700 dark:text-slate-300">{f.label}</span>
+                <span className="text-[13px] text-slate-700 dark:text-slate-300">{f.label}</span>
               </label>
             );
           }
@@ -1678,7 +1760,7 @@ function SubFieldsSection({
                   onChange={(e) => onChange(f.key, e.target.value)}
                   rows={3}
                   placeholder={f.placeholder}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  className={inputCls + " mt-1"}
                 />
               </label>
             );
@@ -1772,25 +1854,25 @@ function InlineEditClaim({
   }
 
   return (
-    <form onSubmit={save} className="space-y-4 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 p-4">
+    <form onSubmit={save} className="space-y-3 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 p-4">
       <div className="flex items-center justify-between gap-2">
-        <div className="text-xs font-medium text-indigo-700 dark:text-indigo-300">
+        <div className="text-xs font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
           Editing claim #{claim.id}
         </div>
-        <div className="text-[10px] text-slate-500">
+        <div className="text-xs text-slate-500">
           Locked once admin acts on it.
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className="block">
-          <span className="text-xs text-slate-600 dark:text-slate-400">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
             Type <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <select
             value={typeId}
             onChange={(e) => changeType(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className={inputCls + " mt-1"}
           >
             <option value="">Please pick a type</option>
             {types.map((t) => (
@@ -1802,7 +1884,7 @@ function InlineEditClaim({
         </label>
 
         <label className="block">
-          <span className="text-xs text-slate-600 dark:text-slate-400">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
             Expense date <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <input
@@ -1810,12 +1892,12 @@ function InlineEditClaim({
             value={expenseDate}
             onChange={(e) => setExpenseDate(e.target.value)}
             max={todayIso()}
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className={inputCls + " mt-1"}
           />
         </label>
 
         <label className="block">
-          <span className="text-xs text-slate-600 dark:text-slate-400">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
             Amount (₹) <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <input
@@ -1825,18 +1907,18 @@ function InlineEditClaim({
             step="0.01"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className={inputCls + " mt-1"}
           />
         </label>
 
         {selectedType?.code !== "other" && (
           <label className="block md:col-span-2">
-            <span className="text-xs text-slate-600 dark:text-slate-400">Description</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Description</span>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className={inputCls + " mt-1"}
             />
           </label>
         )}
@@ -1847,7 +1929,7 @@ function InlineEditClaim({
       )}
 
       {err && (
-        <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
@@ -1857,14 +1939,14 @@ function InlineEditClaim({
           type="button"
           disabled={busy}
           onClick={onCancel}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
         >
           Cancel
         </button>
         <button
           type="submit"
           disabled={busy}
-          className="rounded-lg bg-indigo-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
         >
           {busy ? "Saving…" : "Save changes"}
         </button>
@@ -1967,19 +2049,19 @@ function NewClaimForm({
   return (
     <form
       onSubmit={submit}
-      className="space-y-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5"
+      className="space-y-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
     >
-      <h2 className="text-base font-semibold text-slate-800 dark:text-slate-200">Claim a reimbursement</h2>
+      <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">Claim a reimbursement</h2>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className="block">
-          <span className="text-xs text-slate-600 dark:text-slate-400">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
             Type of reimbursement <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <select
             value={typeId}
             onChange={(e) => setTypeId(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className={inputCls + " mt-1"}
           >
             <option value="">Please pick a type</option>
             {types.map((t) => (
@@ -1990,7 +2072,7 @@ function NewClaimForm({
           </select>
         </label>
         <label className="block">
-          <span className="text-xs text-slate-600 dark:text-slate-400">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
             Expense date <span className="text-rose-600 dark:text-rose-400">*</span>
           </span>
           <input
@@ -1999,7 +2081,7 @@ function NewClaimForm({
             onChange={(e) => setExpenseDate(e.target.value)}
             max={todayIso()}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className={inputCls + " mt-1"}
           />
         </label>
       </div>
@@ -2017,18 +2099,18 @@ function NewClaimForm({
           to it would be redundant. */}
       {selectedType?.code !== "other" && (
         <label className="block">
-          <span className="text-xs text-slate-600 dark:text-slate-400">Description (optional)</span>
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Description (optional)</span>
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
-            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            className={inputCls + " mt-1"}
           />
         </label>
       )}
 
       <label className="block">
-        <span className="text-xs text-slate-600 dark:text-slate-400">
+        <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
           Amount (₹) <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
         <input
@@ -2039,23 +2121,27 @@ function NewClaimForm({
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           required
-          className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          className={inputCls + " mt-1"}
         />
       </label>
 
       <div>
-        <span className="text-xs text-slate-600 dark:text-slate-400">
+        <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
           Upload bill / receipt (maximum 5 MB each){" "}
           <span className="text-rose-600 dark:text-rose-400">*</span>
         </span>
         <label
-          className={`mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-3 text-sm transition ${
+          className={`mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-3 text-[13px] transition ${
             files.length === 0
-              ? "border-rose-300 bg-rose-50/60 text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:bg-rose-950/30 dark:text-rose-300"
-              : "border-emerald-300 bg-emerald-50/60 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"
+              ? "border-slate-300 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300"
+              : "border-emerald-300 bg-emerald-50/60 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
           }`}
         >
-          <span aria-hidden>{files.length === 0 ? "📤" : "✓"}</span>
+          {files.length === 0 ? (
+            <Upload className="h-4 w-4 text-slate-400" strokeWidth={2} />
+          ) : (
+            <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" strokeWidth={2} />
+          )}
           <span>
             {files.length === 0
               ? "Choose bill / receipt (required)"
@@ -2072,17 +2158,17 @@ function NewClaimForm({
           />
         </label>
         {files.length === 0 && (
-          <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+          <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">
             A bill or receipt is required — the claim can&apos;t be settled without it.
           </p>
         )}
         {files.length > 0 && (
-          <ul className="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-300">
+          <ul className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
             {files.map((f, i) => (
-              <li key={i} className="flex items-center justify-between rounded bg-slate-50 dark:bg-slate-800 px-2 py-1">
+              <li key={i} className="flex items-center justify-between rounded-md bg-slate-50 dark:bg-slate-800 px-2 py-1">
                 <span className="truncate">{f.name}</span>
                 <span
-                  className={`ml-2 shrink-0 ${
+                  className={`ml-2 shrink-0 tabular-nums ${
                     f.size > 5 * 1024 * 1024 ? "text-rose-600 dark:text-rose-400" : "text-slate-500"
                   }`}
                 >
@@ -2090,7 +2176,7 @@ function NewClaimForm({
                 </span>
               </li>
             ))}
-            <li className="text-[11px] text-slate-500">
+            <li className="text-xs tabular-nums text-slate-500">
               Total: {(total / 1024).toFixed(0)} KB
             </li>
           </ul>
@@ -2098,12 +2184,12 @@ function NewClaimForm({
       </div>
 
       {err && (
-        <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
 
-      <div className="text-[11px] text-slate-500">* Indicates required fields</div>
+      <div className="text-xs text-slate-500">* Indicates required fields</div>
 
       <div>
         <button
@@ -2115,7 +2201,7 @@ function NewClaimForm({
                 ? "Submitting…"
                 : "Submit claim"
           }
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-60"
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {busy ? "Submitting…" : "Request Reimbursement"}
         </button>

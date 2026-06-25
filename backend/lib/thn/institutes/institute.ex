@@ -15,13 +15,17 @@ defmodule Thn.Institutes.Institute do
     field :phones, {:array, :string}, default: []
     field :emails, {:array, :string}, default: []
     field :comments, :string
+    # "culinary" (hospitality / IHM — the original directory) or "engineering".
+    # Drives the tabs on the Institutes page; defaults to culinary so all
+    # pre-existing rows stay in the culinary tab.
+    field :category, :string, default: "culinary"
     belongs_to :created_by, User, foreign_key: :created_by_user_id
     timestamps(type: :utc_datetime)
   end
 
   def changeset(institute, attrs) do
     institute
-    |> cast(attrs, [:name, :address, :city, :state, :phones, :emails, :comments, :created_by_user_id])
+    |> cast(attrs, [:name, :address, :city, :state, :phones, :emails, :comments, :category, :created_by_user_id])
     |> validate_required([:name])
     |> update_change(:name, &String.trim/1)
     |> update_change(:phones, &dedupe_trim/1)

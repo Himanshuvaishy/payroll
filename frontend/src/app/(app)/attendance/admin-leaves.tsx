@@ -7,26 +7,32 @@ import {
   type LeaveRequest,
   type LeaveType,
 } from "@/lib/api";
+import { useDialog } from "@/components/ui/dialog";
 import { DateRangeFilter } from "@/components/date-range-filter";
-import { type DateRange, formatIndianDate, rangeForPreset } from "@/lib/dates";
+import { type DateRange, formatIndianDate, isoDay, rangeForPreset } from "@/lib/dates";
 
 type View = "all" | "mine";
 
 export function LeaveRequestsTable({
   requests,
   isAdmin,
+  canManage = false,
   onChanged,
   types,
 }: {
   requests: LeaveRequest[];
   isAdmin: boolean;
+  // Approve is allowed for any approver (admin OR hr); reject/delete/mark-leave stay admin-only via canManage.
+  canManage?: boolean;
   onChanged: () => void;
   types: LeaveType[];
 }) {
+  const { confirm, alert } = useDialog();
   const [view, setView] = useState<View>(isAdmin ? "all" : "mine");
   const [filtered, setFiltered] = useState<LeaveRequest[]>(requests);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [showMarkForm, setShowMarkForm] = useState(false);
+  const [editTarget, setEditTarget] = useState<LeaveRequest | null>(null);
   // Date range — defaults to this month so the table is short.
   // Pending requests in any month still show up via the standalone
   // "Pending late check-ins" cards on /admin/attendance; this table
@@ -36,6 +42,23 @@ export function LeaveRequestsTable({
   // Filter the "fetched" leaves by date range. Multi-day leaves are
   // included if any part of them overlaps the window.
   const dateFiltered = useMemo(() => {
+    // Ongoing = leave active today (start ≤ today ≤ end). Upcoming = leave
+    // that starts AFTER today. Both sorted soonest-first. So a leave that
+    // begins today moves from Upcoming into Ongoing automatically.
+    if (range.preset === "ongoing" || range.preset === "upcoming") {
+      const today = isoDay(new Date());
+      const matches = filtered.filter((r) => {
+        const s = r.start_date || "";
+        if (!s) return false;
+        const e = r.end_date || s;
+        return range.preset === "ongoing"
+          ? s <= today && e >= today
+          : s > today;
+      });
+      return [...matches].sort((a, b) =>
+        (a.start_date || "").localeCompare(b.start_date || ""),
+      );
+    }
     if (range.preset === "all") return filtered;
     return filtered.filter((r) => {
       const s = r.start_date || "";
@@ -68,14 +91,12 @@ export function LeaveRequestsTable({
 
   async function setStatus(req: LeaveRequest, action: "approve" | "reject") {
     if (action === "approve") {
-      // Warn admin if part of this request will become Loss of Pay.
-      // We can't easily compute it client-side without quota+used data per
-      // type, so we just remind them about the auto-LOP rule.
+      // Simple confirm so an approval isn't fired by an accidental tap.
       const days = Number(req.days);
-      const ok = confirm(
-        `Approve ${days} day(s) for ${req.employee?.name ?? "this employee"}?\n\n` +
-          `If this exceeds their monthly quota, the over-quota days will be automatically marked as Loss of Pay (deducted from salary).`
-      );
+      const ok = await confirm({
+        title: `Approve ${days} day(s) for ${req.employee?.name ?? "this employee"}?`,
+        confirmLabel: "Approve",
+      });
       if (!ok) return;
     }
 
@@ -84,20 +105,27 @@ export function LeaveRequestsTable({
       await api(`/leave/requests/${req.id}/${action}`, { method: "POST", body: {} });
       onChanged();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Action failed");
+      await alert(e instanceof Error ? e.message : "Action failed");
     } finally {
       setBusyId(null);
     }
   }
 
   async function remove(id: number) {
-    if (!confirm("Delete this leave request? This cannot be undone.")) return;
+    if (
+      !(await confirm({
+        title: "Delete this leave request?",
+        body: "This cannot be undone.",
+        tone: "danger",
+      }))
+    )
+      return;
     setBusyId(id);
     try {
       await api(`/leave/requests/${id}`, { method: "DELETE" });
       onChanged();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Delete failed");
+      await alert(e instanceof Error ? e.message : "Delete failed");
     } finally {
       setBusyId(null);
     }
@@ -108,13 +136,20 @@ export function LeaveRequestsTable({
   // rows. Backend enforces the actual rules; we just present the option.
   async function withdraw(req: LeaveRequest) {
     const days = req.days;
-    if (!confirm(`Withdraw this ${days}-day ${req.leave_type?.name || ""} leave request?`)) return;
+    if (
+      !(await confirm({
+        title: `Withdraw this ${days}-day ${req.leave_type?.name || ""} leave request?`,
+        confirmLabel: "Withdraw",
+        tone: "danger",
+      }))
+    )
+      return;
     setBusyId(req.id);
     try {
       await api(`/leave/requests/${req.id}/cancel`, { method: "POST", body: {} });
       onChanged();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Withdraw failed");
+      await alert(e instanceof Error ? e.message : "Withdraw failed");
     } finally {
       setBusyId(null);
     }
@@ -181,7 +216,7 @@ export function LeaveRequestsTable({
         </div>
       </div>
 
-      {isAdmin && showMarkForm && (
+      {canManage && showMarkForm && (
         <MarkLeaveForm
           types={types}
           onDone={() => {
@@ -191,9 +226,21 @@ export function LeaveRequestsTable({
         />
       )}
 
+      {canManage && editTarget && (
+        <EditLeaveDatesModal
+          leave={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={() => {
+            setEditTarget(null);
+            onChanged();
+          }}
+        />
+      )}
+
       <DateRangeFilter
         range={range}
         onChange={setRange}
+        presets={["ongoing", "upcoming", "month", "lastMonth", "fy", "all"]}
         summary={`${totalApprovedDays} approved day(s) · ${dateFiltered.length} record(s)`}
         className="mb-3"
       />
@@ -243,11 +290,6 @@ export function LeaveRequestsTable({
                     <span className="ml-2 font-medium text-slate-700 dark:text-slate-300">
                       {fmtDays(r.days)} day{Number(r.days) === 1 ? "" : "s"}
                     </span>
-                    {r.lop_days && Number(r.lop_days) > 0 ? (
-                      <span className="ml-2 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                        {fmtDays(r.lop_days)} LOP
-                      </span>
-                    ) : null}
                   </div>
                 </div>
                 <StatusPill status={r.status} />
@@ -269,6 +311,7 @@ export function LeaveRequestsTable({
                         >
                           Approve
                         </button>
+                        {canManage && (
                         <button
                           disabled={busyId === r.id}
                           onClick={() => setStatus(r, "reject")}
@@ -276,8 +319,19 @@ export function LeaveRequestsTable({
                         >
                           Reject
                         </button>
+                        )}
                       </>
                     )}
+                    {canManage && (
+                    <button
+                      disabled={busyId === r.id}
+                      onClick={() => setEditTarget(r)}
+                      className="rounded-md bg-indigo-100 dark:bg-indigo-950 px-3 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 disabled:opacity-50"
+                    >
+                      Edit dates
+                    </button>
+                    )}
+                    {canManage && (
                     <button
                       disabled={busyId === r.id}
                       onClick={() => remove(r.id)}
@@ -285,6 +339,7 @@ export function LeaveRequestsTable({
                     >
                       Delete
                     </button>
+                    )}
                   </>
                 ) : canWithdraw(r) ? (
                   <button
@@ -335,11 +390,6 @@ export function LeaveRequestsTable({
                   <td className="py-2">{formatIndianDate(r.end_date)}</td>
                   <td className="py-2 pr-3 tabular-nums">
                     {fmtDays(r.days)}
-                    {r.lop_days && Number(r.lop_days) > 0 ? (
-                      <span className="ml-2 rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                        {fmtDays(r.lop_days)} LOP
-                      </span>
-                    ) : null}
                   </td>
                   <td className="py-2 text-slate-600 dark:text-slate-400 max-w-[180px] truncate">
                     {r.reason || "—"}
@@ -359,6 +409,7 @@ export function LeaveRequestsTable({
                             >
                               Approve
                             </button>
+                            {canManage && (
                             <button
                               disabled={busyId === r.id}
                               onClick={() => setStatus(r, "reject")}
@@ -366,8 +417,19 @@ export function LeaveRequestsTable({
                             >
                               Reject
                             </button>
+                            )}
                           </>
                         )}
+                        {canManage && (
+                        <button
+                          disabled={busyId === r.id}
+                          onClick={() => setEditTarget(r)}
+                          className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 mr-3 disabled:opacity-50"
+                        >
+                          Edit dates
+                        </button>
+                        )}
+                        {canManage && (
                         <button
                           disabled={busyId === r.id}
                           onClick={() => remove(r.id)}
@@ -375,6 +437,7 @@ export function LeaveRequestsTable({
                         >
                           Delete
                         </button>
+                        )}
                       </>
                     ) : (
                       // Employee side: only show Withdraw on their own
@@ -468,7 +531,6 @@ function MarkLeaveForm({
   const [dates, setDates] = useState<string[]>([""]);
   const [reason, setReason] = useState("");
   const [preApprove, setPreApprove] = useState(true);
-  const [markAsLop, setMarkAsLop] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -519,7 +581,6 @@ function MarkLeaveForm({
               end_date: d,
               reason,
               status: preApprove ? "approved" : "pending",
-              mark_as_lop: markAsLop,
             },
           });
           created += 1;
@@ -635,16 +696,6 @@ function MarkLeaveForm({
         Pre-approve (skip the pending step — useful when you&apos;re marking leave for someone, not approving their request)
       </label>
 
-      <label className="sm:col-span-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
-        <input
-          type="checkbox"
-          checked={markAsLop}
-          onChange={(e) => setMarkAsLop(e.target.checked)}
-          className="rounded border-amber-700 bg-amber-900/30"
-        />
-        Mark as Loss of Pay (deduct from salary). Leave unchecked to use monthly quota — over-quota days will become LOP automatically when approved.
-      </label>
-
       {err && (
         <div className="sm:col-span-2 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
@@ -668,5 +719,114 @@ function MarkLeaveForm({
         </button>
       </div>
     </form>
+  );
+}
+
+
+function EditLeaveDatesModal({
+  leave,
+  onClose,
+  onSaved,
+}: {
+  leave: LeaveRequest;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [startDate, setStartDate] = useState(leave.start_date || "");
+  const [endDate, setEndDate] = useState(leave.end_date || "");
+  const [reason, setReason] = useState(leave.reason || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    setErr(null);
+    if (!startDate || !endDate) {
+      setErr("Pick both From and To dates.");
+      return;
+    }
+    if (endDate < startDate) {
+      setErr("To date must be on or after From date.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api(`/leave/requests/${leave.id}`, {
+        method: "PATCH",
+        body: { start_date: startDate, end_date: endDate, reason },
+      });
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not update leave");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          Edit leave dates
+        </h3>
+        <p className="mt-0.5 text-xs text-slate-500">
+          {leave.employee?.name || "Employee"}
+          {leave.leave_type?.name ? ` · ${leave.leave_type.name}` : ""} — changes
+          apply everywhere (lists, dashboards, payroll).
+        </p>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="text-xs text-slate-600 dark:text-slate-400">From</span>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-slate-600 dark:text-slate-400">To</span>
+            <input
+              type="date"
+              value={endDate}
+              min={startDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </label>
+        </div>
+        <label className="mt-3 block">
+          <span className="text-xs text-slate-600 dark:text-slate-400">Reason</span>
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          />
+        </label>
+        {err && <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{err}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={save}
+            disabled={busy}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+          >
+            {busy ? "Saving…" : "Save dates"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

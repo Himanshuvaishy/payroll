@@ -161,3 +161,24 @@ if config_env() == :prod do
     config :sentry, dsn: dsn, environment_name: "prod"
   end
 end
+
+# DigitalOcean Spaces (S3-compatible) — selfies bucket.
+# Without these env vars, save_selfie/3 falls back to local disk.
+if spaces_bucket = System.get_env("SPACES_BUCKET") do
+  spaces_region = System.get_env("SPACES_REGION") || "blr1"
+
+  config :ex_aws,
+    access_key_id: System.get_env("SPACES_KEY"),
+    secret_access_key: System.get_env("SPACES_SECRET"),
+    region: spaces_region
+
+  config :ex_aws, :s3,
+    scheme: "https://",
+    host: "#{spaces_region}.digitaloceanspaces.com",
+    region: spaces_region
+
+  config :payroll, :spaces,
+    bucket: spaces_bucket,
+    region: spaces_region,
+    public_base: "https://#{spaces_bucket}.#{spaces_region}.digitaloceanspaces.com"
+end

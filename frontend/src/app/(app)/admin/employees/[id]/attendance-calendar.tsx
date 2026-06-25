@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import { useDialog } from "@/components/ui/dialog";
 
 type DayLog = {
   id: number;
@@ -78,6 +79,7 @@ export function AttendanceCalendar({
   employeeId: string;
   editable?: boolean;
 }) {
+  const { alert } = useDialog();
   const today = new Date();
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth()); // 0-indexed
@@ -119,7 +121,7 @@ export function AttendanceCalendar({
       setEditing(null);
       await reload();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Could not mark");
+      await alert(e instanceof Error ? e.message : "Could not mark");
     } finally {
       setMarking(false);
     }

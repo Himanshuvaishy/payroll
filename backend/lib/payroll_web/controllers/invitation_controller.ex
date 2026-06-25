@@ -9,8 +9,8 @@ defmodule PayrollWeb.InvitationController do
   # ---------- Admin actions (require auth) ----------
 
   def index(%{assigns: %{scope: scope}} = conn, _params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       json(conn, %{
         data: Enum.map(Invitations.list_for_company(scope), &render_inv/1)
@@ -19,9 +19,15 @@ defmodule PayrollWeb.InvitationController do
   end
 
   def create(%{assigns: %{scope: scope}} = conn, params) do
-    if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
+      # HR can invite, but only as a plain "employee" — they must not be
+      # able to mint admins/HR/managers and escalate. Owner/admin keep
+      # full control of the invited role. Om 2026-06-24.
+      params =
+        if Scope.admin?(scope), do: params, else: Map.put(params, "role", "employee")
+
       case validate_invite_uniqueness(scope, params) do
         :ok ->
           case Invitations.create(scope, params) do

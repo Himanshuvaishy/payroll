@@ -24,6 +24,7 @@ import { useRouter } from "next/navigation";
 import { api, clearToken, getToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { checkInGreeting, checkOutGreeting } from "@/lib/greeting";
+import { useDialog } from "@/components/ui/dialog";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:4100/api/v1";
 
@@ -78,6 +79,7 @@ type Step =
 export default function KioskModePage() {
   const router = useRouter();
   const { me, loading, logout } = useAuth();
+  const { confirm } = useDialog();
 
   const [employees, setEmployees] = useState<Employee[]>([]);
   // employee_id → today's status (check-in time, check-out time, etc.)
@@ -196,7 +198,14 @@ export default function KioskModePage() {
   }
 
   async function signOut() {
-    if (!confirm("Sign this kiosk out? You'll need to log in again with the device's phone number + OTP.")) return;
+    if (
+      !(await confirm({
+        title: "Sign this kiosk out?",
+        body: "You'll need to log in again with the device's phone number + OTP.",
+        confirmLabel: "Sign out",
+      }))
+    )
+      return;
     try {
       await logout();
     } catch {

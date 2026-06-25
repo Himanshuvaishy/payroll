@@ -1,9 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
+import { useModalA11y } from "@/components/ui/dialog";
+import { SkeletonCards } from "@/components/ui/skeleton";
 
 type LeaveType = {
   id: number;
@@ -57,7 +60,12 @@ export default function AdminLeavePolicyPage() {
     if (isAdmin) void load();
   }, [isAdmin, load]);
 
-  if (authLoading) return <div className="p-6 text-sm text-slate-500">Loading…</div>;
+  if (authLoading)
+    return (
+      <div className="p-4 sm:p-6">
+        <SkeletonCards count={4} className="grid grid-cols-1 gap-3 sm:grid-cols-2" />
+      </div>
+    );
   if (!isAdmin) {
     return (
       <div className="p-6">
@@ -70,22 +78,20 @@ export default function AdminLeavePolicyPage() {
   const archived = types.filter((t) => !t.active);
 
   return (
-    <div className="space-y-5 p-4 sm:p-6">
+    <div className="space-y-4 p-4 sm:p-6">
       <PageHeader
         title="Leave policy"
         subtitle="Define what leave types your team can apply for, and the rules around each. Employees see the read-only version at /leave-policy."
       />
 
       {err && (
-        <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
+        <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-[13px] text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
 
       {loading && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-8 text-center text-sm text-slate-500">
-          Loading…
-        </div>
+        <SkeletonCards count={4} className="grid grid-cols-1 gap-3 sm:grid-cols-2" />
       )}
 
       {!loading && (
@@ -133,10 +139,10 @@ export default function AdminLeavePolicyPage() {
 function SectionHeader({ title, sub }: { title: string; sub: string }) {
   return (
     <div className="mt-2">
-      <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
         {title}
       </h2>
-      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{sub}</p>
+      <p className="mt-0.5 text-xs text-slate-500">{sub}</p>
     </div>
   );
 }
@@ -152,24 +158,24 @@ function TypeCard({
 }) {
   return (
     <div
-      className={`rounded-2xl border ${dim ? "border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 opacity-70" : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"} p-4`}
+      className={`rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 ${dim ? "opacity-70" : ""}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <span className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
               {type.name}
             </span>
-            <span className="rounded-full bg-slate-100 dark:bg-slate-700/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+            <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-slate-600 dark:text-slate-300">
               {type.code}
             </span>
             {!type.active && (
-              <span className="rounded-full bg-rose-100 dark:bg-rose-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+              <span className="rounded-md bg-rose-100 dark:bg-rose-900/40 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-rose-700 dark:text-rose-300">
                 archived
               </span>
             )}
           </div>
-          <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+          <div className="mt-1 text-xs text-slate-500">
             {type.annual_quota ? `${type.annual_quota} days / year` : "no quota set"}
             {" · "}
             {type.carry_forward_kind === "monthly" && "monthly lapse"}
@@ -180,19 +186,19 @@ function TypeCard({
         <button
           type="button"
           onClick={onEdit}
-          className="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-700"
+          className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
         >
           Edit
         </button>
       </div>
 
       {type.description && (
-        <p className="mt-3 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+        <p className="mt-3 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
           {type.description}
         </p>
       )}
 
-      <div className="mt-3 flex flex-wrap gap-1.5 text-[10px]">
+      <div className="mt-3 flex flex-wrap gap-1.5">
         {type.max_consecutive_days != null && (
           <Chip>Max {type.max_consecutive_days} consecutive</Chip>
         )}
@@ -221,7 +227,7 @@ function TypeCard({
 
 function Chip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="rounded-full bg-slate-100 dark:bg-slate-700/60 px-2 py-0.5 font-medium text-slate-700 dark:text-slate-200">
+    <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
       {children}
     </span>
   );
@@ -236,6 +242,8 @@ function EditModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useModalA11y(ref, { open: true, onClose });
   const [form, setForm] = useState<LeaveType>(type);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -276,24 +284,31 @@ function EditModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-800 shadow-2xl border border-slate-200 dark:border-slate-700 max-h-[90vh] overflow-y-auto"
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-800 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 px-5 py-3 flex items-center justify-between">
+        <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-5 py-3 flex items-center justify-between">
           <div>
-            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
               Edit {form.name}
             </h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-500">
               Code: {form.code} — not editable
             </p>
           </div>
-          <button onClick={onClose} className="text-slate-500 hover:text-slate-700 text-lg" aria-label="Close">
-            ✕
+          <button
+            onClick={onClose}
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600"
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" strokeWidth={2} />
           </button>
         </div>
 
@@ -421,7 +436,7 @@ function EditModal({
               onChange={(e) => update("active", e.target.checked)}
               className="h-4 w-4"
             />
-            <span className="text-sm text-slate-700 dark:text-slate-300">
+            <span className="text-[13px] text-slate-700 dark:text-slate-300">
               Active — show in apply-leave dropdown
             </span>
           </label>
@@ -433,17 +448,17 @@ function EditModal({
           )}
         </div>
 
-        <div className="sticky bottom-0 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 px-5 py-3 flex justify-end gap-2">
+        <div className="sticky bottom-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-5 py-3 flex justify-end gap-2">
           <button
             onClick={onClose}
-            className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-700"
+            className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             Cancel
           </button>
           <button
             onClick={save}
             disabled={saving}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
           >
             {saving ? "Saving…" : "Save changes"}
           </button>
@@ -454,12 +469,12 @@ function EditModal({
 }
 
 const fieldClass =
-  "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none";
+  "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{label}</span>
+      <span className="text-xs font-medium text-slate-500">{label}</span>
       <div className="mt-1">{children}</div>
     </label>
   );

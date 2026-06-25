@@ -12,6 +12,7 @@ defmodule Thn.Institutes do
     |> maybe_search(opts[:q])
     |> maybe_filter(:state, opts[:state])
     |> maybe_filter(:city, opts[:city])
+    |> maybe_filter(:category, opts[:category])
     |> order_by([i], asc: i.name)
     |> Repo.all()
   end

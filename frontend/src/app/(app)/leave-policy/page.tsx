@@ -1,6 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  CalendarCheck,
+  CalendarDays,
+  Hourglass,
+  Plane,
+  Stethoscope,
+  type LucideIcon,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
@@ -55,28 +63,28 @@ const CARRY_LABEL: Record<LeaveType["carry_forward_kind"], string> = {
 
 // Per-type icon / colour to give the cards visual identity. Falls
 // back to slate for any type code we haven't styled explicitly.
-const TYPE_TONE: Record<string, { tile: string; pill: string; emoji: string }> = {
+const TYPE_TONE: Record<string, { tile: string; pill: string; Icon: LucideIcon }> = {
   CL: {
     tile: "border-amber-200 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/30",
     pill: "bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200",
-    emoji: "📌",
+    Icon: CalendarCheck,
   },
   SL: {
     tile: "border-rose-200 dark:border-rose-800 bg-rose-50/60 dark:bg-rose-950/30",
     pill: "bg-rose-100 dark:bg-rose-900/50 text-rose-800 dark:text-rose-200",
-    emoji: "🤒",
+    Icon: Stethoscope,
   },
   EL: {
     tile: "border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/30",
     pill: "bg-indigo-100 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200",
-    emoji: "✈️",
+    Icon: Plane,
   },
 };
 
 const FALLBACK_TONE = {
-  tile: "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800",
+  tile: "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900",
   pill: "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300",
-  emoji: "🗓️",
+  Icon: CalendarDays,
 };
 
 export default function LeavePolicyPage() {
@@ -116,7 +124,7 @@ export default function LeavePolicyPage() {
     return (
       <div className="p-6">
         <PageHeader title="Leave policy" />
-        <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
+        <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-[13px] text-rose-700 dark:text-rose-300">
           {err || "Policy not available."}
         </div>
       </div>
@@ -128,7 +136,7 @@ export default function LeavePolicyPage() {
     policy.balances.find((b) => b.leave_type_id === id);
 
   return (
-    <div className="space-y-5 p-4 sm:p-6">
+    <div className="space-y-4 p-4 sm:p-6">
       <PageHeader
         title="Leave policy"
         subtitle={`Calendar year ${policy.year}. Same policy as the HR document — visible in the app so you don't have to dig through WhatsApp.`}
@@ -140,15 +148,15 @@ export default function LeavePolicyPage() {
       {policy.probation?.on_probation && (
         <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3">
           <div className="flex items-start gap-3">
-            <span className="text-xl" aria-hidden>⏳</span>
+            <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" strokeWidth={2} />
             <div>
-              <div className="text-sm font-semibold text-amber-900 dark:text-amber-200">
-                You're on probation
+              <div className="text-[13px] font-semibold text-amber-900 dark:text-amber-200">
+                You&apos;re on probation
               </div>
               <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300/90">
                 Confirmation expected on{" "}
                 <span className="font-medium">{policy.probation.end_date}</span>
-                {" "}({policy.probation.days_remaining} days to go). Until then: 1 CL + 1 SL allowed; Earned Leave doesn't accrue yet.
+                {" "}({policy.probation.days_remaining} days to go). Until then: 1 CL + 1 SL allowed; Earned Leave doesn&apos;t accrue yet.
               </p>
             </div>
           </div>
@@ -160,20 +168,23 @@ export default function LeavePolicyPage() {
         {policy.leave_types.map((t) => {
           const tone = TYPE_TONE[t.code] ?? FALLBACK_TONE;
           const bal = balanceFor(t.id);
+          const ToneIcon = tone.Icon;
 
           return (
             <div
               key={t.id}
-              className={`rounded-2xl border ${tone.tile} p-4`}
+              className={`rounded-xl border ${tone.tile} p-4`}
             >
-              {/* Header row: emoji + name + code chip */}
-              <div className="flex items-center gap-2">
-                <span className="text-2xl" aria-hidden>{tone.emoji}</span>
+              {/* Header row: icon + name + code chip */}
+              <div className="flex items-center gap-2.5">
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${tone.pill}`}>
+                  <ToneIcon className="h-4 w-4" strokeWidth={2} />
+                </span>
                 <div className="min-w-0">
-                  <div className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <div className="text-[13px] font-semibold text-slate-900 dark:text-slate-100">
                     {t.name}
                   </div>
-                  <div className={`mt-0.5 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${tone.pill}`}>
+                  <div className={`mt-0.5 inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium uppercase tracking-wide ${tone.pill}`}>
                     {t.code} · {t.annual_quota || "—"} days / year
                   </div>
                 </div>
@@ -234,17 +245,17 @@ export default function LeavePolicyPage() {
       {/* General conditions section — translates the policy's section 6
           into a quick-scan tile. Keeps the page from feeling like
           just a list of type cards. */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
-        <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           General conditions
         </h2>
         <ul className="mt-2 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
           <li>• Operational needs always come first when leave is approved.</li>
-          <li>• Unapproved absence = Loss of Pay (LOP). May lead to disciplinary action.</li>
+          <li>• Unapproved absence is recorded against attendance and may lead to disciplinary action.</li>
           <li>• Approval is communicated within 24 hours.</li>
           <li>• 3 national holidays (Republic Day, Independence Day, Gandhi Jayanti) are paid. Comp Off granted if you work them, claimable within 30 days.</li>
           <li>• 4 festival holidays (Holi, Diwali, Eid-ul-Fitr, Christmas) — Comp Off may apply based on operations.</li>
-          <li>• Management may revise this policy with 15 days' written notice.</li>
+          <li>• Management may revise this policy with 15 days&apos; written notice.</li>
         </ul>
       </div>
     </div>
@@ -265,14 +276,14 @@ function MiniStat({
   const display = formatDecimal(value);
   return (
     <div className="text-center">
-      <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <div className="text-xs uppercase tracking-wide text-slate-500">
         {label}
       </div>
       <div
         className={
           highlight
-            ? "mt-0.5 text-base font-bold text-emerald-700 dark:text-emerald-300"
-            : "mt-0.5 text-base font-semibold text-slate-800 dark:text-slate-200"
+            ? "mt-0.5 text-[13px] font-semibold text-emerald-700 dark:text-emerald-300"
+            : "mt-0.5 text-[13px] font-semibold text-slate-800 dark:text-slate-200"
         }
       >
         {display}
@@ -291,9 +302,9 @@ function RulePill({
   const classes =
     tone === "warn"
       ? "bg-rose-100 dark:bg-rose-900/40 text-rose-800 dark:text-rose-200"
-      : "bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-200";
+      : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200";
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${classes}`}>
+    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${classes}`}>
       {label}
     </span>
   );

@@ -7,12 +7,41 @@
  * before saving.
  */
 
-import { use, useEffect, useState, FormEvent } from "react";
+import { use, useEffect, useRef, useState, FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  AlertTriangle,
+  X,
+  Copy,
+  FileDown,
+  FileText,
+  Image as ImageIcon,
+  Paperclip,
+  Eye,
+  Download,
+  RefreshCw,
+  ExternalLink,
+  MoreVertical,
+  CheckCheck,
+  ChevronLeft,
+  Info,
+  Mail,
+  MailOpen,
+  Archive,
+  Trash2,
+  Star,
+  Reply,
+  Forward,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
+import { useDialog, useModalA11y } from "@/components/ui/dialog";
+import { SkeletonRows } from "@/components/ui/skeleton";
 
 type Template = {
   id: number;
@@ -48,12 +77,22 @@ function fmtFileSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
-function iconForMime(mime: string | null): string {
-  if (!mime) return "📎";
-  if (mime === "application/pdf") return "📄";
-  if (mime.startsWith("image/")) return "🖼️";
-  if (mime.includes("word") || mime.includes("msword")) return "📝";
-  return "📎";
+// Maps a MIME type to the matching lucide icon. PDFs + Word docs use
+// FileText, images use Image, everything else falls back to the
+// generic Paperclip. Returns a rendered <icon /> so callers can drop
+// it straight into JSX (replaced the old emoji-string helper).
+function FileIcon({
+  mime,
+  className,
+}: {
+  mime: string | null;
+  className?: string;
+}) {
+  if (mime && mime.startsWith("image/")) return <ImageIcon className={className} strokeWidth={2} />;
+  if (mime === "application/pdf") return <FileText className={className} strokeWidth={2} />;
+  if (mime && (mime.includes("word") || mime.includes("msword")))
+    return <FileText className={className} strokeWidth={2} />;
+  return <Paperclip className={className} strokeWidth={2} />;
 }
 
 // True when the file can be rendered inline in the browser. PDF
@@ -191,6 +230,7 @@ export default function TemplateEditPage({
   const isNew = id === "new";
 
   const { me, loading } = useAuth();
+  const { confirm, prompt } = useDialog();
   const router = useRouter();
   const canManage =
     me?.role === "owner" || me?.role === "admin" || me?.role === "hr";
@@ -396,7 +436,7 @@ export default function TemplateEditPage({
           mime: r.data.attachment_mime || file.type || "application/octet-stream",
           size_bytes: r.data.attachment_size_bytes || file.size,
         });
-        setAttachmentMsg(`Saved ✓ — "${r.data.attachment_filename}" is attached to this template.`);
+        setAttachmentMsg(`Saved — "${r.data.attachment_filename}" is attached to this template.`);
         setTimeout(() => setAttachmentMsg(null), 4000);
       }
     } catch (e) {
@@ -641,7 +681,14 @@ export default function TemplateEditPage({
 
   async function removeAttachment() {
     if (!attachment) return;
-    if (!confirm(`Remove "${attachment.filename}" from this template?`)) return;
+    if (
+      !(await confirm({
+        title: `Remove "${attachment.filename}" from this template?`,
+        tone: "danger",
+        confirmLabel: "Remove",
+      }))
+    )
+      return;
     setAttachmentErr(null);
     setAttachmentBusy("removing");
     try {
@@ -692,7 +739,14 @@ export default function TemplateEditPage({
 
   async function remove() {
     if (isNew) return;
-    if (!confirm(`Delete "${form.title}"? This can't be undone.`)) return;
+    if (
+      !(await confirm({
+        title: `Delete "${form.title}"?`,
+        body: "This can't be undone.",
+        tone: "danger",
+      }))
+    )
+      return;
     try {
       await api(`/admin/templates/${id}`, { method: "DELETE" });
       router.replace("/admin/templates");
@@ -703,16 +757,16 @@ export default function TemplateEditPage({
 
   if (loading || !canManage) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center text-slate-500">
-        Loading…
+      <div className="space-y-3">
+        <SkeletonRows rows={8} />
       </div>
     );
   }
 
   if (loadingTemplate) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center text-slate-500">
-        Loading template…
+      <div className="space-y-3">
+        <SkeletonRows rows={8} />
       </div>
     );
   }
@@ -749,10 +803,13 @@ export default function TemplateEditPage({
       .replace(/^_|_$/g, "");
     const suggested = `${safeBase || "Template"}.pdf`;
 
-    const chosen = window.prompt(
-      "Save PDF as: (you can rename before saving)",
-      suggested,
-    );
+    const chosen = await prompt({
+      title: "Download PDF",
+      label: "Save PDF as (you can rename before saving)",
+      defaultValue: suggested,
+      confirmLabel: "Download",
+      required: true,
+    });
     if (!chosen) return; // user cancelled
 
     const filename = chosen.toLowerCase().endsWith(".pdf") ? chosen : `${chosen}.pdf`;
@@ -1263,7 +1320,7 @@ export default function TemplateEditPage({
   return (
     <div className="space-y-5">
       <PageHeader
-        title={isNew ? "📝 New HR Template" : `📝 ${form.title || "Edit template"}`}
+        title={isNew ? "New HR Template" : `${form.title || "Edit template"}`}
         subtitle={
           isNew
             ? "Reusable message — onboarding, trial invite, cold outreach, etc. Use {{employee.name}}-style placeholders that get filled in at send time."
@@ -1274,9 +1331,9 @@ export default function TemplateEditPage({
       <div className="flex items-center justify-between gap-2">
         <Link
           href="/admin/templates"
-          className="text-xs text-slate-600 dark:text-slate-400 hover:underline"
+          className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-400 hover:underline"
         >
-          ← Back to templates
+          <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} /> Back to templates
         </Link>
         {!isNew && (
           <button
@@ -1290,20 +1347,20 @@ export default function TemplateEditPage({
       </div>
 
       {err && (
-        <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
           {err}
         </div>
       )}
 
       {savedMsg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300">
-          ✓ {savedMsg}
+        <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300">
+          <Check className="h-3.5 w-3.5" strokeWidth={2} /> {savedMsg}
         </div>
       )}
 
       <form onSubmit={save} className="grid gap-5 lg:grid-cols-2">
         {/* Left column — form fields */}
-        <div className="space-y-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
+        <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Template details
           </div>
@@ -1380,7 +1437,7 @@ export default function TemplateEditPage({
                 <button
                   type="button"
                   onClick={commitNewTeam}
-                  className="rounded-md bg-indigo-500 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-400"
+                  className="rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
                 >
                   Save
                 </button>
@@ -1390,9 +1447,9 @@ export default function TemplateEditPage({
                     setAddingTeam(false);
                     setNewTeamDraft("");
                   }}
-                  className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  className="rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
-                  ✕
+                  <X className="h-3.5 w-3.5" strokeWidth={2} />
                 </button>
               </div>
             ) : (
@@ -1419,11 +1476,11 @@ export default function TemplateEditPage({
                       {categoryLabel(t)}
                     </option>
                   ))}
-                <option value="__new__">＋ New team…</option>
+                <option value="__new__">+ New team…</option>
               </select>
             )}
             <span className="mt-1 block text-[10px] text-slate-500">
-              Top-level bucket (e.g. Kitchen Team, Tech). Pick <span className="font-medium">＋ New team…</span> to create one.
+              Top-level bucket (e.g. Kitchen Team, Tech). Pick <span className="font-medium">+ New team…</span> to create one.
             </span>
           </label>
 
@@ -1461,7 +1518,7 @@ export default function TemplateEditPage({
                   <button
                     type="button"
                     onClick={commitNewCategory}
-                    className="rounded-md bg-indigo-500 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-400"
+                    className="rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
                     title="Save and select"
                   >
                     Save
@@ -1472,10 +1529,10 @@ export default function TemplateEditPage({
                       setAddingCategory(false);
                       setNewCategoryDraft("");
                     }}
-                    className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                    className="rounded-md border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                     title="Cancel"
                   >
-                    ✕
+                    <X className="h-3.5 w-3.5" strokeWidth={2} />
                   </button>
                 </div>
               ) : (
@@ -1505,11 +1562,11 @@ export default function TemplateEditPage({
                         {categoryLabel(c)}
                       </option>
                     ))}
-                  <option value="__new__">＋ New category…</option>
+                  <option value="__new__">+ New category…</option>
                 </select>
               )}
               <span className="mt-1 block text-[10px] text-slate-500">
-                Don&rsquo;t see the right fit? Pick <span className="font-medium">＋ New category…</span> to create one.
+                Don&rsquo;t see the right fit? Pick <span className="font-medium">+ New category…</span> to create one.
               </span>
             </label>
 
@@ -1538,8 +1595,8 @@ export default function TemplateEditPage({
               comes next instead of an empty space. Shown only on
               brand-new templates because edits always have a team. */}
           {(!form.team || form.team.trim() === "") && (
-            <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50/50 dark:bg-slate-800/30 px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
-              👆 Pick a team above to see its sub-category options.
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
+              <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} /> Pick a team above to see its sub-category options.
             </div>
           )}
 
@@ -1568,7 +1625,7 @@ export default function TemplateEditPage({
               type="checkbox"
               checked={form.active}
               onChange={(e) => setForm({ ...form, active: e.target.checked })}
-              className="rounded"
+              className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-indigo-500"
             />
             <span className="text-sm text-slate-700 dark:text-slate-300">
               Active — show this template in the picker
@@ -1610,7 +1667,7 @@ export default function TemplateEditPage({
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               {saving ? "Saving…" : isNew ? "Create template" : "Save changes"}
             </button>
@@ -1618,7 +1675,7 @@ export default function TemplateEditPage({
         </div>
 
         {/* Right column — live preview */}
-        <div className="space-y-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-4">
+        <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 p-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Live preview
@@ -1629,18 +1686,18 @@ export default function TemplateEditPage({
                 onClick={copyToClipboard}
                 disabled={!rendered.trim()}
                 title="Copy preview text — paste into WhatsApp, email, etc."
-                className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
               >
-                📋 Copy
+                <Copy className="h-3.5 w-3.5" strokeWidth={2} /> Copy
               </button>
               <button
                 type="button"
                 onClick={downloadAsPdf}
                 disabled={!rendered.trim()}
                 title="Open a printable view — choose Save as PDF in the print dialog"
-                className="inline-flex items-center gap-1 rounded-md border border-indigo-300 dark:border-indigo-600 bg-indigo-500 hover:bg-indigo-400 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
               >
-                📄 Download PDF
+                <FileDown className="h-3.5 w-3.5" strokeWidth={2} /> Download PDF
               </button>
             </div>
           </div>
@@ -1663,7 +1720,7 @@ export default function TemplateEditPage({
               className="inline-flex items-center gap-2 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/30 px-3 py-2 text-xs text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100"
               title="Download attached file"
             >
-              <span className="text-base leading-none">{iconForMime(attachment.mime)}</span>
+              <FileIcon mime={attachment.mime} className="h-4 w-4 text-slate-400" />
               <span className="truncate max-w-[14rem] font-medium">{attachment.filename}</span>
               <span className="text-[10px] text-indigo-600 dark:text-indigo-400">
                 {fmtFileSize(attachment.size_bytes)} · download
@@ -1672,9 +1729,9 @@ export default function TemplateEditPage({
           )}
 
           {unresolvedPlaceholders.length > 0 && (
-            <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-              <div className="font-semibold mb-1">
-                ⚠️ Unresolved placeholders ({unresolvedPlaceholders.length})
+            <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+              <div className="flex items-center gap-1.5 font-semibold mb-1">
+                <AlertTriangle className="h-3.5 w-3.5" strokeWidth={2} /> Unresolved placeholders ({unresolvedPlaceholders.length})
               </div>
               <div className="font-mono text-[11px] flex flex-wrap gap-x-3 gap-y-0.5">
                 {[...new Set(unresolvedPlaceholders)].map((p) => (
@@ -1695,7 +1752,7 @@ export default function TemplateEditPage({
 }
 
 const inputCls =
-  "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 disabled:opacity-60 disabled:cursor-not-allowed";
+  "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed";
 
 // Render the template text with section-heading lines bolded. Matches
 // the same rule used inside downloadAsPdf so the preview and the PDF
@@ -1771,7 +1828,7 @@ function ChannelPreview({
             </div>
             <div className="text-[10px] text-emerald-100">online</div>
           </div>
-          <div className="text-emerald-100 text-base">⋮</div>
+          <MoreVertical className="h-4 w-4 text-emerald-100" strokeWidth={2} />
         </div>
         {/* Chat backdrop */}
         <div
@@ -1792,7 +1849,7 @@ function ChannelPreview({
               </div>
               <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-slate-500">
                 <span>{sampleTime}</span>
-                <span className="text-sky-500">✓✓</span>
+                <CheckCheck className="h-3 w-3 text-sky-500" strokeWidth={2} />
               </div>
               {/* Tiny bubble tail in the bottom-left */}
               <div
@@ -1811,11 +1868,13 @@ function ChannelPreview({
       <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 min-h-[20rem]">
         {/* SMS phone-style header */}
         <div className="flex items-center justify-between bg-slate-200 dark:bg-slate-800 px-4 py-2 border-b border-slate-300 dark:border-slate-700">
-          <span className="text-xs text-slate-600 dark:text-slate-300">‹ Messages</span>
+          <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
+            <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2} /> Messages
+          </span>
           <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[60%]">
             {title || "HR"}
           </span>
-          <span className="text-xs text-slate-600 dark:text-slate-300">ⓘ</span>
+          <Info className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" strokeWidth={2} />
         </div>
         <div className="px-4 py-5 min-h-[16rem]">
           {empty ? (
@@ -1863,15 +1922,15 @@ function ChannelPreview({
         {/* Gmail-style top app bar */}
         <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-900/60 px-4 py-2 border-b border-slate-200 dark:border-slate-700">
           <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-            <span className="text-base">📧</span>
+            <Mail className="h-4 w-4 text-slate-400" strokeWidth={2} />
             <span className="font-semibold">Inbox</span>
             <span className="text-slate-400">·</span>
             <span>1 of 1,247</span>
           </div>
           <div className="flex items-center gap-2 text-slate-400">
-            <span title="Archive" className="text-sm">🗄</span>
-            <span title="Delete" className="text-sm">🗑</span>
-            <span title="Mark unread" className="text-sm">✉</span>
+            <span title="Archive"><Archive className="h-3.5 w-3.5" strokeWidth={2} /></span>
+            <span title="Delete"><Trash2 className="h-3.5 w-3.5" strokeWidth={2} /></span>
+            <span title="Mark unread"><MailOpen className="h-3.5 w-3.5" strokeWidth={2} /></span>
           </div>
         </div>
 
@@ -1882,11 +1941,11 @@ function ChannelPreview({
           </h3>
           <button
             type="button"
-            className="text-slate-400 hover:text-amber-500 text-base shrink-0"
+            className="text-slate-400 hover:text-amber-500 shrink-0"
             title="Star (mock)"
             aria-label="Star"
           >
-            ☆
+            <Star className="h-4 w-4" strokeWidth={2} />
           </button>
         </div>
 
@@ -1942,13 +2001,13 @@ function ChannelPreview({
               type="button"
               className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
             >
-              <span>↩</span> Reply
+              <Reply className="h-3.5 w-3.5" strokeWidth={2} /> Reply
             </button>
             <button
               type="button"
               className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
             >
-              <span>↪</span> Forward
+              <Forward className="h-3.5 w-3.5" strokeWidth={2} /> Forward
             </button>
           </div>
         )}
@@ -2004,8 +2063,8 @@ function AttachmentPanel({
   // the template id to attach to. Show a gentle hint instead.
   if (isNew) {
     return (
-      <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-3 text-xs text-slate-500 dark:text-slate-400">
-        📎 Save this template first — then you can attach a PDF (or
+      <div className="flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-3 text-xs text-slate-500 dark:text-slate-400">
+        <Paperclip className="h-5 w-5 shrink-0 text-slate-400" strokeWidth={2} /> Save this template first — then you can attach a PDF (or
         image / DOC) up to 10 MB.
       </div>
     );
@@ -2023,8 +2082,8 @@ function AttachmentPanel({
       </div>
 
       {attachment ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3">
-          <span className="text-2xl leading-none">{iconForMime(attachment.mime)}</span>
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
+          <FileIcon mime={attachment.mime} className="h-6 w-6 shrink-0 text-slate-400" />
           <div className="flex-1 min-w-0">
             <div className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
               {attachment.filename}
@@ -2038,22 +2097,22 @@ function AttachmentPanel({
               <button
                 type="button"
                 onClick={onView}
-                className="rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60"
                 title="Preview the file in a modal — no download needed"
               >
-                👁 View
+                <Eye className="h-3.5 w-3.5" strokeWidth={2} /> View
               </button>
             )}
             <button
               type="button"
               onClick={() => onDownloadPdf(attachment)}
-              className="rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               title="Download as PDF — images wrap inside a PDF page, PDFs stream as-is"
             >
-              ⬇ Download as PDF
+              <Download className="h-3.5 w-3.5" strokeWidth={2} /> Download as PDF
             </button>
-            <label className="cursor-pointer rounded-md border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/30 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/50">
-              ↻ Replace
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/60">
+              <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} /> Replace
               <input
                 type="file"
                 className="hidden"
@@ -2066,9 +2125,9 @@ function AttachmentPanel({
               type="button"
               onClick={onRemove}
               disabled={busy !== "idle"}
-              className="rounded-md border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/30 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 disabled:opacity-50"
             >
-              {busy === "removing" ? "Removing…" : "× Remove"}
+              <X className="h-3.5 w-3.5" strokeWidth={2} /> {busy === "removing" ? "Removing…" : "Remove"}
             </button>
           </div>
         </div>
@@ -2084,13 +2143,13 @@ function AttachmentPanel({
             setDragOver(false);
             handleFile(e.dataTransfer.files?.[0]);
           }}
-          className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed p-5 text-center transition ${
+          className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed p-5 text-center transition ${
             dragOver
-              ? "border-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/30"
+              ? "border-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/40"
               : "border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 hover:border-indigo-300"
           } ${busy === "uploading" ? "opacity-60 pointer-events-none" : ""}`}
         >
-          <span className="text-2xl">📎</span>
+          <Paperclip className="h-5 w-5 text-slate-400" strokeWidth={2} />
           <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
             {busy === "uploading" ? "Uploading…" : "Click to upload or drag a file here"}
           </span>
@@ -2108,14 +2167,14 @@ function AttachmentPanel({
       )}
 
       {err && (
-        <div className="rounded-md border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
 
       {msg && !err && (
-        <div className="rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-          {msg}
+        <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+          <Check className="h-3.5 w-3.5" strokeWidth={2} /> {msg}
         </div>
       )}
     </div>
@@ -2134,26 +2193,19 @@ function AttachmentViewerModal({
   attachment: AttachmentMeta;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    // Lock the page scroll behind the modal so wheel events don't
-    // bleed through into the templates list underneath.
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
+  // Esc-to-close, focus trap, and body-scroll lock via the shared
+  // a11y hook (replaces the hand-rolled keydown + overflow effect).
+  const ref = useRef<HTMLDivElement>(null);
+  useModalA11y(ref, { open: true, onClose });
 
   const isPdf = attachment.mime === "application/pdf";
   const isImage = attachment.mime.startsWith("image/");
 
   return (
     <div
+      ref={ref}
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-sm"
       onClick={(e) => {
         // Backdrop click closes; clicks INSIDE the inner box won't
@@ -2167,7 +2219,7 @@ function AttachmentViewerModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="min-w-0 flex items-center gap-2">
-          <span className="text-lg leading-none">{iconForMime(attachment.mime)}</span>
+          <FileIcon mime={attachment.mime} className="h-4 w-4 shrink-0 text-slate-400" />
           <span className="truncate text-sm font-medium" title={attachment.filename}>
             {attachment.filename}
           </span>
@@ -2180,24 +2232,24 @@ function AttachmentViewerModal({
             href={attachment.path}
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-md border border-slate-600 bg-slate-800 px-3 py-1 text-[11px] hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-slate-800 px-3 py-1 text-[11px] hover:bg-slate-700"
           >
-            ↗ Open in new tab
+            <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} /> Open in new tab
           </a>
           <a
             href={attachment.path}
             download={attachment.filename}
-            className="rounded-md border border-slate-600 bg-slate-800 px-3 py-1 text-[11px] hover:bg-slate-700"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-slate-800 px-3 py-1 text-[11px] hover:bg-slate-700"
           >
-            ⬇ Download
+            <Download className="h-3.5 w-3.5" strokeWidth={2} /> Download
           </a>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md bg-rose-500 px-3 py-1 text-[11px] font-medium hover:bg-rose-400"
+            className="inline-flex items-center gap-1.5 rounded-md bg-rose-500 px-3 py-1 text-[11px] font-medium hover:bg-rose-400"
             aria-label="Close preview"
           >
-            ✕ Close (ESC)
+            <X className="h-3.5 w-3.5" strokeWidth={2} /> Close (ESC)
           </button>
         </div>
       </div>
@@ -2220,7 +2272,7 @@ function AttachmentViewerModal({
         ) : (
           <div className="flex h-full items-center justify-center text-white">
             <div className="rounded-xl border border-slate-700 bg-slate-800 p-6 text-center text-sm">
-              <div className="text-3xl mb-2">📎</div>
+              <div className="mb-2 flex justify-center"><Paperclip className="h-6 w-6 text-slate-400" strokeWidth={2} /></div>
               <div className="font-medium">Inline preview not supported for this file type.</div>
               <div className="text-[11px] text-slate-400 mt-1">
                 Use the Download button above to open it locally.

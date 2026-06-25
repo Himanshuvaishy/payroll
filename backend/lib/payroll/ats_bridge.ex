@@ -431,10 +431,13 @@ defmodule Payroll.AtsBridge do
        when is_integer(eid),
        do: {:error, {:already_joined, eid}}
 
-  defp ensure_onboardable(%ThnApplication{status: s}) when s in ["accepted", "offered", "hired"],
-    do: :ok
-
-  defp ensure_onboardable(%ThnApplication{status: s}), do: {:error, {:invalid_state, s}}
+  # Onboarding can now be triggered from ANY pipeline stage — moving a
+  # candidate to "Joined" opens the onboard dialog even straight from
+  # Shortlisted/Applied. Only an already-onboarded (joined + linked to a
+  # payroll employee) application is blocked, to avoid duplicate employees.
+  # (Previously only accepted/offered/hired were onboardable, which made
+  # the pipeline "Joined" dropdown a dead end for everyone else.)
+  defp ensure_onboardable(%ThnApplication{}), do: :ok
 
   defp load_application_user(%ThnApplication{candidate_user_id: uid}) do
     case Repo.get(ThnUser, uid) do
@@ -490,12 +493,17 @@ defmodule Payroll.AtsBridge do
 
     doj = parse_date(params[:date_of_joining] || params["date_of_joining"]) || Date.utc_today()
     probation_days = params[:probation_days] || params["probation_days"] || 90
+    position = to_string(params[:position] || params["position"] || "")
 
     with {:ok, dept} <- find_department(company_id, team) do
       attrs = %{
         user_id: payroll_user.id,
         company_id: company_id,
         department_id: dept.id,
+        # Position/title from the onboard dialog → find-or-create a
+        # designation in this company so it shows on the employee record.
+        # (Previously `position` was accepted but dropped on the floor.)
+        designation_id: resolve_designation_id(company_id, position),
         employee_code: code,
         date_of_joining: doj,
         probation_end_date: Date.add(doj, probation_days),
@@ -532,6 +540,30 @@ defmodule Payroll.AtsBridge do
   end
 
   defp find_department(_, _), do: {:error, :team_not_found}
+
+  # Find-or-create a designation by title within the company, return its id.
+  # Mirrors EmployeeController.maybe_resolve_designation so the ATS onboard
+  # and the manual add-employee form resolve titles the same way. Blank → nil.
+  defp resolve_designation_id(company_id, title) do
+    t = to_string(title || "") |> String.trim()
+
+    if t == "" do
+      nil
+    else
+      case Repo.get_by(Payroll.HR.Designation, company_id: company_id, title: t) do
+        %Payroll.HR.Designation{id: id} ->
+          id
+
+        nil ->
+          case %Payroll.HR.Designation{}
+               |> Payroll.HR.Designation.changeset(%{title: t, company_id: company_id})
+               |> Repo.insert() do
+            {:ok, d} -> d.id
+            _ -> nil
+          end
+      end
+    end
+  end
 
   @doc """
   Read-only preview of the next employee_code (`TSH-NNN`). The Mark-as-

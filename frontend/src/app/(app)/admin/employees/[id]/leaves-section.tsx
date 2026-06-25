@@ -3,11 +3,11 @@
 import { useMemo, useState } from "react";
 import { api, type LeaveRequest, type LeaveUsage } from "@/lib/api";
 import { DateRangeFilter } from "@/components/date-range-filter";
+import { useDialog } from "@/components/ui/dialog";
 import { type DateRange, formatIndianDate, rangeForPreset } from "@/lib/dates";
 
 type DecisionState = {
   request: LeaveRequest;
-  category: "paid" | "lop" | "auto";
 };
 
 export function LeavesSection({
@@ -19,6 +19,7 @@ export function LeavesSection({
   usage: LeaveUsage[];
   onChanged?: () => void;
 }) {
+  const { confirm, alert } = useDialog();
   const [decision, setDecision] = useState<DecisionState | null>(null);
   const [busy, setBusy] = useState(false);
   // Date range filter — default to the current calendar month so the
@@ -27,30 +28,30 @@ export function LeavesSection({
   // keeps the UX identical across surfaces (claims, attendance, etc.).
   const [range, setRange] = useState<DateRange>(rangeForPreset("month"));
 
-  async function approve(req: LeaveRequest, category: "paid" | "lop" | "auto") {
+  async function approve(req: LeaveRequest) {
     setBusy(true);
     try {
       await api(`/leave/requests/${req.id}/approve`, {
         method: "POST",
-        body: { category },
+        body: { category: "paid" },
       });
       setDecision(null);
       onChanged?.();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed to approve");
+      await alert(e instanceof Error ? e.message : "Failed to approve");
     } finally {
       setBusy(false);
     }
   }
 
   async function reject(req: LeaveRequest) {
-    if (!confirm(`Reject this leave request?`)) return;
+    if (!(await confirm({ title: "Reject this leave request?", tone: "danger" }))) return;
     setBusy(true);
     try {
       await api(`/leave/requests/${req.id}/reject`, { method: "POST", body: {} });
       onChanged?.();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed to reject");
+      await alert(e instanceof Error ? e.message : "Failed to reject");
     } finally {
       setBusy(false);
     }
@@ -75,10 +76,6 @@ export function LeavesSection({
     .filter((r) => r.status === "approved")
     .reduce((s, r) => s + Number(r.days || 0), 0);
 
-  const lopDays = filteredLeaves
-    .filter((r) => r.status === "approved")
-    .reduce((s, r) => s + Number(r.lop_days || 0), 0);
-
   const pending = filteredLeaves.filter((r) => r.status === "pending").length;
   const rejected = filteredLeaves.filter((r) => r.status === "rejected").length;
 
@@ -92,9 +89,8 @@ export function LeavesSection({
       </div>
 
       {/* Top metrics */}
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Stat label="Total approved days" value={totalDays} />
-        <Stat label="Loss-of-Pay days" value={lopDays} tone={lopDays > 0 ? "amber" : undefined} />
         <Stat label="Pending" value={pending} tone={pending > 0 ? "amber" : undefined} />
         <Stat label="Rejected" value={rejected} />
       </div>
@@ -185,11 +181,6 @@ export function LeavesSection({
                       </td>
                       <td className="py-2 pr-4 text-right tabular-nums">
                         {fmtDays(r.days)}
-                        {r.lop_days && Number(r.lop_days) > 0 && (
-                          <span className="ml-1 rounded-md bg-amber-100 dark:bg-amber-950 px-1 py-0.5 text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                            {fmtDays(r.lop_days)} LOP
-                          </span>
-                        )}
                       </td>
                       <td className="py-2 pr-4 text-slate-600 dark:text-slate-400 max-w-[220px] truncate">
                         {r.reason || "—"}
@@ -201,7 +192,7 @@ export function LeavesSection({
                         {r.status === "pending" ? (
                           <div className="inline-flex gap-1">
                             <button
-                              onClick={() => setDecision({ request: r, category: "auto" })}
+                              onClick={() => setDecision({ request: r })}
                               disabled={busy}
                               className="rounded-md bg-emerald-100 dark:bg-emerald-950 px-2 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-50"
                             >
@@ -258,30 +249,8 @@ export function LeavesSection({
               </div>
             </div>
 
-            <div className="mt-4">
-              <div className="text-xs font-medium text-slate-400 dark:text-slate-500 mb-2">
-                How should this be paid?
-              </div>
-              <div className="space-y-2">
-                <CategoryRow
-                  active={decision.category === "auto"}
-                  title="Auto (use monthly quota)"
-                  desc="Use paid quota first, anything over becomes Loss-of-Pay automatically"
-                  onClick={() => setDecision({ ...decision, category: "auto" })}
-                />
-                <CategoryRow
-                  active={decision.category === "paid"}
-                  title="✓ Paid (no deduction)"
-                  desc="Treat as paid leave — nothing deducted from salary"
-                  onClick={() => setDecision({ ...decision, category: "paid" })}
-                />
-                <CategoryRow
-                  active={decision.category === "lop"}
-                  title="✗ Loss of Pay (full deduction)"
-                  desc={`All ${fmtDays(decision.request.days)} day(s) deducted from salary`}
-                  onClick={() => setDecision({ ...decision, category: "lop" })}
-                />
-              </div>
+            <div className="mt-4 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/30 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+              This leave will be approved as paid — nothing is deducted from salary.
             </div>
 
             <div className="mt-5 flex gap-2">
@@ -292,7 +261,7 @@ export function LeavesSection({
                 Cancel
               </button>
               <button
-                onClick={() => approve(decision.request, decision.category)}
+                onClick={() => approve(decision.request)}
                 disabled={busy}
                 className="flex-1 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-400 disabled:opacity-60"
               >
@@ -303,33 +272,6 @@ export function LeavesSection({
         </div>
       )}
     </section>
-  );
-}
-
-function CategoryRow({
-  active,
-  title,
-  desc,
-  onClick,
-}: {
-  active: boolean;
-  title: string;
-  desc: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`block w-full rounded-lg border px-3 py-2 text-left transition ${
-        active
-          ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40"
-          : "border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
-      }`}
-    >
-      <div className="text-sm font-medium text-slate-900 dark:text-slate-100">{title}</div>
-      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">{desc}</div>
-    </button>
   );
 }
 

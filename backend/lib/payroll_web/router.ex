@@ -253,7 +253,10 @@ defmodule PayrollWeb.Router do
     get "/admin/attendance/export.csv", AttendanceController, :export_csv
     get "/admin/attendance/summary.csv", AttendanceController, :summary_csv
     get "/admin/attendance/report.html", AttendanceController, :report_html
+    get "/admin/attendance/report.json", AttendanceController, :report_json
     post "/admin/attendance/mark", AttendanceController, :mark_daily
+    post "/admin/attendance/delete-mark", AttendanceController, :delete_mark
+    patch "/admin/attendance/logs/:id", AttendanceController, :update_log
     # Admin/owner force-checkout for an employee who forgot to tap
     # out. Stamps check_out_at on the open log without requiring a
     # selfie or GPS. Per Divya 2026-06-08 — Ravi finished his shift
@@ -308,6 +311,7 @@ defmodule PayrollWeb.Router do
     delete "/leave/holidays/:id", LeaveController, :delete_holiday
     get "/leave/requests", LeaveController, :index
     post "/leave/requests", LeaveController, :create
+    patch "/leave/requests/:id", LeaveController, :update
     post "/leave/requests/:id/approve", LeaveController, :approve
     post "/leave/requests/:id/reject", LeaveController, :reject
     # Employee-driven withdrawal (status -> cancelled). Allowed for

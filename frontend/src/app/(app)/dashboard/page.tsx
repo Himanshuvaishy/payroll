@@ -2,8 +2,17 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowRight,
+  PartyPopper,
+  CalendarDays,
+  Palmtree,
+  ChevronDown,
+} from "lucide-react";
 import { api, type Holiday } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useDialog } from "@/components/ui/dialog";
 import { formatIndianDate } from "@/lib/dates";
 
 /**
@@ -231,6 +240,7 @@ type DashboardData = {
 
 export default function DashboardPage() {
   const { me } = useAuth();
+  const { confirm, alert } = useDialog();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
 
   const [data, setData] = useState<DashboardData | null>(null);
@@ -277,13 +287,20 @@ export default function DashboardPage() {
   // rule as the attendance-page Withdraw action — pending OR
   // approved-not-yet-started leaves can be soft-cancelled.
   async function withdrawUpcomingLeave(leaveId: number, daysLabel: string, typeLabel: string) {
-    if (!confirm(`Withdraw this ${daysLabel}-day ${typeLabel} leave request?`)) return;
+    if (
+      !(await confirm({
+        title: `Withdraw this ${daysLabel}-day ${typeLabel} leave request?`,
+        confirmLabel: "Withdraw",
+        tone: "danger",
+      }))
+    )
+      return;
     setWithdrawingLeaveId(leaveId);
     try {
       await api(`/leave/requests/${leaveId}/cancel`, { method: "POST", body: {} });
       await load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Withdraw failed");
+      await alert(e instanceof Error ? e.message : "Withdraw failed");
     } finally {
       setWithdrawingLeaveId(null);
     }
@@ -297,25 +314,17 @@ export default function DashboardPage() {
   const isOwner = data.owner === true;
 
   return (
-    <div className="space-y-6">
-      {/* Page header — small indigo dot + tighter headline so the
-          dashboard greets you with a touch of brand instead of plain
-          text. */}
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="mt-1.5 hidden h-6 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-indigo-500 to-indigo-300 sm:block"
-        />
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
-            {isOwner ? "Owner dashboard" : "Home"}
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-            {isOwner
-              ? `Welcome back, ${me?.user.name.split(" ")[0]}. You run payroll for your team.`
-              : `Hi ${me?.user.name.split(" ")[0]} — here is your work info.`}
-          </p>
-        </div>
+    <div className="space-y-5">
+      {/* Page header — flat, no accent bar, matching the ATS shell. */}
+      <div className="min-w-0">
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          {isOwner ? "Owner dashboard" : "Home"}
+        </h1>
+        <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+          {isOwner
+            ? `Welcome back, ${me?.user.name.split(" ")[0]}. You run payroll for your team.`
+            : `Hi ${me?.user.name.split(" ")[0]} — here is your work info.`}
+        </p>
       </div>
 
       {/* Pending approvals strip removed 2026-05-18 — the dedicated
@@ -332,21 +341,21 @@ export default function DashboardPage() {
       {isAdmin && (data.approvals_summary?.emergency_leaves ?? 0) > 0 && (
         <Link
           href="/admin/approvals"
-          className="block rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 sm:px-5 sm:py-4 hover:bg-rose-100 transition"
+          className="block rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 p-4 transition hover:bg-rose-100 dark:hover:bg-rose-950/60"
         >
-          <div className="flex items-start gap-3">
-            <div className="text-2xl" aria-hidden>🚨</div>
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" strokeWidth={2} />
             <div className="min-w-0 flex-1">
-              <p className="text-sm sm:text-base font-semibold text-rose-900 dark:text-rose-200">
+              <p className="text-[13px] font-semibold text-rose-900 dark:text-rose-200">
                 {data.approvals_summary?.emergency_leaves === 1
                   ? "1 emergency leave needs your attention"
                   : `${data.approvals_summary?.emergency_leaves} emergency leaves need your attention`}
               </p>
-              <p className="mt-0.5 text-xs sm:text-sm text-rose-700 dark:text-rose-300">
+              <p className="mt-0.5 text-xs text-rose-700 dark:text-rose-300">
                 Filed by employee after check-in. Tap to review.
               </p>
             </div>
-            <div className="text-rose-700 dark:text-rose-300 text-sm font-medium shrink-0">→</div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" strokeWidth={2} />
           </div>
         </Link>
       )}
@@ -356,14 +365,14 @@ export default function DashboardPage() {
           dashboard payload (Dashboard.for_employee/2) so it stays
           in sync with whatever the admin declared on /admin/holidays. */}
       {data.holiday?.today && (
-        <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 sm:px-5 sm:py-4">
-          <div className="flex items-start gap-3">
-            <div className="text-2xl" aria-hidden>🎉</div>
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-4">
+          <div className="flex items-start gap-2.5">
+            <PartyPopper className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" strokeWidth={2} />
             <div className="min-w-0">
-              <p className="text-sm sm:text-base font-semibold text-amber-900 dark:text-amber-200">
+              <p className="text-[13px] font-semibold text-amber-900 dark:text-amber-200">
                 Today is a holiday — {data.holiday.today.name}
               </p>
-              <p className="mt-0.5 text-xs sm:text-sm text-amber-800">
+              <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
                 Declared by your admin. No check-in needed today.
               </p>
             </div>
@@ -376,16 +385,16 @@ export default function DashboardPage() {
           today. Reads from Dashboard.event_shifts_for_employee/3
           (server-driven, stays in sync if admin edits the event). */}
       {data.event?.today && (
-        <div className="rounded-2xl border-2 border-amber-300 dark:border-amber-700 bg-gradient-to-r from-amber-50 to-amber-100 dark:from-amber-950/50 dark:to-amber-900/30 px-4 py-3 sm:px-5 sm:py-4 shadow-sm">
-          <div className="flex items-start gap-3">
-            <div className="text-2xl" aria-hidden>
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 p-4">
+          <div className="flex items-start gap-2.5">
+            <span className="text-base leading-none" aria-hidden>
               {data.event.today.emoji || "📣"}
-            </div>
+            </span>
             <div className="min-w-0 flex-1">
-              <p className="text-sm sm:text-base font-semibold text-amber-900 dark:text-amber-100">
+              <p className="text-[13px] font-semibold text-amber-900 dark:text-amber-100">
                 Today is <span className="font-bold">{data.event.today.name}</span>
               </p>
-              <p className="mt-1 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+              <p className="mt-1 text-xs text-amber-900 dark:text-amber-200">
                 Your shift today is{" "}
                 <span className="font-semibold">
                   {formatTime12h(data.event.today.start_time)}
@@ -409,15 +418,16 @@ export default function DashboardPage() {
           Only shows if there's at least one in the next 7 days, so
           staff know about an event before the day arrives. */}
       {data.event?.upcoming && data.event.upcoming.length > 0 && (
-        <div className="rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-800 px-4 py-3 sm:px-5 sm:py-4">
-          <p className="text-xs uppercase tracking-wide text-amber-700 dark:text-amber-400">
-            📅 Upcoming events
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <CalendarDays className="h-3.5 w-3.5 text-slate-400" strokeWidth={2} />
+            Upcoming events
           </p>
-          <ul className="mt-2 flex flex-wrap gap-2">
+          <ul className="mt-2 flex flex-wrap gap-1.5">
             {data.event.upcoming.map((ev) => (
               <li
                 key={ev.id}
-                className="rounded-full border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-1 text-xs text-amber-900 dark:text-amber-200"
+                className="rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-xs text-amber-900 dark:text-amber-200"
                 title={`Late after ${ev.late_after_time}`}
               >
                 <span className="mr-1">{ev.emoji || "🎉"}</span>
@@ -435,13 +445,13 @@ export default function DashboardPage() {
           there are any in the next 30 days, doesn't clutter
           dashboards for companies with no upcoming days off. */}
       {data.holiday?.upcoming && data.holiday.upcoming.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 sm:px-5 sm:py-4">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Upcoming holidays</p>
-          <ul className="mt-2 flex flex-wrap gap-2">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Upcoming holidays</p>
+          <ul className="mt-2 flex flex-wrap gap-1.5">
             {data.holiday.upcoming.slice(0, 5).map((h) => (
               <li
                 key={h.id}
-                className="rounded-full border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-1 text-xs text-amber-900 dark:text-amber-200"
+                className="rounded-md border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 text-xs text-amber-900 dark:text-amber-200"
               >
                 <span className="font-medium">{h.name}</span>
                 <span className="ml-1.5 text-amber-700 dark:text-amber-300">· {formatIndianDate(h.date)}</span>
@@ -496,11 +506,16 @@ export default function DashboardPage() {
               arrow
             />
           </Link>
-          <Link href="/tax" className="block">
+          {/* Upcoming leave — replaces the Tax projection tile on the
+              owner dashboard. Owners aren't on payroll so a tax tile
+              isn't useful to them; who's on leave is what an owner
+              actually wants at a glance. Routes to /attendance where
+              the Ongoing/Upcoming leave filter lives. */}
+          <Link href="/attendance" className="block">
             <StatTile
-              label="Tax projection"
+              label="Upcoming leave"
               value="—"
-              sub="all employees"
+              sub="who's off & when"
               arrow
             />
           </Link>
@@ -653,12 +668,12 @@ export default function DashboardPage() {
                       minute: "2-digit",
                     })}
                     {lateByText && (
-                      <span className="ml-2 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                      <span className="ml-2 rounded-md bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
                         {lateByText}
                       </span>
                     )}
                     {l.review_status === "pending" && (
-                      <span className="ml-2 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
+                      <span className="ml-2 rounded-md bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
                         {isAdmin ? "pending review" : "waiting for manager"}
                       </span>
                     )}
@@ -668,7 +683,7 @@ export default function DashboardPage() {
                     {l.late_reason || <span className="italic text-slate-400 dark:text-slate-500">—</span>}
                   </div>
                 </div>
-                <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                <span className="rounded-md bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
                   Late
                 </span>
               </li>
@@ -711,7 +726,7 @@ export default function DashboardPage() {
                   <div className="text-xs text-slate-600 dark:text-slate-400">
                     {a.leave_type || "Leave"}
                     {a.status === "pending" && (
-                      <span className="ml-2 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
+                      <span className="ml-2 rounded-md bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
                         {isAdmin ? "pending approval" : "waiting for manager"}
                       </span>
                     )}
@@ -722,10 +737,10 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+                  className={`rounded-md px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${
                     a.status === "approved"
-                      ? "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300"
-                      : "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300"
+                      ? "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
                   }`}
                 >
                   {a.status}
@@ -743,10 +758,10 @@ export default function DashboardPage() {
           so it auto-disappears once the leave ends. Hidden for owners
           (they're not on payroll). */}
       {!isOwner && data.leave.upcoming && data.leave.upcoming.length > 0 && (
-        <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 p-5">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <div className="mb-3 flex items-center gap-2">
-            <span aria-hidden className="text-lg">🌴</span>
-            <h2 className="text-sm font-semibold tracking-tight text-indigo-800">
+            <Palmtree className="h-4 w-4 text-indigo-600 dark:text-indigo-400" strokeWidth={2} />
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Your upcoming leave
             </h2>
           </div>
@@ -766,23 +781,23 @@ export default function DashboardPage() {
               return (
                 <li
                   key={l.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-800 px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    <div className="text-[13px] font-medium text-slate-900 dark:text-slate-100">
                       {(l.leave_type || "Leave") + " · " + dateLabel}
                     </div>
-                    <div className="text-xs text-slate-600 dark:text-slate-400">
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
                       {days} day{days > 1 ? "s" : ""}
                       {l.reason && <span className="ml-2 text-slate-500">· {l.reason}</span>}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                      className={`rounded-md px-2 py-0.5 text-xs font-medium ${
                         approved
-                          ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
-                          : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
+                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                          : "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
                       }`}
                     >
                       {approved ? "Approved" : "Waiting"}
@@ -798,7 +813,7 @@ export default function DashboardPage() {
                             l.leave_type || "leave",
                           )
                         }
-                        className="rounded-md border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-800 px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 disabled:opacity-50"
+                        className="rounded-lg border border-rose-200 dark:border-rose-900 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
                       >
                         {withdrawingLeaveId === l.id ? "Withdrawing…" : "Withdraw"}
                       </button>
@@ -816,7 +831,7 @@ export default function DashboardPage() {
         {!isOwner && (
         <Card title="Today" subtitle={data.today.date}>
           <div className="mb-3 flex items-center gap-2 text-[11px]">
-            <span className="rounded-full border border-slate-300 dark:border-slate-600 px-2 py-0.5 uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            <span className="rounded-md border border-slate-200 dark:border-slate-700 px-2 py-0.5 font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
               {shiftLabel(data.today.shift ?? "morning")}
             </span>
             {/* Cutoff time intentionally hidden from employees — Divya
@@ -837,9 +852,9 @@ export default function DashboardPage() {
                 </span>
               </div>
               {data.today.is_late_today && (
-                <div className="rounded-lg border border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
                   {isAdmin
-                    ? "⚠ Late check-in — counted as a late mark this week and month."
+                    ? "Late check-in — counted as a late mark this week and month."
                     : "You came late today."}
                 </div>
               )}
@@ -907,9 +922,10 @@ export default function DashboardPage() {
         </Card>
         )}
 
-        {/* Quick links — admins / owners only. Plain employees navigate
-            via the left sidebar instead. */}
-        {isAdmin && (
+        {/* Quick links — plain admins only. Hidden for the owner (clean
+            dashboard — the top tiles cover their destinations) and for
+            plain employees (who navigate via the left sidebar). */}
+        {isAdmin && !isOwner && (
         <Card title="Quick links" subtitle="Common destinations">
           <ul className="space-y-2 text-sm">
             <li>
@@ -1051,9 +1067,9 @@ function NetPayTile({ value }: { value: string }) {
   }
 
   return (
-    <div className="relative rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-4 text-emerald-700 dark:text-emerald-300">
+    <div className="relative rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 p-4 text-emerald-700 dark:text-emerald-300">
       <div className="flex items-start justify-between gap-2">
-        <div className="text-[11px] uppercase tracking-wider opacity-80">Net pay</div>
+        <div className="text-[11px] font-medium uppercase tracking-wider opacity-80">Net pay</div>
         <button
           type="button"
           onClick={toggle}
@@ -1122,31 +1138,32 @@ function StatTile({
 }) {
   const basePalette =
     tone === "amber"
-      ? "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+      ? "border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
       : tone === "rose"
-        ? "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+        ? "border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
         : tone === "emerald"
-          ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
-          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200";
+          ? "border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+          : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200";
   const palette = active
-    ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 ring-2 ring-indigo-300"
+    ? "border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300"
     : basePalette;
   const interactive = onClick
-    ? "cursor-pointer hover:shadow-sm hover:border-indigo-300 transition w-full text-left"
+    ? "cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-800 transition w-full text-left"
     : "";
 
   const inner = (
     <>
       {arrow && (
-        <span
-          aria-hidden
-          className="absolute right-3 top-3 text-base opacity-50 transition-transform group-hover:translate-x-0.5"
-        >
-          {active ? "▾" : "→"}
+        <span aria-hidden className="absolute right-3 top-3 opacity-50">
+          {active ? (
+            <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+          ) : (
+            <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+          )}
         </span>
       )}
       <div className="text-[11px] font-medium uppercase tracking-wider opacity-70">{label}</div>
-      <div className="mt-1.5 text-2xl sm:text-3xl font-semibold tracking-tight break-all leading-none">
+      <div className="mt-1.5 text-2xl font-semibold tracking-tight break-all leading-none">
         {value}
       </div>
       {sub && (
@@ -1155,11 +1172,7 @@ function StatTile({
     </>
   );
 
-  // Cards get slightly more breathing room (p-4 → p-4 sm:p-5) so the
-  // bigger value number has room to land, and rounded-xl → rounded-2xl
-  // to match the rest of the dashboard's card radius (consistent
-  // visual rhythm makes the page feel curated rather than ad-hoc).
-  const cls = `relative rounded-2xl border p-4 sm:p-5 ${palette}`;
+  const cls = `relative rounded-xl border p-4 ${palette}`;
 
   if (onClick) {
     return (
@@ -1180,23 +1193,20 @@ function StatTile({
  */
 function DashboardSkeleton() {
   return (
-    <div className="space-y-6 animate-pulse">
-      <div className="flex items-start gap-3">
-        <div className="hidden h-6 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700 sm:block mt-1.5" />
-        <div className="space-y-2">
-          <div className="h-6 w-44 rounded bg-slate-200 dark:bg-slate-700" />
-          <div className="h-4 w-72 rounded bg-slate-200 dark:bg-slate-700" />
-        </div>
+    <div className="space-y-5 animate-pulse">
+      <div className="space-y-2">
+        <div className="h-5 w-44 rounded bg-slate-200 dark:bg-slate-800" />
+        <div className="h-4 w-72 rounded bg-slate-200 dark:bg-slate-800" />
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
           <div
             key={i}
-            className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 sm:p-5"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
           >
-            <div className="h-3 w-16 rounded bg-slate-200 dark:bg-slate-700" />
-            <div className="mt-3 h-8 w-20 rounded bg-slate-200 dark:bg-slate-700" />
-            <div className="mt-3 h-3 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="h-3 w-16 rounded bg-slate-200 dark:bg-slate-800" />
+            <div className="mt-3 h-8 w-20 rounded bg-slate-200 dark:bg-slate-800" />
+            <div className="mt-3 h-3 w-24 rounded bg-slate-200 dark:bg-slate-800" />
           </div>
         ))}
       </div>
@@ -1204,14 +1214,14 @@ function DashboardSkeleton() {
         {[0, 1].map((i) => (
           <div
             key={i}
-            className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4"
           >
-            <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-700" />
-            <div className="mt-2 h-3 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800" />
+            <div className="mt-2 h-3 w-24 rounded bg-slate-200 dark:bg-slate-800" />
             <div className="mt-5 space-y-2.5">
-              <div className="h-3 w-full rounded bg-slate-200 dark:bg-slate-700" />
-              <div className="h-3 w-5/6 rounded bg-slate-200 dark:bg-slate-700" />
-              <div className="h-3 w-4/6 rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="h-3 w-full rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="h-3 w-5/6 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="h-3 w-4/6 rounded bg-slate-200 dark:bg-slate-800" />
             </div>
           </div>
         ))}
@@ -1232,11 +1242,11 @@ function DetailPanel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-800 p-4 sm:p-5">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
-          {subtitle && <p className="text-xs text-slate-600 dark:text-slate-400">{subtitle}</p>}
+          <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">{title}</h2>
+          {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
         </div>
         {/* Round close-icon button — feels like a real control instead
             of plain "Close ✕" text. Matches the mobile detail panel. */}
@@ -1244,7 +1254,7 @@ function DetailPanel({
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 transition hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-slate-200"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 transition hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-slate-200"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -1305,14 +1315,14 @@ function Card({
 }) {
   return (
     <section
-      className={`rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5 shadow-sm ${className}`}
+      className={`rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 ${className}`}
     >
       {/* Card header sits above a thin slate divider so the section
           title visually anchors itself instead of floating into the
           body. Two-line layout when subtitle exists keeps the heading
           weight crisp. */}
-      <div className="mb-4 border-b border-slate-100 dark:border-slate-700/60 pb-3">
-        <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+      <div className="mb-3 border-b border-slate-100 dark:border-slate-800/60 pb-3">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           {title}
         </h2>
         {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}

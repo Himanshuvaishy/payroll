@@ -213,23 +213,99 @@ defmodule Thn.Companies do
   end
 
   # ── WhatsApp templates ───────────────────────────────────
+  # The 13 ATS pipeline-stage WhatsApp templates. Moved here from the
+  # payroll HR Templates section (hr_templates team="ats") on 2026-06-18
+  # per Himanshu — ATS templates belong in the ATS WhatsApp Templates
+  # page, not payroll admin. Bodies mirror
+  # frontend/src/lib/ats-whatsapp-templates.ts (the Pipeline's send
+  # source). {{candidate.name}} / {{job.title}} are filled from the
+  # candidate; [SQUARE] gaps are intentional — HR fills time / salary /
+  # date before sending. Keys are the pipeline stage codes so a future
+  # wiring of the Pipeline send to this store maps 1:1.
   @default_templates [
+    %{
+      "key" => "applied",
+      "title" => "Applied",
+      "body" =>
+        "Hello {{candidate.name}}, thank you for applying for the {{job.title}} role at The Salad House. We have received your application and will review your profile carefully. We'll be in touch with the next steps shortly."
+    },
+    %{
+      "key" => "contacted",
+      "title" => "Contacted",
+      "body" =>
+        "Hello {{candidate.name}}, this is regarding your application for the {{job.title}} role at The Salad House. We'd like to connect for a quick chat — could you share a convenient time to talk?"
+    },
     %{
       "key" => "shortlisted",
       "title" => "Shortlisted",
       "body" =>
-        "Hi {{name}}, congratulations! You have been shortlisted for the {{job_title}} position. We'd like to schedule an interview. Please confirm your availability."
+        "Hello {{candidate.name}}, great news — you have been shortlisted for the {{job.title}} role at The Salad House. We'd like to invite you for a trial day at our kitchen. Could you share your availability this week?"
+    },
+    %{
+      "key" => "trial_scheduled",
+      "title" => "Trial Scheduled",
+      "body" =>
+        "Hello {{candidate.name}}, your trial for the {{job.title}} role at The Salad House is scheduled. Please arrive by [TIME] at [LOCATION]. Wear comfortable kitchen-appropriate clothes and closed shoes — you'll be on the kitchen floor with the team. Please reply to confirm."
+    },
+    %{
+      "key" => "no_show_for_trial",
+      "title" => "No Show for Trial",
+      "body" =>
+        "Hello {{candidate.name}}, we noticed you couldn't make it to your trial today. We hope everything is okay. Please let us know if you would like to reschedule for another day this week."
+    },
+    %{
+      "key" => "rejected_post_trial",
+      "title" => "Rejected Post Trial",
+      "body" =>
+        "Hello {{candidate.name}}, thank you for taking the time to attend the trial at The Salad House. After careful consideration, we have decided to move forward with other candidates for this role. We genuinely appreciate your effort and wish you the very best for your career ahead."
+    },
+    %{
+      "key" => "offered",
+      "title" => "Offered",
+      "body" =>
+        "Hello {{candidate.name}}, we are pleased to offer you the {{job.title}} role at The Salad House. The compensation is ₹[AMOUNT] per month and we would like you to start on [DATE]. Please confirm whether you would like to accept the offer."
     },
     %{
       "key" => "accepted",
       "title" => "Accepted",
       "body" =>
-        "Hi {{name}}, we are pleased to inform you that you have been selected for the {{job_title}} position. Please reply to confirm your acceptance."
+        "Hello {{candidate.name}}, wonderful — we are excited to have you joining The Salad House team. We will share the final joining details and documents required shortly. Welcome aboard!"
     },
     %{
-      "key" => "general",
-      "title" => "General",
-      "body" => "Hi {{name}}, this is regarding your application for the {{job_title}} position."
+      "key" => "hired",
+      "title" => "Hired",
+      "body" =>
+        "Hello {{candidate.name}}, welcome to The Salad House. Your first day will be [DATE]. Please reach the kitchen by [TIME]. Kindly bring [DOCUMENTS] for onboarding. Looking forward to having you on the team."
+    },
+    %{
+      "key" => "joined",
+      "title" => "Joined",
+      "body" =>
+        "Hello {{candidate.name}}, hope your first few days at The Salad House are going well. Please reach out if you need anything or have any questions — we're here to help."
+    },
+    %{
+      "key" => "on_hold",
+      "title" => "On Hold",
+      "body" =>
+        "Hello {{candidate.name}}, your application for the {{job.title}} role at The Salad House is currently on hold while we evaluate other candidates. We will get back to you with an update in the next few days. Thank you for your patience."
+    },
+    %{
+      "key" => "rejected",
+      "title" => "Rejected",
+      "body" =>
+        "Hello {{candidate.name}}, thank you for your interest in the {{job.title}} role at The Salad House. After review, we have decided not to move forward with your application at this time. We appreciate the effort you put in and wish you the best in your job search."
+    },
+    %{
+      "key" => "no_show",
+      "title" => "No Show",
+      "body" =>
+        "Hello {{candidate.name}}, we noticed you did not check in today. We hope everything is okay — please let us know the reason and whether we should expect you tomorrow."
+    },
+    %{
+      "key" => "withdrawn",
+      "title" => "Withdrawn",
+      "body" =>
+        "Hello {{candidate.name}}, thank you for your time and interest in The Salad House. The application has been closed for now. Please feel free to reach out if you ever want to revisit the {{job.title}} role with us."
     }
   ]
 

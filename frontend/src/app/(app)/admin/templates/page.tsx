@@ -14,9 +14,12 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { GripVertical, Plus, Search } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
+import { useDialog } from "@/components/ui/dialog";
+import { SkeletonRows } from "@/components/ui/skeleton";
 
 type Template = {
   id: number;
@@ -66,39 +69,9 @@ function labelFor(code: string): string {
     .join(" ");
 }
 
-const CATEGORY_TONE: Record<string, string> = {
-  joining: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
-  trial: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30",
-  exit: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
-  outreach: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30",
-  candidate: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30",
-  verification: "bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30",
-  other: "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
-};
-
-// Pool of tones we cycle through for custom (non-built-in)
-// categories so each one gets a stable, deterministic color based
-// on its name. Hash the string → pick from this palette.
-const CUSTOM_TONE_POOL = [
-  "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30",
-  "bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-500/30",
-  "bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30",
-  "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30",
-  "bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-500/30",
-  "bg-lime-500/15 text-lime-700 dark:text-lime-300 border-lime-500/30",
-];
-
-function toneFor(code: string): string {
-  if (CATEGORY_TONE[code]) return CATEGORY_TONE[code];
-  // Deterministic pick from the pool based on the code's char codes
-  // — so "announcement" always lands on the same tone across reloads.
-  let h = 0;
-  for (let i = 0; i < code.length; i++) h = (h + code.charCodeAt(i)) | 0;
-  return CUSTOM_TONE_POOL[Math.abs(h) % CUSTOM_TONE_POOL.length];
-}
-
 export default function TemplatesPage() {
   const { me, loading } = useAuth();
+  const { confirm } = useDialog();
   const router = useRouter();
   const canManage =
     me?.role === "owner" || me?.role === "admin" || me?.role === "hr";
@@ -193,9 +166,11 @@ export default function TemplatesPage() {
 
   async function remove(t: Template) {
     if (
-      !confirm(
-        `Delete "${t.title}"? This template will no longer be available for use.`,
-      )
+      !(await confirm({
+        title: `Delete "${t.title}"?`,
+        body: "This template will no longer be available for use.",
+        tone: "danger",
+      }))
     )
       return;
     try {
@@ -208,8 +183,8 @@ export default function TemplatesPage() {
 
   if (loading || !canManage) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center text-slate-500">
-        Loading…
+      <div className="space-y-3">
+        <SkeletonRows rows={8} />
       </div>
     );
   }
@@ -230,9 +205,9 @@ export default function TemplatesPage() {
   });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
-        title="📝 HR Templates"
+        title="HR Templates"
         subtitle="Reusable messages for onboarding, trials, resignations, cold outreach, and more. Edit once — use everywhere. Placeholders like {{employee.name}} get replaced with real data when you send."
       />
 
@@ -241,16 +216,16 @@ export default function TemplatesPage() {
           the SELECTED team. Both rows skip empty-count chips so we
           don't show "Candidate (0)" if the current team has none. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           <button
             onClick={() => {
               setTeamFilter("all");
               setFilter("all");
             }}
-            className={`text-xs rounded-full border px-3 py-1.5 transition ${
+            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
               teamFilter === "all"
-                ? "bg-indigo-500 text-white border-indigo-500"
-                : "border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                ? "border-indigo-600 bg-indigo-600 text-white"
+                : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
             }`}
           >
             All ({templates.length})
@@ -269,10 +244,10 @@ export default function TemplatesPage() {
                     setTeamFilter(team);
                     setFilter("all");
                   }}
-                  className={`text-xs rounded-full border px-3 py-1.5 transition ${
+                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
                     active
-                      ? "bg-indigo-500 text-white border-indigo-500"
-                      : "border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      ? "border-indigo-600 bg-indigo-600 text-white"
+                      : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   {labelFor(team)} ({count})
@@ -282,9 +257,10 @@ export default function TemplatesPage() {
         </div>
         <Link
           href="/admin/templates/new"
-          className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
         >
-          + New template
+          <Plus className="h-4 w-4" strokeWidth={2} />
+          New template
         </Link>
       </div>
 
@@ -296,16 +272,16 @@ export default function TemplatesPage() {
         const subs = Array.from(new Set(inTeam.map((t) => t.category))).sort();
         if (subs.length <= 1) return null; // nothing useful to filter
         return (
-          <div className="flex flex-wrap items-center gap-2 -mt-1">
-            <span className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              ↳ {labelFor(teamFilter)}:
+          <div className="flex flex-wrap items-center gap-1.5 -mt-1">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              {labelFor(teamFilter)}:
             </span>
             <button
               onClick={() => setFilter("all")}
-              className={`text-[11px] rounded-full border px-2.5 py-1 transition ${
+              className={`rounded-md border px-2 py-0.5 text-xs font-medium transition ${
                 filter === "all"
-                  ? "bg-indigo-500 text-white border-indigo-500"
-                  : "border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  ? "border-indigo-600 bg-indigo-600 text-white"
+                  : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               }`}
             >
               All ({inTeam.length})
@@ -316,10 +292,10 @@ export default function TemplatesPage() {
                 <button
                   key={cat}
                   onClick={() => setFilter(cat)}
-                  className={`text-[11px] rounded-full border px-2.5 py-1 transition ${
+                  className={`rounded-md border px-2 py-0.5 text-xs font-medium transition ${
                     filter === cat
-                      ? "bg-indigo-500 text-white border-indigo-500"
-                      : "border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      ? "border-indigo-600 bg-indigo-600 text-white"
+                      : "border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                   }`}
                 >
                   {labelFor(cat)} ({count})
@@ -330,16 +306,22 @@ export default function TemplatesPage() {
         );
       })()}
 
-      <input
-        type="search"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search templates by title, code, or body text…"
-        className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-4 py-2.5 text-sm"
-      />
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+          strokeWidth={2}
+        />
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search templates by title, code, or body text…"
+          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-2 pl-8 pr-3 text-[13px] focus:border-indigo-500 focus:outline-none"
+        />
+      </div>
 
       {err && (
-        <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-800 dark:text-rose-300">
+        <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
           {err}
         </div>
       )}
@@ -347,27 +329,28 @@ export default function TemplatesPage() {
       {/* Drag-drop hint + save indicator. Persists order globally —
           the same drag works from any filter view because sort_order
           is a single column, not per-category. */}
-      <div className="flex items-center justify-between gap-2 text-[11px]">
-        <span className="text-slate-500 dark:text-slate-400">
-          💡 Drag any card by its <span className="font-mono text-slate-600 dark:text-slate-300">⋮⋮</span> handle to reorder. Order is shared across all categories.
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-slate-500">
+          <GripVertical className="h-3.5 w-3.5 text-slate-400" strokeWidth={2} />
+          Drag any row by its handle to reorder. Order is shared across all categories.
         </span>
         {reorderBusy ? (
-          <span className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 text-amber-700 dark:text-amber-300">
+          <span className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300">
             Saving order…
           </span>
         ) : reorderHint ? (
-          <span className="rounded-md border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
+          <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">
             {reorderHint}
           </span>
         ) : null}
       </div>
 
       {listLoading ? (
-        <div className="text-sm text-slate-500">Loading templates…</div>
+        <SkeletonRows rows={8} />
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50/50 dark:bg-slate-800/30 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-8 text-center text-[13px] text-slate-500">
           {templates.length === 0
-            ? "No templates yet — click + New template to add one."
+            ? "No templates yet — click New template to add one."
             : `No templates match your filter.`}
         </div>
       ) : (
@@ -377,7 +360,7 @@ export default function TemplatesPage() {
            a small category badge so admin still sees what bucket
            each template is in. Filter chips at the top narrow the
            list when the admin only wants one category. */
-        <ul className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+        <ul className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
           {filtered.map((t, idx) => {
             const isDragging = dragId === t.id;
             const isDragOver = overId === t.id && dragId !== null && dragId !== t.id;
@@ -415,30 +398,30 @@ export default function TemplatesPage() {
                   setDragId(null);
                   setOverId(null);
                 }}
-                className={`group flex items-center gap-2 px-3 py-2.5 transition ${
-                  idx === 0 ? "" : "border-t border-slate-100 dark:border-slate-700/60"
+                className={`group flex items-center gap-2 px-3 py-2 transition ${
+                  idx === 0 ? "" : "border-t border-slate-100 dark:border-slate-800/60"
                 } ${
                   t.active ? "" : "opacity-60"
                 } ${
-                  isDragging ? "opacity-40 bg-slate-50 dark:bg-slate-700/40" : ""
+                  isDragging ? "opacity-40 bg-slate-50 dark:bg-slate-800/40" : ""
                 } ${
                   isDragOver
                     ? "bg-indigo-50 dark:bg-indigo-950/30 ring-2 ring-inset ring-indigo-400/60"
-                    : "hover:bg-slate-50 dark:hover:bg-slate-700/30"
+                    : "hover:bg-slate-50 dark:hover:bg-slate-800/40"
                 }`}
                 title="Drag to reorder · click to open"
               >
                 {/* Drag handle */}
                 <span
-                  className="text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing select-none text-base leading-none px-1"
+                  className="shrink-0 cursor-grab select-none px-0.5 text-slate-300 dark:text-slate-600 active:cursor-grabbing"
                   aria-hidden
                 >
-                  ⋮⋮
+                  <GripVertical className="h-4 w-4" strokeWidth={2} />
                 </span>
 
-                {/* Team pill (top-level bucket) — colored chip, click
-                    to filter the list to that team. Sub-category pill
-                    sits right after it for the within-team bucket. */}
+                {/* Team pill (top-level bucket) — click to filter the
+                    list to that team. Sub-category pill sits right
+                    after it for the within-team bucket. */}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -447,7 +430,7 @@ export default function TemplatesPage() {
                     setTeamFilter(t.team);
                     setFilter("all");
                   }}
-                  className={`hidden sm:inline-flex shrink-0 text-[9px] font-bold uppercase tracking-wider rounded-full border px-2 py-0.5 ${toneFor(t.team)} hover:opacity-80`}
+                  className="hidden shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 sm:inline-flex"
                   title={`Filter to ${labelFor(t.team)} templates`}
                 >
                   {labelFor(t.team)}
@@ -460,7 +443,7 @@ export default function TemplatesPage() {
                     setTeamFilter(t.team);
                     setFilter(t.category);
                   }}
-                  className={`hidden md:inline-flex shrink-0 text-[9px] font-semibold uppercase tracking-wider rounded-full border px-2 py-0.5 border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700`}
+                  className="hidden shrink-0 rounded-md border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 md:inline-flex"
                   title={`Filter to ${labelFor(t.category)} inside ${labelFor(t.team)}`}
                 >
                   {labelFor(t.category)}
@@ -471,7 +454,7 @@ export default function TemplatesPage() {
                   draggable={false}
                   className="flex flex-1 items-center gap-2 min-w-0"
                 >
-                  <span className="truncate text-sm font-medium text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                  <span className="truncate text-[13px] font-medium text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
                     {t.title}
                   </span>
                   {/* Channel chip removed 2026-06-04 — it cluttered every
@@ -480,7 +463,7 @@ export default function TemplatesPage() {
                       recipient cares about. Still visible on the edit
                       page's Channel dropdown if the admin needs it. */}
                   {!t.active && (
-                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 rounded-full px-2 py-0.5 whitespace-nowrap shrink-0">
+                    <span className="shrink-0 whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                       Off
                     </span>
                   )}
@@ -489,10 +472,10 @@ export default function TemplatesPage() {
                 {/* Right-side meta + delete on hover. Code stays
                     visible always (small/subtle), updated date on
                     larger screens, Delete only on hover. */}
-                <span className="hidden lg:inline text-[10px] font-mono text-slate-400 dark:text-slate-500 shrink-0">
+                <span className="hidden shrink-0 font-mono text-xs text-slate-400 dark:text-slate-500 lg:inline">
                   {t.code}
                 </span>
-                <span className="hidden xl:inline text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
+                <span className="hidden shrink-0 text-xs text-slate-400 dark:text-slate-500 xl:inline">
                   {new Date(t.updated_at).toLocaleDateString()}
                 </span>
                 <button
@@ -502,7 +485,7 @@ export default function TemplatesPage() {
                     e.stopPropagation();
                     void remove(t);
                   }}
-                  className="opacity-0 group-hover:opacity-100 transition rounded-md px-2 py-1 text-[11px] text-rose-500 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0"
+                  className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-rose-600 opacity-0 transition hover:bg-rose-50 group-hover:opacity-100 dark:text-rose-400 dark:hover:bg-rose-950/40"
                   title="Delete this template"
                 >
                   Delete

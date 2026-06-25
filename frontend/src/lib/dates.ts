@@ -66,6 +66,8 @@ export type DateRangePreset =
   | "lastMonth"
   | "fy"
   | "all"
+  | "ongoing"
+  | "upcoming"
   | "custom";
 
 export type DateRange = {
@@ -108,6 +110,13 @@ export function rangeForPreset(preset: DateRangePreset, now: Date = new Date()):
 
     case "all":
       return { from: ALL_FROM, to: ALL_TO, preset };
+
+    case "ongoing":
+    case "upcoming":
+      // Both span today → far-future for the date inputs; the leave list
+      // (admin-leaves) splits them client-side — ongoing = active now
+      // (start ≤ today ≤ end), upcoming = starts after today.
+      return { from: isoDay(now), to: ALL_TO, preset };
 
     case "custom":
       // Caller controls custom range; default to "this month" if invoked

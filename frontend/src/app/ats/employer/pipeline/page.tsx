@@ -44,19 +44,22 @@ type Job = {
 const STAGES: { value: string; label: string; pill: string }[] = [
   { value: "all", label: "All", pill: "bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200" },
   { value: "applied", label: "Applied", pill: "bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300" },
+  { value: "contacted", label: "Contacted", pill: "bg-cyan-100 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-300" },
   { value: "shortlisted", label: "Shortlisted", pill: "bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300" },
-  { value: "trial_scheduled", label: "Trial Scheduled", pill: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300" },
+  { value: "trial_scheduled", label: "Trial / Interview Scheduled", pill: "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300" },
   { value: "offered", label: "Offered", pill: "bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300" },
   { value: "accepted", label: "Accepted", pill: "bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300" },
   { value: "hired", label: "Hired", pill: "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300" },
   { value: "joined", label: "Joined", pill: "bg-emerald-200 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200" },
   { value: "on_hold", label: "Onhold", pill: "bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300" },
-  // "Blacklisted" rolls up the rejection + no-show terminal states.
-  // Manager (Divya) 2026-06-10 — wanted "Blacklisted" as the label
-  // instead of generic "Closed". Internal value stays `closed` so the
-  // ?stage=closed URL param + CLOSED_STATUSES set keep working without
-  // a migration; only the visible label changes.
-  { value: "closed", label: "Blacklisted", pill: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300" },
+  // Negative terminal states surfaced as their own chips (Himanshu
+  // 2026-06-18 — replaced the old "Blacklisted" rollup so HR can see
+  // each bucket). Legacy "interview"→trial, "no_show"→no_show_for_trial
+  // fold in via STATUS_ALIAS. "withdrawn" has no chip (rare) but shows
+  // under All + the row dropdown.
+  { value: "rejected", label: "Rejected", pill: "bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300" },
+  { value: "no_show_for_trial", label: "No Show for Trial / Interview", pill: "bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300" },
+  { value: "rejected_post_trial", label: "Rejected Post Trial / Interview", pill: "bg-rose-200 dark:bg-rose-900 text-rose-800 dark:text-rose-200" },
 ];
 
 // Every selectable status (used by the per-row dropdown). Mirrors
@@ -64,15 +67,16 @@ const STAGES: { value: string; label: string; pill: string }[] = [
 // here to match the visual flow on screen.
 const STATUS_OPTIONS = [
   { value: "applied", label: "Applied" },
+  { value: "contacted", label: "Contacted" },
   { value: "shortlisted", label: "Shortlisted" },
-  { value: "trial_scheduled", label: "Trial Scheduled" },
+  { value: "trial_scheduled", label: "Trial / Interview Scheduled" },
   { value: "offered", label: "Offered" },
   { value: "accepted", label: "Accepted" },
   { value: "hired", label: "Hired" },
   { value: "joined", label: "Joined" },
   { value: "rejected", label: "Rejected" },
-  { value: "no_show_for_trial", label: "No Show for Trial" },
-  { value: "rejected_post_trial", label: "Rejected Post Trial" },
+  { value: "no_show_for_trial", label: "No Show for Trial / Interview" },
+  { value: "rejected_post_trial", label: "Rejected Post Trial / Interview" },
   { value: "on_hold", label: "Onhold" },
   { value: "withdrawn", label: "Withdrawn" },
 ];
@@ -87,32 +91,30 @@ const STATUS_OPTIONS = [
 // re-engages with these. Lower number = higher in the list.
 const STAGE_PRIORITY: Record<string, number> = {
   applied: 0,
-  shortlisted: 1,
-  trial_scheduled: 2,
-  interview: 2,
-  offered: 3,
-  accepted: 4,
-  hired: 5,
-  joined: 6,
-  on_hold: 7,
-  no_show_for_trial: 8,
-  no_show: 9,
-  rejected_post_trial: 10,
-  rejected: 11,
-  withdrawn: 12,
+  contacted: 1,
+  shortlisted: 2,
+  trial_scheduled: 3,
+  interview: 3,
+  offered: 4,
+  accepted: 5,
+  hired: 6,
+  joined: 7,
+  on_hold: 8,
+  no_show_for_trial: 9,
+  no_show: 10,
+  rejected_post_trial: 11,
+  rejected: 12,
+  withdrawn: 13,
 };
 
-// All rejection-flavoured terminal states. The "Closed" tab matches
-// any of these so admin can review every dead-end candidate in one
-// place. Legacy "no_show" + "interview" stay in the map for old DB
-// rows. Note: `on_hold` is NOT closed — it has its own tab.
-const CLOSED_STATUSES = new Set([
-  "rejected",
-  "rejected_post_trial",
-  "no_show_for_trial",
-  "withdrawn",
-  "no_show",
-]);
+// Legacy status aliases → their current chip. Old DB rows with
+// "interview" fold into Trial / Interview Scheduled; "no_show" into
+// No Show for Trial / Interview. Used by the chip counts + filter so
+// renamed values aren't orphaned.
+const STATUS_ALIAS: Record<string, string> = {
+  interview: "trial_scheduled",
+  no_show: "no_show_for_trial",
+};
 
 export default function PipelinePage() {
   // useSearchParams must be used inside a Suspense boundary in
@@ -145,17 +147,20 @@ function PipelineInner() {
   // the candidate name in the table opens the modal. Per Divya
   // 2026-06-09 — "by clicking on names, notes should open."
   const [notesTarget, setNotesTarget] = useState<Applicant | null>(null);
+  // When set, the payroll-onboard modal is open for this candidate.
+  // Opened by picking "Joined" in the stage dropdown (see changeStatus).
+  const [onboardTarget, setOnboardTarget] = useState<Applicant | null>(null);
   // Multi-select for bulk WhatsApp. Holds application ids; only rows
   // with a real phone are selectable. Himanshu 2026-06-12.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
-  // HR-customized WhatsApp templates keyed by ATS stage. Fetched once
-  // on mount from /ats/employer/whatsapp-templates; whatsAppMessage-
-  // ForStage prefers these over the hardcoded English defaults when a
-  // matching `ats_<stage>` template exists in the company's HR
-  // templates section (/admin/templates). Divya 2026-06-09 — "use
-  // HR template which is present in payroll, otherwise what you
-  // choose keep it".
+  // WhatsApp message templates keyed by ATS stage. Fetched once on
+  // mount from the WhatsApp Templates store (/ats/employer/wa-templates)
+  // — the page HR manages. whatsAppMessageForStage prefers the matching
+  // stage template over the hardcoded English defaults; an empty map
+  // (brand-new company) falls back to the defaults. Himanshu 2026-06-18:
+  // "the WhatsApp message for the chosen status should use the template
+  // from WhatsApp Templates."
   const [hrTemplates, setHrTemplates] = useState<Record<string, string>>({});
 
   async function reload() {
@@ -177,12 +182,16 @@ function PipelineInner() {
     api<{ data: Job[] }>(`/ats/employer/jobs`)
       .then((r) => setJobs(r.data || []))
       .catch(() => setJobs([]));
-    // Fetch HR-customized templates in parallel — quiet failure is
-    // fine, we fall back to baked-in defaults when this is empty
-    // (e.g. brand-new company that hasn't created any ats_<stage>
-    // templates yet).
-    api<{ data: Record<string, string> }>(`/ats/employer/whatsapp-templates`)
-      .then((r) => setHrTemplates(r.data || {}))
+    // Fetch the company's WhatsApp Templates (one per stage) and map
+    // them to {stage_key => body} for whatsAppMessageForStage. The
+    // store's keys are the pipeline stage codes, so a candidate at
+    // status X picks template X. Quiet failure → baked-in defaults.
+    api<{ data: { key: string; body: string }[] }>(`/ats/employer/wa-templates`)
+      .then((r) =>
+        setHrTemplates(
+          Object.fromEntries((r.data || []).map((t) => [t.key, t.body])),
+        ),
+      )
       .catch(() => setHrTemplates({}));
   }, []);
 
@@ -197,13 +206,12 @@ function PipelineInner() {
   const counts = useMemo(() => {
     const m: Record<string, number> = { all: jobScoped.length };
     for (const s of STAGES) {
-      if (s.value === "all" || s.value === "closed") continue;
+      if (s.value === "all") continue;
       m[s.value] = 0;
     }
-    m.closed = 0;
     for (const a of jobScoped) {
-      if (CLOSED_STATUSES.has(a.status)) m.closed = (m.closed || 0) + 1;
-      else if (m[a.status] !== undefined) m[a.status]++;
+      const k = STATUS_ALIAS[a.status] || a.status;
+      if (m[k] !== undefined) m[k]++;
     }
     return m;
   }, [jobScoped]);
@@ -211,18 +219,9 @@ function PipelineInner() {
   const visible = useMemo(() => {
     let rows = jobScoped;
     if (stageFilter !== "all") {
-      if (stageFilter === "closed") {
-        rows = rows.filter((a) => CLOSED_STATUSES.has(a.status));
-      } else if (stageFilter === "trial_scheduled") {
-        // Legacy alias — rows that still have status="interview" from
-        // before the 2026-06-09 rename should show up in the new
-        // "Trial Scheduled" tab so they don't get orphaned.
-        rows = rows.filter(
-          (a) => a.status === "trial_scheduled" || a.status === "interview"
-        );
-      } else {
-        rows = rows.filter((a) => a.status === stageFilter);
-      }
+      // Match exact status OR a legacy alias that maps to this chip
+      // (interview→trial_scheduled, no_show→no_show_for_trial).
+      rows = rows.filter((a) => (STATUS_ALIAS[a.status] || a.status) === stageFilter);
     }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -248,6 +247,16 @@ function PipelineInner() {
   }, [jobScoped, stageFilter, search]);
 
   async function changeStatus(id: string, status: string) {
+    // "Joined" is special: don't silently flip the status — moving a
+    // candidate to Joined must run payroll onboarding (collect team /
+    // shift / designation / joining date / salary → create the employee).
+    // Open the modal; the onboard call sets status=joined itself once the
+    // employee is created. Applies to both the desktop + mobile dropdowns.
+    if (status === "joined") {
+      const a = applicants.find((x) => x.id === id);
+      if (a) setOnboardTarget(a);
+      return;
+    }
     setUpdating(id);
     const prev = applicants;
     setApplicants((list) =>
@@ -646,6 +655,231 @@ function PipelineInner() {
           }}
         />
       )}
+
+      {onboardTarget && (
+        <OnboardModal
+          applicant={onboardTarget}
+          onClose={() => setOnboardTarget(null)}
+          onSuccess={() => {
+            setOnboardTarget(null);
+            void reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// OnboardModal — payroll enrollment dialog. Opens when a candidate is
+// moved to "Joined" in the pipeline (see changeStatus). Collects everything
+// payroll needs (team / shift / designation / joining date / salary), then
+// POSTs to the onboard bridge which creates the employee, links the
+// application, and SMSes the new hire an OTP login link. Nothing is auto-
+// detected — the admin chooses team + shift explicitly.
+function OnboardModal({
+  applicant,
+  onClose,
+  onSuccess,
+}: {
+  applicant: Applicant;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [team, setTeam] = useState("");
+  const [shift, setShift] = useState("");
+  const [designation, setDesignation] = useState(applicant.job?.title || "");
+  const [doj, setDoj] = useState(() => new Date().toISOString().slice(0, 10));
+  const [salary, setSalary] = useState("");
+  const [empCode, setEmpCode] = useState("…");
+  const [teams, setTeams] = useState<{ id: number; name: string }[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<{ data: { employee_code: string } }>(
+      "/ats/employer/applicants/preview-employee-code"
+    )
+      .then((r) => setEmpCode(r.data.employee_code))
+      .catch(() => setEmpCode("TSH-???"));
+    api<{ data: { id: number; name: string }[] }>("/departments")
+      .then((r) => setTeams(r.data || []))
+      .catch(() => setTeams([]));
+  }, []);
+
+  const canSubmit =
+    team.trim() !== "" &&
+    shift.trim() !== "" &&
+    designation.trim() !== "" &&
+    doj.trim() !== "" &&
+    !submitting;
+
+  async function submit() {
+    if (!canSubmit) return;
+    setSubmitting(true);
+    setErr(null);
+    try {
+      await api(`/ats/employer/applicants/${applicant.id}/onboard`, {
+        method: "POST",
+        body: {
+          team,
+          shift,
+          position: designation,
+          date_of_joining: doj,
+          salary: salary || null,
+          employee_code: empCode,
+          send_welcome_sms: true,
+          company_id: 1,
+        },
+      });
+      onSuccess();
+    } catch (e: unknown) {
+      const error = e as {
+        body?: { error?: string; hint?: string };
+        message?: string;
+      };
+      setErr(
+        error?.body?.hint ||
+          error?.body?.error ||
+          error?.message ||
+          "Onboard failed — please try again"
+      );
+      setSubmitting(false);
+    }
+  }
+
+  const labelCls =
+    "block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1";
+  const inputCls =
+    "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 shadow-xl border border-slate-200 dark:border-slate-700 max-h-[92vh] overflow-y-auto">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            Onboard {applicant.candidate?.name?.split(" ")[0] || "candidate"} to
+            payroll
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Fill in the details to enroll this candidate as an employee. A
+            WhatsApp/SMS login link is sent automatically.
+          </p>
+        </div>
+
+        <div className="px-5 py-4 space-y-3">
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <span className="text-xs text-slate-500">Name</span>
+              <div className="font-medium text-slate-800 dark:text-slate-100">
+                {applicant.candidate?.name || "—"}
+              </div>
+            </div>
+            <div>
+              <span className="text-xs text-slate-500">Phone</span>
+              <div className="font-medium text-slate-800 dark:text-slate-100">
+                {applicant.candidate?.phone || "—"}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>Employee code</label>
+              <input
+                value={empCode}
+                readOnly
+                className={`${inputCls} bg-slate-50 dark:bg-slate-800/60`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Joining date *</label>
+              <input
+                type="date"
+                value={doj}
+                onChange={(e) => setDoj(e.target.value)}
+                className={inputCls}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>Team *</label>
+              <select
+                value={team}
+                onChange={(e) => setTeam(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Select team…</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.name}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Shift / timing *</label>
+              <select
+                value={shift}
+                onChange={(e) => setShift(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Select shift…</option>
+                <option value="morning">Morning</option>
+                <option value="evening">Evening</option>
+                <option value="tech">Tech (9–6)</option>
+                <option value="ops">Ops (9–6)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className={labelCls}>Designation *</label>
+            <input
+              value={designation}
+              onChange={(e) => setDesignation(e.target.value)}
+              placeholder="e.g. Commis Chef"
+              className={inputCls}
+            />
+          </div>
+
+          <div>
+            <label className={labelCls}>Salary (₹ / month)</label>
+            <input
+              type="number"
+              value={salary}
+              onChange={(e) => setSalary(e.target.value)}
+              placeholder="optional — add now or later"
+              className={inputCls}
+            />
+          </div>
+
+          {err && (
+            <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-900/20 p-3 text-sm text-rose-800 dark:text-rose-300">
+              {err}
+            </div>
+          )}
+        </div>
+
+        <div className="px-5 py-4 border-t border-slate-200 dark:border-slate-700 flex items-center justify-end gap-2">
+          <button
+            onClick={onClose}
+            disabled={submitting}
+            className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={submit}
+            disabled={!canSubmit}
+            className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-sm font-bold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {submitting ? "Onboarding…" : "Onboard to Payroll →"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1004,19 +1238,20 @@ function StagePill({ status }: { status: string }) {
 
   const labels: Record<string, string> = {
     applied: "Applied",
+    contacted: "Contacted",
     shortlisted: "Shortlisted",
-    trial_scheduled: "Trial Scheduled",
-    interview: "Trial Scheduled",
+    trial_scheduled: "Trial / Interview Scheduled",
+    interview: "Trial / Interview Scheduled",
     offered: "Offered",
     accepted: "Accepted",
     hired: "Hired",
     joined: "Joined",
     rejected: "Rejected",
-    no_show_for_trial: "No Show for Trial",
-    rejected_post_trial: "Rejected Post Trial",
+    no_show_for_trial: "No Show for Trial / Interview",
+    rejected_post_trial: "Rejected Post Trial / Interview",
     on_hold: "Onhold",
     withdrawn: "Withdrawn",
-    no_show: "No Show",
+    no_show: "No Show for Trial / Interview",
   };
 
   const tone = palette[status] || palette.applied;
@@ -1349,19 +1584,20 @@ function PriorNoShowChip() {
 function stageDisplayLabel(status: string): string {
   const map: Record<string, string> = {
     applied: "Applied",
+    contacted: "Contacted",
     shortlisted: "Shortlisted",
-    trial_scheduled: "Trial Scheduled",
-    interview: "Trial Scheduled",
+    trial_scheduled: "Trial / Interview Scheduled",
+    interview: "Trial / Interview Scheduled",
     offered: "Offered",
     accepted: "Accepted",
     hired: "Hired",
     joined: "Joined",
     rejected: "Rejected",
-    no_show_for_trial: "No Show for Trial",
-    rejected_post_trial: "Rejected Post Trial",
+    no_show_for_trial: "No Show for Trial / Interview",
+    rejected_post_trial: "Rejected Post Trial / Interview",
     on_hold: "Onhold",
     withdrawn: "Withdrawn",
-    no_show: "No Show",
+    no_show: "No Show for Trial / Interview",
   };
   return map[status] || status;
 }

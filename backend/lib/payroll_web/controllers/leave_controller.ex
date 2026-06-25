@@ -506,9 +506,45 @@ defmodule PayrollWeb.LeaveController do
     end
   end
 
-  def approve(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id} = params) do
+  # Owner/admin edit of a leave's dates (and optionally reason) AFTER it
+  # was created/approved. Recomputes `days` from the new range (Sundays +
+  # holidays excluded) and updates in place so it reflects everywhere.
+  # Owner/admin only (Scope.admin?).
+  def update(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
     if not Scope.admin?(scope) do
-      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+    else
+      attrs =
+        %{
+          "start_date" => params["start_date"],
+          "end_date" => params["end_date"],
+          "reason" => params["reason"],
+          "days" => compute_days(scope, params["start_date"], params["end_date"])
+        }
+        |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+        |> Map.new()
+
+      case Attendance.update_leave_request(scope, id, attrs) do
+        {:ok, r} ->
+          json(conn, %{data: render_req(r)})
+
+        {:error, :not_found} ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+        {:error, :forbidden} ->
+          conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+
+        {:error, cs} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+      end
+    end
+  end
+
+  def approve(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id} = params) do
+    # HR (Om) can approve leave like the owner — viewer? = owner/admin/hr.
+    # Leave approval is people-management, not payroll/salary. Himanshu 2026-06-24.
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       approver = HR.get_employee_for_user(scope, user.id)
       approver_id = approver && approver.id

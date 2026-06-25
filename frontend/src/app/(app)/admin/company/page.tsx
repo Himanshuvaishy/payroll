@@ -2,10 +2,12 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowLeft, Check } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
+import { SkeletonRows } from "@/components/ui/skeleton";
 
 type CompanyProfile = {
   id: number;
@@ -33,6 +35,7 @@ export default function CompanyProfilePage() {
   const isAdmin = me?.role === "admin" || me?.role === "owner";
 
   const [data, setData] = useState<CompanyProfile | null>(null);
+  const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -42,6 +45,7 @@ export default function CompanyProfilePage() {
   const [draft, setDraft] = useState<Partial<CompanyProfile>>({});
 
   async function load() {
+    setLoading(true);
     setErr(null);
     try {
       const r = await api<{ data: CompanyProfile }>("/company");
@@ -49,6 +53,8 @@ export default function CompanyProfilePage() {
       setDraft(r.data);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not load company");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -58,6 +64,20 @@ export default function CompanyProfilePage() {
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    // Block save if any shift's late-after is earlier than its work
+    // start (computed below as `hasShiftError`; re-checked here so a
+    // keyboard submit can't slip past the disabled button).
+    const badShift = SHIFT_CUTOFF_PAIRS.find(({ start, late }) => {
+      const s = (draft[start] as string | undefined) ?? "";
+      const l = (draft[late] as string | undefined) ?? "";
+      return s !== "" && l !== "" && l < s;
+    });
+    if (badShift) {
+      setErr(
+        `${badShift.label}: "late after" must be at or after "work start".`,
+      );
+      return;
+    }
     setSaving(true);
     setErr(null);
     setInfo(null);
@@ -78,15 +98,37 @@ export default function CompanyProfilePage() {
   }
 
   if (!data) {
+    if (loading) {
+      return (
+        <div className="space-y-4">
+          <SkeletonRows rows={8} />
+        </div>
+      );
+    }
     return (
-      <div className="text-sm text-slate-600 dark:text-slate-400">
-        {err ? err : "Loading company profile…"}
+      <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+        {err ?? "Could not load company."}
       </div>
     );
   }
 
+  // Light client-side guard for the shift cutoffs: each shift's
+  // "late after" must be >= its "work start" (mirrors the start/end
+  // check in the shifts editor). HH:MM strings compare correctly as
+  // plain strings. Only enforced while editing; an empty field is
+  // skipped so a half-filled draft doesn't block. Save is disabled
+  // and an inline note lists the offending shift(s).
+  const invalidShifts = editing
+    ? SHIFT_CUTOFF_PAIRS.filter(({ start, late }) => {
+        const s = (draft[start] as string | undefined) ?? "";
+        const l = (draft[late] as string | undefined) ?? "";
+        return s !== "" && l !== "" && l < s;
+      }).map((p) => p.label)
+    : [];
+  const hasShiftError = invalidShifts.length > 0;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Company profile"
         subtitle="Basic details, tax IDs, and shift cutoffs used across the platform."
@@ -100,7 +142,7 @@ export default function CompanyProfilePage() {
               setInfo(null);
               setErr(null);
             }}
-            className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400"
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500"
           >
             Edit
           </button>
@@ -108,7 +150,8 @@ export default function CompanyProfilePage() {
       </div>
 
       {info && (
-        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+        <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+          <Check className="h-3.5 w-3.5" strokeWidth={2} />
           {info}
         </div>
       )}
@@ -118,7 +161,7 @@ export default function CompanyProfilePage() {
         </div>
       )}
 
-      <form onSubmit={save} className="space-y-6">
+      <form onSubmit={save} className="space-y-4">
         {/* Identity */}
         <Section title="Identity">
           <Row
@@ -208,7 +251,7 @@ export default function CompanyProfilePage() {
         >
           {/* Kitchen AM */}
           <Row
-            label="🍳 Kitchen AM — work start"
+            label="Kitchen AM — work start"
             value={data.morning_start_time}
             editing={editing}
             input={
@@ -223,7 +266,7 @@ export default function CompanyProfilePage() {
             }
           />
           <Row
-            label="🍳 Kitchen AM — late after"
+            label="Kitchen AM — late after"
             value={data.morning_late_after_time}
             editing={editing}
             input={
@@ -240,7 +283,7 @@ export default function CompanyProfilePage() {
 
           {/* Kitchen PM */}
           <Row
-            label="🍳 Kitchen PM — work start"
+            label="Kitchen PM — work start"
             value={data.evening_start_time}
             editing={editing}
             input={
@@ -255,7 +298,7 @@ export default function CompanyProfilePage() {
             }
           />
           <Row
-            label="🍳 Kitchen PM — late after"
+            label="Kitchen PM — late after"
             value={data.evening_late_after_time}
             editing={editing}
             input={
@@ -272,7 +315,7 @@ export default function CompanyProfilePage() {
 
           {/* Tech */}
           <Row
-            label="💻 Tech — work start"
+            label="Tech — work start"
             value={data.tech_start_time}
             editing={editing}
             input={
@@ -287,7 +330,7 @@ export default function CompanyProfilePage() {
             }
           />
           <Row
-            label="💻 Tech — late after"
+            label="Tech — late after"
             value={data.tech_late_after_time}
             editing={editing}
             input={
@@ -304,7 +347,7 @@ export default function CompanyProfilePage() {
 
           {/* Ops */}
           <Row
-            label="⚙️ Ops — work start"
+            label="Ops — work start"
             value={data.ops_start_time}
             editing={editing}
             input={
@@ -319,7 +362,7 @@ export default function CompanyProfilePage() {
             }
           />
           <Row
-            label="⚙️ Ops — late after"
+            label="Ops — late after"
             value={data.ops_late_after_time}
             editing={editing}
             input={
@@ -333,14 +376,26 @@ export default function CompanyProfilePage() {
               />
             }
           />
+
+          {hasShiftError && (
+            <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+              {invalidShifts.join(", ")}: “late after” must be at or after
+              “work start”. Fix the highlighted shift{invalidShifts.length === 1 ? "" : "s"} to save.
+            </div>
+          )}
         </Section>
 
         {editing && (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="submit"
-              disabled={saving}
-              className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60"
+              disabled={saving || hasShiftError}
+              title={
+                hasShiftError
+                  ? "Fix the shift cutoff times before saving."
+                  : undefined
+              }
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
             >
               {saving ? "Saving…" : "Save changes"}
             </button>
@@ -352,7 +407,7 @@ export default function CompanyProfilePage() {
                 setErr(null);
                 setInfo(null);
               }}
-              className="rounded-lg border border-slate-300 dark:border-slate-600 px-4 py-2 text-sm text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+              className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               Cancel
             </button>
@@ -360,10 +415,13 @@ export default function CompanyProfilePage() {
         )}
       </form>
 
-      <div className="text-[11px] text-slate-500">
-        Created on {formatIndianDate(data.inserted_at)}.{" "}
-        <Link href="/dashboard" className="text-indigo-600 dark:text-indigo-400 hover:underline">
-          ← Back to dashboard
+      <div className="flex items-center gap-1.5 text-xs text-slate-500">
+        Created on {formatIndianDate(data.inserted_at)}.
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} /> Back to dashboard
         </Link>
       </div>
     </div>
@@ -371,7 +429,20 @@ export default function CompanyProfilePage() {
 }
 
 const inputCls =
-  "w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none";
+  "w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none";
+
+// The four shift cutoff pairs (work start ↔ late after) validated
+// before save — "late after" must be at or after "work start".
+const SHIFT_CUTOFF_PAIRS: {
+  label: string;
+  start: keyof CompanyProfile;
+  late: keyof CompanyProfile;
+}[] = [
+  { label: "Kitchen AM", start: "morning_start_time", late: "morning_late_after_time" },
+  { label: "Kitchen PM", start: "evening_start_time", late: "evening_late_after_time" },
+  { label: "Tech", start: "tech_start_time", late: "tech_late_after_time" },
+  { label: "Ops", start: "ops_start_time", late: "ops_late_after_time" },
+];
 
 function Section({
   title,
@@ -383,10 +454,10 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
+    <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
       <div className="mb-4">
-        <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">{subtitle}</p>}
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h2>
+        {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
       </div>
       <dl className="space-y-3">{children}</dl>
     </section>
@@ -409,9 +480,9 @@ function Row({
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 sm:items-center">
       <dt className="text-xs text-slate-500 sm:col-span-1">{label}</dt>
-      <dd className="sm:col-span-2 text-sm text-slate-800 dark:text-slate-200">
+      <dd className="sm:col-span-2 text-[13px] text-slate-800 dark:text-slate-200">
         {editing && input ? input : <span className="font-medium">{value}</span>}
-        {hint && <div className="mt-0.5 text-[11px] text-slate-500">{hint}</div>}
+        {hint && <div className="mt-0.5 text-xs text-slate-500">{hint}</div>}
       </dd>
     </div>
   );

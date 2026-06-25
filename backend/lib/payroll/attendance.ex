@@ -278,6 +278,36 @@ defmodule Payroll.Attendance do
     end
   end
 
+  @doc """
+  Admin/owner edit of an existing leave's dates/reason — allowed AFTER
+  approval too (e.g. owner shifts an approved leave's start by a day).
+  Company-scoped. The changeset skips the not-backdated guard for existing
+  rows (id != nil), so any date is allowed. Caller recomputes `days`.
+  Updating the row in place reflects everywhere that reads leave_requests
+  (lists, ongoing/upcoming, dashboards, payroll).
+  """
+  def update_leave_request(%Scope{} = scope, leave_id, attrs) do
+    case Repo.get(LeaveRequest, leave_id) do
+      nil ->
+        {:error, :not_found}
+
+      %LeaveRequest{} = r ->
+        emp = Repo.get(Payroll.HR.Employee, r.employee_id)
+
+        if emp && emp.company_id == Scope.company_id(scope) do
+          r
+          |> LeaveRequest.changeset(attrs)
+          |> Repo.update()
+          |> case do
+            {:ok, updated} -> {:ok, Repo.preload(updated, employee: :user, leave_type: [])}
+            err -> err
+          end
+        else
+          {:error, :forbidden}
+        end
+    end
+  end
+
   def create_leave_request(%Scope{} = scope, attrs) do
     attrs =
       attrs
@@ -717,46 +747,21 @@ defmodule Payroll.Attendance do
   end
 
   @doc """
-  Compute the suggested LOP (Loss-of-Pay) days for a request based on the
-  employee's monthly quota for that leave type. Returns a Decimal.
+  Suggested LOP (Loss-of-Pay) days for a leave request.
 
-  Logic: count already-approved leave days for the same employee/leave-type in
-  the same calendar month (excluding this request). Anything beyond the quota
-  is LOP. If quota is unset, returns 0 (treats all as paid).
+  **DISABLED for now (2026-06-22, Himanshu)** — The Salad House has no
+  leave policy yet, so no approved leave should be flagged Loss-of-Pay.
+  Always returns 0, so approving a leave never stamps `lop_days`. This
+  mirrors the `lop_days_in_period/3` short-circuit (payroll already
+  deducts nothing for LOP), so the whole LOP concept is inert end-to-end.
+
+  TODO: when a real leave policy exists, restore the quota-based logic
+  (see git history of this function) — it counted already-approved days
+  for the same employee/leave-type/month and treated the over-quota
+  remainder as LOP.
   """
-  def suggested_lop_for(%LeaveRequest{} = r) do
-    days = ensure_decimal(r.days || Decimal.new(0))
-
-    case Repo.get(LeaveType, r.leave_type_id) do
-      %LeaveType{monthly_quota: %Decimal{} = quota} when not is_nil(quota) ->
-        {month_start, month_end} = month_bounds(r.start_date)
-
-        already_used =
-          from(x in LeaveRequest,
-            where:
-              x.id != ^r.id and
-                x.employee_id == ^r.employee_id and
-                x.leave_type_id == ^r.leave_type_id and
-                x.status == "approved" and
-                x.start_date >= ^month_start and
-                x.start_date <= ^month_end,
-            select: coalesce(sum(x.days), 0)
-          )
-          |> Repo.one()
-          |> ensure_decimal()
-
-        remaining = Decimal.sub(quota, already_used)
-        remaining = if Decimal.compare(remaining, Decimal.new(0)) == :lt, do: Decimal.new(0), else: remaining
-
-        if Decimal.compare(days, remaining) == :gt do
-          Decimal.sub(days, remaining)
-        else
-          Decimal.new(0)
-        end
-
-      _ ->
-        Decimal.new(0)
-    end
+  def suggested_lop_for(%LeaveRequest{} = _r) do
+    Decimal.new(0)
   end
 
   @doc """
@@ -769,6 +774,67 @@ defmodule Payroll.Attendance do
   Bypasses monthly-quota check (admin override). LOP flag on the leave
   can be set at approval time if the day should be unpaid.
   """
+  @doc """
+  Owner/admin/HR hard-delete of a day's attendance log(s) for an employee
+  — used to clear a WRONG mark (e.g. someone tapped in under the wrong
+  name on the shared phone). Removes the attendance_log row(s) for
+  (employee, date) so the day is blank/re-markable. Company-scoped. Leaves
+  any leave_request untouched (undo an absent-mark by re-marking Present).
+  """
+  def delete_attendance(%Scope{} = scope, employee_id, %Date{} = date) do
+    emp = Repo.get(Payroll.HR.Employee, employee_id)
+
+    if emp && emp.company_id == Scope.company_id(scope) do
+      {count, _} =
+        from(a in AttendanceLog,
+          where: a.employee_id == ^employee_id and a.work_date == ^date
+        )
+        |> Repo.delete_all()
+
+      {:ok, count}
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  @doc """
+  Owner/admin/HR correction of a single attendance_log's check-in /
+  check-out timestamps. Company-scoped via the row's employee. Powers
+  the inline "Edit timing" action on the Recent Attendance table
+  (/admin/employees/[id]). `hours` is derived from these timestamps at
+  render time, so correcting the times is enough — nothing else to
+  recompute. Per Himanshu 2026-06-25.
+  """
+  def update_attendance_log(%Scope{} = scope, log_id, attrs) do
+    case Repo.get(AttendanceLog, log_id) do
+      nil ->
+        {:error, :not_found}
+
+      %AttendanceLog{} = log ->
+        emp = Repo.get(Payroll.HR.Employee, log.employee_id)
+
+        if emp && emp.company_id == Scope.company_id(scope) do
+          log
+          |> Ecto.Changeset.cast(attrs, [:check_in_at, :check_out_at])
+          |> validate_checkout_after_checkin()
+          |> Repo.update()
+        else
+          {:error, :forbidden}
+        end
+    end
+  end
+
+  defp validate_checkout_after_checkin(changeset) do
+    ci = Ecto.Changeset.get_field(changeset, :check_in_at)
+    co = Ecto.Changeset.get_field(changeset, :check_out_at)
+
+    if ci && co && DateTime.compare(co, ci) != :gt do
+      Ecto.Changeset.add_error(changeset, :check_out_at, "must be after check-in")
+    else
+      changeset
+    end
+  end
+
   def mark_daily(%Scope{} = scope, employee_id, %Date{} = date, status, reason, marked_by_employee_id)
       when status in ~w(present absent half_day) do
     employee = Repo.get(Payroll.HR.Employee, employee_id)
@@ -1142,6 +1208,8 @@ defmodule Payroll.Attendance do
       )
 
     query = if employee_id, do: from(l in query, where: l.employee_id == ^employee_id), else: query
+    query = if opts[:from], do: from(l in query, where: l.work_date >= ^opts[:from]), else: query
+    query = if opts[:to], do: from(l in query, where: l.work_date <= ^opts[:to]), else: query
     Repo.all(query)
   end
 
@@ -2346,6 +2414,30 @@ defmodule Payroll.Attendance do
 
     lifetime_leaves_by_emp = Enum.group_by(lifetime_leaves, & &1.employee_id)
 
+    # Lifetime half-day attendance LOGS (auto half-days from late check-in
+    # never create a leave_request) — each adds 0.5 to "Total leaves" when
+    # the date isn't already covered by an approved leave. Per Himanshu
+    # 2026-06-25 (Anubhav's Jun-4 half made his total 3, should be 3.5).
+    lifetime_half_logs_by_emp =
+      from(l in AttendanceLog,
+        join: e in Payroll.HR.Employee,
+        on: l.employee_id == e.id,
+        where: e.company_id == ^company_id and l.review_status == "half_day",
+        select: {l.employee_id, l.work_date}
+      )
+      |> Repo.all()
+      |> Enum.group_by(fn {eid, _} -> eid end, fn {_, d} -> d end)
+
+    lifetime_absent_logs_by_emp =
+      from(l in AttendanceLog,
+        join: e in Payroll.HR.Employee,
+        on: l.employee_id == e.id,
+        where: e.company_id == ^company_id and l.review_status == "absent",
+        select: {l.employee_id, l.work_date}
+      )
+      |> Repo.all()
+      |> Enum.group_by(fn {eid, _} -> eid end, fn {_, d} -> d end)
+
     holidays =
       from(h in Payroll.Attendance.Holiday,
         where: h.company_id == ^company_id and h.date >= ^from and h.date <= ^to,
@@ -2357,6 +2449,16 @@ defmodule Payroll.Attendance do
     # Company's weekly off ISO weekdays (default Sun). MapSet for cheap
     # repeated membership checks inside the date range loop.
     weekly_off = Payroll.Accounts.Company.weekly_off_set(company)
+
+    # All company holidays (any date) — for the lifetime "Total leaves"
+    # distinct-day count, which spans beyond [from, to].
+    all_holidays =
+      from(h in Payroll.Attendance.Holiday,
+        where: h.company_id == ^company_id,
+        select: h.date
+      )
+      |> Repo.all()
+      |> MapSet.new()
 
     # Calendar working days in the period — calendar days minus
     # configured weekly off days minus company holidays. Used as the
@@ -2465,43 +2567,25 @@ defmodule Payroll.Attendance do
       # today_clamp + effective_to are computed once at the top of
       # this Enum.map and reused here (also used for working_days_for_emp
       # so ATT% denominator stays consistent with the leave clamp).
-      clamp = fn r ->
-        ov_start =
-          if Date.compare(r.start_date, effective_from) == :lt,
-            do: effective_from,
-            else: r.start_date
-
-        ov_end =
-          if Date.compare(r.end_date, effective_to) == :gt,
-            do: effective_to,
-            else: r.end_date
-
-        cond do
-          Date.compare(ov_start, ov_end) == :gt ->
-            Decimal.new(0)
-
-          true ->
-            total_w = working_days_between(company_id, r.start_date, r.end_date)
-            ov_w = working_days_between(company_id, ov_start, ov_end)
-
-            cond do
-              Decimal.compare(total_w, Decimal.new(0)) == :eq -> Decimal.new(0)
-              Decimal.compare(ov_w, Decimal.new(0)) == :eq -> Decimal.new(0)
-              true ->
-                full_days = r.days || Decimal.new(0)
-                fraction = Decimal.div(ov_w, total_w)
-                Decimal.mult(full_days, fraction)
-            end
-        end
-      end
-
+      # DISTINCT working leave-days in the period — overlapping leave
+      # requests no longer double-count a date (excl weekly-offs + holidays).
       approved_leaves =
-        Enum.filter(emp_leaves, &(&1.status == "approved"))
-        |> Enum.reduce(Decimal.new(0), fn r, acc -> Decimal.add(acc, clamp.(r)) end)
+        distinct_leave_day_count(
+          Enum.filter(emp_leaves, &(&1.status == "approved")),
+          effective_from,
+          effective_to,
+          weekly_off,
+          holidays
+        )
 
       pending_leaves =
-        Enum.filter(emp_leaves, &(&1.status == "pending"))
-        |> Enum.reduce(Decimal.new(0), fn r, acc -> Decimal.add(acc, clamp.(r)) end)
+        distinct_leave_day_count(
+          Enum.filter(emp_leaves, &(&1.status == "pending")),
+          effective_from,
+          effective_to,
+          weekly_off,
+          holidays
+        )
 
       # Per-log effective late_after — caches per-shift to avoid
       # re-resolving the Shifts table 30 times for the same shift code.
@@ -2670,34 +2754,42 @@ defmodule Payroll.Attendance do
       # downloading a May report doesn't see future-dated June leaves
       # in the lifetime total. Sums working-day units (r.days), same
       # semantics as approved_leaves above.
+      # Lifetime leave coverage map (de-duped, excl weekly-off/holidays,
+      # clamped at today). total_leaves = its sum + 0.5 per uncovered
+      # half-day log. The SAME map then tells us which lifetime absences
+      # aren't already a leave day, so "Leave + Absent" never double-counts.
+      lifetime_cov =
+        build_leave_coverage(
+          Map.get(lifetime_leaves_by_emp, emp.id, []),
+          ~D[2000-01-01],
+          today_clamp_global,
+          weekly_off,
+          all_holidays
+        )
+
+      lifetime_uncovered? = fn d ->
+        Date.compare(d, today_clamp_global) != :gt and
+          not MapSet.member?(weekly_off, Date.day_of_week(d)) and
+          not MapSet.member?(all_holidays, d) and
+          not Map.has_key?(lifetime_cov, d)
+      end
+
+      lifetime_half_extra =
+        Map.get(lifetime_half_logs_by_emp, emp.id, [])
+        |> Enum.count(lifetime_uncovered?)
+        |> Kernel.*(0.5)
+
       lifetime_approved =
-        Map.get(lifetime_leaves_by_emp, emp.id, [])
-        |> Enum.reduce(Decimal.new(0), fn r, acc ->
-          ov_end =
-            if Date.compare(r.end_date, today_clamp_global) == :gt,
-              do: today_clamp_global,
-              else: r.end_date
+        ((lifetime_cov |> Map.values() |> Enum.sum()) + lifetime_half_extra)
+        |> normalize_leave_sum()
 
-          cond do
-            Date.compare(r.start_date, ov_end) == :gt ->
-              acc
-
-            true ->
-              total_w = working_days_between(company_id, r.start_date, r.end_date)
-              ov_w = working_days_between(company_id, r.start_date, ov_end)
-
-              cond do
-                Decimal.compare(total_w, Decimal.new(0)) == :eq -> acc
-                Decimal.compare(ov_w, Decimal.new(0)) == :eq -> acc
-                true ->
-                  full_days = r.days || Decimal.new(0)
-                  fraction = Decimal.div(ov_w, total_w)
-                  Decimal.add(acc, Decimal.mult(full_days, fraction))
-              end
-          end
-        end)
+      # All-time absences (absent logs not already a leave day).
+      lifetime_absences =
+        Map.get(lifetime_absent_logs_by_emp, emp.id, [])
+        |> Enum.count(lifetime_uncovered?)
 
       %{
+        employee_id: emp.id,
         employee_code: emp.employee_code,
         name: emp.user && emp.user.name,
         shift: emp.shift,
@@ -2752,7 +2844,13 @@ defmodule Payroll.Attendance do
         net_pct: net_pct,
         # Last day the employee was physically at work in this
         # period — used in the REMARK column for resigned rows.
-        last_worked: last_worked_date
+        last_worked: last_worked_date,
+        # "Leave + Absent" column = this period's leaves + absences.
+        leave_plus_absent:
+          Decimal.add(lifetime_approved, Decimal.new(lifetime_absences))
+          |> Decimal.round(2)
+          |> Decimal.normalize()
+          |> Decimal.to_string(:normal)
       }
     end)
     # Drop resigned employees who had zero activity in the period.
@@ -2764,6 +2862,120 @@ defmodule Payroll.Attendance do
       r.status == "resigned" and r.days_worked == 0 and r.half_days == 0 and
         r.approved_leaves == "0" and r.pending_leaves == "0" and r.absences == 0
     end)
+  end
+
+  # date => coverage (0.5 for a single-date half-day leave, else 1.0) for
+  # every working day (excl weekly-off + holidays) inside [clamp_from,
+  # clamp_to] covered by `leaves`. Overlapping leaves merge (max per date).
+  defp build_leave_coverage(leaves, %Date{} = clamp_from, %Date{} = clamp_to, weekly_off, holiday_set) do
+    if Date.compare(clamp_from, clamp_to) == :gt do
+      %{}
+    else
+      Enum.reduce(leaves, %{}, fn r, acc ->
+        lo = if Date.compare(r.start_date, clamp_from) == :lt, do: clamp_from, else: r.start_date
+        hi0 = r.end_date || r.start_date
+        hi = if Date.compare(hi0, clamp_to) == :gt, do: clamp_to, else: hi0
+
+        if Date.compare(lo, hi) == :gt do
+          acc
+        else
+          single? = is_nil(r.end_date) or Date.compare(r.start_date, r.end_date) == :eq
+
+          val =
+            if single? and Decimal.compare(r.days || Decimal.new(0), Decimal.new("0.5")) == :eq,
+              do: 0.5,
+              else: 1.0
+
+          Enum.reduce(Date.range(lo, hi), acc, fn d, day_acc ->
+            if MapSet.member?(weekly_off, Date.day_of_week(d)) or MapSet.member?(holiday_set, d) do
+              day_acc
+            else
+              Map.update(day_acc, d, val, fn ex -> max(ex, val) end)
+            end
+          end)
+        end
+      end)
+    end
+  end
+
+  # Sum of DISTINCT working leave-days covered by `leaves` within the range.
+  defp distinct_leave_day_count(leaves, clamp_from, clamp_to, weekly_off, holiday_set) do
+    build_leave_coverage(leaves, clamp_from, clamp_to, weekly_off, holiday_set)
+    |> Map.values()
+    |> Enum.sum()
+    |> normalize_leave_sum()
+  end
+
+  # Lifetime "Total leaves": distinct approved leave-days (clamped at today)
+  # PLUS 0.5 for each half-day LOG date not already covered by a leave (and
+  # not a weekly-off / holiday). Half-day logs that DO coincide with a 0.5
+  # leave are already counted via the coverage map, so they don't double.
+  defp lifetime_leave_total(leaves, half_log_dates, %Date{} = clamp_to, weekly_off, holiday_set) do
+    coverage = build_leave_coverage(leaves, ~D[2000-01-01], clamp_to, weekly_off, holiday_set)
+
+    half_extra =
+      Enum.reduce(half_log_dates, 0.0, fn d, acc ->
+        cond do
+          Date.compare(d, clamp_to) == :gt -> acc
+          MapSet.member?(weekly_off, Date.day_of_week(d)) -> acc
+          MapSet.member?(holiday_set, d) -> acc
+          Map.has_key?(coverage, d) -> acc
+          true -> acc + 0.5
+        end
+      end)
+
+    ((coverage |> Map.values() |> Enum.sum()) + half_extra)
+    |> normalize_leave_sum()
+  end
+
+  defp normalize_leave_sum(n) when is_float(n), do: n |> Float.round(2) |> Decimal.from_float()
+  defp normalize_leave_sum(n), do: Decimal.new(n)
+
+  @doc """
+  Distinct working leave-days for one employee over [from, to] — the SINGLE
+  source of truth for "leaves taken", used by BOTH the attendance summary
+  report and the employee profile page so they can never disagree. De-dupes
+  overlapping leave requests, excludes weekly-offs + holidays, and adds 0.5
+  for each half-day attendance-log not already covered by a leave. Returns a
+  Decimal. Per Himanshu 2026-06-25.
+  """
+  def employee_leave_days(company_id, employee_id, %Date{} = from, %Date{} = to) do
+    weekly_off = company_weekly_off_set(company_id)
+
+    holiday_set =
+      from(h in Holiday, where: h.company_id == ^company_id, select: h.date)
+      |> Repo.all()
+      |> MapSet.new()
+
+    leaves =
+      from(r in LeaveRequest,
+        where: r.employee_id == ^employee_id and r.status == "approved"
+      )
+      |> Repo.all()
+
+    half_dates =
+      from(l in AttendanceLog,
+        where: l.employee_id == ^employee_id and l.review_status == "half_day",
+        select: l.work_date
+      )
+      |> Repo.all()
+
+    coverage = build_leave_coverage(leaves, from, to, weekly_off, holiday_set)
+
+    half_extra =
+      Enum.reduce(half_dates, 0.0, fn d, acc ->
+        cond do
+          Date.compare(d, from) == :lt -> acc
+          Date.compare(d, to) == :gt -> acc
+          MapSet.member?(weekly_off, Date.day_of_week(d)) -> acc
+          MapSet.member?(holiday_set, d) -> acc
+          Map.has_key?(coverage, d) -> acc
+          true -> acc + 0.5
+        end
+      end)
+
+    ((coverage |> Map.values() |> Enum.sum()) + half_extra)
+    |> normalize_leave_sum()
   end
 
   @doc """
