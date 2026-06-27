@@ -51,6 +51,7 @@ export default function AtsEmployerLayout({ children }: { children: React.ReactN
     { href: "/ats/employer/talent-pool", label: "Talent pool", icon: "🗂️" },
     { href: "/ats/employer/pipeline", label: "Hiring Pipeline", icon: "📋" },
     { href: "/ats/employer/institutes", label: "Institutes", icon: "🎓" },
+    { href: "/ats/employer/career-guide", label: "Career & Salary", icon: "📈" },
     { href: "/ats/employer/interviews", label: "Interviews", icon: "🎯" },
     { href: "/ats/employer/import", label: "Import resumes", icon: "📥" },
     { href: "/ats/employer/company", label: "Company", icon: "🏢" },

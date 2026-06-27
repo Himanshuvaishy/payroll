@@ -25,6 +25,7 @@ type SummaryRow = {
   working_duration: string;
   total_leaves: string;
   days_worked: number;
+  worked_effective: string;
   half_days: number;
   absences: number;
   approved_leaves: string;
@@ -35,6 +36,7 @@ type SummaryRow = {
   working_days: number;
   attendance_pct: string;
   net_pct: string;
+  total_absent?: string;
   leave_plus_absent: string;
   status: string;
   last_worked: string | null;
@@ -54,6 +56,26 @@ type DayLog = {
   check_out_at: string | null;
   hours: number | null;
   review_status: string | null;
+  double_shift?: boolean;
+};
+
+type LeaveReq = {
+  id: number;
+  start_date: string;
+  end_date: string;
+  status: string;
+  days: string | number;
+};
+
+// A row in the per-employee day table. Real attendance logs (kind "log")
+// keep their inline edit controls; synthetic leave rows (kind "leave") are
+// expanded from approved/pending leave requests so leave days show up even
+// though they have no attendance_log — they are display-only (no editing).
+type Row = DayLog & {
+  kind?: "log" | "leave";
+  // leave-only fields
+  leave_status?: string; // "approved" | "pending" | …
+  half_leave?: boolean; // leave.days === 0.5
 };
 
 const SHIFT_LABELS: Record<string, string> = {
@@ -85,6 +107,32 @@ function fmtDate(iso: string | null): string {
 }
 function pct(v: string): string {
   return v === "—" || v === "" ? "—" : `${v}%`;
+}
+
+// Enumerate the YYYY-MM-DD dates a leave [start..end] covers that also fall
+// inside the report window [from..to]. String compare is safe for ISO dates;
+// we step a local Date and re-format from local parts (no toISOString — that
+// would shift the day across the UTC boundary for IST users).
+function datesBetween(
+  start: string,
+  end: string,
+  from: string,
+  to: string,
+): string[] {
+  const lo = start > from ? start : from;
+  const hi = end < to ? end : to;
+  if (lo > hi) return [];
+  const out: string[] = [];
+  const d = new Date(lo + "T00:00:00");
+  for (let iso = lo; iso <= hi; ) {
+    out.push(iso);
+    d.setDate(d.getDate() + 1);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    iso = `${y}-${m}-${day}`;
+  }
+  return out;
 }
 
 // IST helpers (same as the employee-detail edit modal) — show + send
@@ -168,6 +216,40 @@ export function AttendancePreviewModal({
       .catch(() => {});
   }
 
+  // Download the summary as a CSV (opens in Excel). Same base + from/to as
+  // the PDF; fetched with the same auth headers, then saved via a blob link.
+  function downloadExcel() {
+    const base = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
+    const token =
+      typeof window !== "undefined"
+        ? localStorage.getItem("payroll_token")
+        : null;
+    const slug =
+      typeof window !== "undefined"
+        ? localStorage.getItem("payroll_company_slug")
+        : null;
+    fetch(`${base}/admin/attendance/summary.csv?from=${from}&to=${to}`, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(slug ? { "X-Company-Slug": slug } : {}),
+      },
+    })
+      .then((res) => res.blob())
+      .then((blob) => {
+        const url = URL.createObjectURL(
+          new Blob([blob], { type: "text/csv" }),
+        );
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `attendance-summary-${from}-to-${to}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      })
+      .catch(() => {});
+  }
+
   const TH = "px-2.5 py-2 text-left font-semibold whitespace-nowrap";
   const TD = "px-2.5 py-2 whitespace-nowrap";
 
@@ -207,6 +289,13 @@ export function AttendancePreviewModal({
             </button>
             <button
               type="button"
+              onClick={downloadExcel}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <DownloadIcon className="h-3.5 w-3.5" strokeWidth={2} /> Excel
+            </button>
+            <button
+              type="button"
               onClick={onClose}
               className="inline-flex items-center gap-1 rounded-lg bg-slate-900 dark:bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-white dark:text-slate-900 hover:opacity-90"
             >
@@ -227,6 +316,8 @@ export function AttendancePreviewModal({
                   <tr>
                     <th className="px-2 py-2" />
                     <th className={TH}>Code</th>
+                    <th className={TH}>DOJ</th>
+                    <th className={TH}>Working Duration</th>
                     <th className={TH}>Name</th>
                     <th className={TH}>Team</th>
                     <th className={TH}>Worked</th>
@@ -241,6 +332,7 @@ export function AttendancePreviewModal({
                     <th className={TH}>Att %</th>
                     <th className={TH}>Net %</th>
                     <th className={TH}>Total Leaves</th>
+                    <th className={TH}>Total Absent</th>
                     <th className={TH}>Total L+A</th>
                   </tr>
                 </thead>
@@ -265,7 +357,7 @@ export function AttendancePreviewModal({
                   {data.summary.length === 0 && (
                     <tr>
                       <td
-                        colSpan={17}
+                        colSpan={20}
                         className="px-3 py-6 text-center text-sm text-slate-500"
                       >
                         No employees in this period.
@@ -320,6 +412,12 @@ function PreviewRow({
         <td className={`${tdClass} font-mono text-xs text-slate-500`}>
           {row.employee_code}
         </td>
+        <td className={`${tdClass} text-slate-600 dark:text-slate-300`}>
+          {fmtDate(row.date_of_joining)}
+        </td>
+        <td className={`${tdClass} text-slate-600 dark:text-slate-300`}>
+          {row.working_duration || "—"}
+        </td>
         <td className={`${tdClass} font-medium text-slate-900 dark:text-slate-100`}>
           {row.name || row.employee_code}
           {row.status !== "active" && (
@@ -329,7 +427,7 @@ function PreviewRow({
           )}
         </td>
         <td className={tdClass}>{shiftLabel(row.shift)}</td>
-        <td className={`${tdClass} tabular-nums`}>{row.days_worked}</td>
+        <td className={`${tdClass} tabular-nums`}>{row.worked_effective}</td>
         <td className={`${tdClass} tabular-nums`}>{row.half_days}</td>
         <td className={`${tdClass} tabular-nums`}>{row.absences}</td>
         <td className={`${tdClass} tabular-nums`}>{row.approved_leaves}</td>
@@ -341,12 +439,18 @@ function PreviewRow({
         <td className={`${tdClass} tabular-nums`}>{pct(row.attendance_pct)}</td>
         <td className={`${tdClass} tabular-nums`}>{pct(row.net_pct)}</td>
         <td className={`${tdClass} tabular-nums`}>{row.total_leaves}</td>
+        <td className={`${tdClass} tabular-nums`}>
+          {row.total_absent ??
+            String(
+              Number(row.leave_plus_absent || 0) - Number(row.total_leaves || 0),
+            )}
+        </td>
         <td className={`${tdClass} tabular-nums font-medium text-slate-900 dark:text-slate-100`}>{row.leave_plus_absent}</td>
       </tr>
       {expanded && canEdit && (
         <tr>
           <td
-            colSpan={17}
+            colSpan={20}
             className="bg-slate-50 dark:bg-slate-900/40 p-0 border-t border-slate-100 dark:border-slate-800/60"
           >
             <EmployeeDays
@@ -376,17 +480,52 @@ function EmployeeDays({
   to: string;
   onChanged: () => void;
 }) {
-  const [logs, setLogs] = useState<DayLog[] | null>(null);
+  const [logs, setLogs] = useState<Row[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<DayLog | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const r = await api<{ data: DayLog[] }>(
-        `/attendance/logs?employee_id=${employeeId}&from=${from}&to=${to}`,
-      );
+      const [logRes, leaveRes] = await Promise.all([
+        api<{ data: DayLog[] }>(
+          `/attendance/logs?employee_id=${employeeId}&from=${from}&to=${to}`,
+        ),
+        api<{ data: LeaveReq[] }>(
+          `/leave/requests?employee_id=${employeeId}`,
+        ).catch(() => ({ data: [] as LeaveReq[] })),
+      ]);
+
+      const logRows: Row[] = logRes.data.map((l) => ({ ...l, kind: "log" }));
+      const haveDate = new Set(logRows.map((l) => l.work_date));
+
+      // Expand approved/pending leaves into the individual dates they cover
+      // that fall within [from, to]. Skip any date that already has a real
+      // log (don't double-add). Each missing date becomes a synthetic row.
+      const leaveRows: Row[] = [];
+      for (const lv of leaveRes.data) {
+        if (lv.status !== "approved" && lv.status !== "pending") continue;
+        const half = Number(lv.days) === 0.5;
+        for (const date of datesBetween(lv.start_date, lv.end_date, from, to)) {
+          if (haveDate.has(date)) continue;
+          haveDate.add(date); // guard against overlapping leaves
+          leaveRows.push({
+            id: -lv.id, // synthetic, never used for editing
+            work_date: date,
+            check_in_at: null,
+            check_out_at: null,
+            hours: null,
+            review_status: null,
+            kind: "leave",
+            leave_status: lv.status,
+            half_leave: half,
+          });
+        }
+      }
+
       setLogs(
-        [...r.data].sort((a, b) => (a.work_date < b.work_date ? 1 : -1)),
+        [...logRows, ...leaveRows].sort((a, b) =>
+          a.work_date < b.work_date ? 1 : -1,
+        ),
       );
     } catch {
       setLogs([]);
@@ -438,15 +577,61 @@ function EmployeeDays({
     }
   }
 
-  const statusPill: Record<string, string> = {
-    approved: "bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300",
-    half_day: "bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300",
-    absent: "bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300",
-    pending: "bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300",
-  };
+  // Toggle the DOUBLE-SHIFT marker on a real worked-day log. Display-only
+  // record ("Sagar did a double shift") — doesn't change worked-days/pay.
+  async function toggleDouble(l: Row) {
+    if (l.kind === "leave") return; // marker only applies to real logs
+    const next = !l.double_shift;
+    setBusy(l.work_date);
+    try {
+      await api(`/admin/attendance/logs/${l.id}`, {
+        method: "PATCH",
+        body: { double_shift: next },
+      });
+      await refresh();
+    } catch {
+      window.alert("Couldn't update the double-shift marker.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Map a row to its real day status: a display label + pill colours.
+  // Attendance logs use review_status; synthetic leave rows use leave fields.
+  function dayStatus(l: Row): { label: string; cls: string } {
+    const EMERALD =
+      "bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300";
+    const AMBER =
+      "bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300";
+    const ROSE =
+      "bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300";
+    const INDIGO =
+      "bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300";
+    const SLATE =
+      "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300";
+
+    if (l.kind === "leave") {
+      if (l.leave_status === "pending")
+        return { label: "On Leave (pending)", cls: SLATE };
+      if (l.half_leave) return { label: "Half leave", cls: AMBER };
+      return { label: "On Leave", cls: INDIGO };
+    }
+    switch (l.review_status) {
+      case "approved":
+        return { label: "Present", cls: EMERALD };
+      case "half_day":
+        return { label: "Half day", cls: AMBER };
+      case "absent":
+        return { label: "Absent", cls: ROSE };
+      case "pending":
+        return { label: "Pending", cls: AMBER };
+      default:
+        return { label: "Present", cls: EMERALD };
+    }
+  }
 
   return (
-    <div className="px-4 py-3">
+    <div className="px-4 py-3 sticky left-0 w-full max-w-[960px] bg-slate-50 dark:bg-slate-900/40">
       {logs === null ? (
         <p className="text-xs text-slate-500">Loading days…</p>
       ) : logs.length === 0 ? (
@@ -468,80 +653,109 @@ function EmployeeDays({
               </tr>
             </thead>
             <tbody>
-              {logs.map((l) => (
-                <tr
-                  key={l.id}
-                  className="border-t border-slate-100 dark:border-slate-800/60"
-                >
-                  <td className="px-2.5 py-1.5 whitespace-nowrap font-medium">
-                    {fmtDate(l.work_date)}
-                  </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap">
-                    {fmtTime(l.check_in_at)}
-                  </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap">
-                    {fmtTime(l.check_out_at)}
-                  </td>
-                  <td className="px-2.5 py-1.5 whitespace-nowrap tabular-nums">
-                    {fmtHours(l.hours)}
-                  </td>
-                  <td className="px-2.5 py-1.5">
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${
-                        statusPill[l.review_status || "approved"] || statusPill.approved
-                      }`}
-                    >
-                      {l.review_status || "approved"}
-                    </span>
-                  </td>
-                  <td className="px-2.5 py-1.5">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setEditTarget(l)}
-                        disabled={busy === l.work_date}
-                        className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
-                        title="Edit check-in / check-out time"
+              {logs.map((l) => {
+                const st = dayStatus(l);
+                const isLeave = l.kind === "leave";
+                return (
+                  <tr
+                    key={isLeave ? `leave-${l.work_date}` : l.id}
+                    className="border-t border-slate-100 dark:border-slate-800/60"
+                  >
+                    <td className="px-2.5 py-1.5 whitespace-nowrap font-medium">
+                      {fmtDate(l.work_date)}
+                    </td>
+                    <td className="px-2.5 py-1.5 whitespace-nowrap">
+                      {isLeave ? "—" : fmtTime(l.check_in_at)}
+                    </td>
+                    <td className="px-2.5 py-1.5 whitespace-nowrap">
+                      {isLeave ? "—" : fmtTime(l.check_out_at)}
+                    </td>
+                    <td className="px-2.5 py-1.5 whitespace-nowrap tabular-nums">
+                      {isLeave ? "—" : fmtHours(l.hours)}
+                    </td>
+                    <td className="px-2.5 py-1.5">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${st.cls}`}
                       >
-                        <Pencil className="h-3 w-3" strokeWidth={2} /> Time
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStatus(l, "present")}
-                        disabled={busy === l.work_date}
-                        className="rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-50"
-                      >
-                        P
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStatus(l, "half_day")}
-                        disabled={busy === l.work_date}
-                        className="rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-100 disabled:opacity-50"
-                      >
-                        H
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStatus(l, "absent")}
-                        disabled={busy === l.work_date}
-                        className="rounded border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-1.5 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50"
-                      >
-                        A
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => clearDay(l)}
-                        disabled={busy === l.work_date}
-                        className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-1.5 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
-                        title="Clear this record (un-mark)"
-                      >
-                        <X className="h-3 w-3" strokeWidth={2} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                        {st.label}
+                      </span>
+                      {l.double_shift && (
+                        <span
+                          className="ml-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase bg-violet-100 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300"
+                          title="Double shift"
+                        >
+                          2x
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-2.5 py-1.5">
+                      {isLeave ? (
+                        <div className="flex items-center justify-end">
+                          <span className="text-[11px] text-slate-400">—</span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditTarget(l)}
+                            disabled={busy === l.work_date}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                            title="Edit check-in / check-out time"
+                          >
+                            <Pencil className="h-3 w-3" strokeWidth={2} /> Time
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStatus(l, "present")}
+                            disabled={busy === l.work_date}
+                            className="rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-50"
+                          >
+                            P
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStatus(l, "half_day")}
+                            disabled={busy === l.work_date}
+                            className="rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-100 disabled:opacity-50"
+                          >
+                            H
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStatus(l, "absent")}
+                            disabled={busy === l.work_date}
+                            className="rounded border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-1.5 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50"
+                          >
+                            A
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleDouble(l)}
+                            disabled={busy === l.work_date}
+                            className={`rounded border px-1.5 py-0.5 text-[11px] font-medium disabled:opacity-50 ${
+                              l.double_shift
+                                ? "border-violet-400 dark:border-violet-700 bg-violet-100 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300"
+                                : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            }`}
+                            title={l.double_shift ? "Unmark double shift" : "Mark as double shift"}
+                          >
+                            2x
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => clearDay(l)}
+                            disabled={busy === l.work_date}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 px-1.5 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                            title="Clear this record (un-mark)"
+                          >
+                            <X className="h-3 w-3" strokeWidth={2} />
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

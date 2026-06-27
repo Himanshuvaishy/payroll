@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { api } from "@/lib/api";
+import { parseJdFile } from "@/lib/parse-jd";
 
 type Job = {
   id: string;
@@ -38,6 +40,24 @@ export default function JobsListPage() {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const [importing, setImporting] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function onJdFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImporting(true);
+    try {
+      const fields = await parseJdFile(file);
+      sessionStorage.setItem("jd_prefill", JSON.stringify(fields));
+      router.push("/ats/employer/jobs/new");
+    } catch (err) {
+      window.alert((err as Error).message);
+      setImporting(false);
+    }
+  }
 
   useEffect(() => {
     setLoading(true);
@@ -65,12 +85,29 @@ export default function JobsListPage() {
             Create and manage your openings.
           </p>
         </div>
-        <Link
-          href="/ats/employer/jobs/new"
-          className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold shadow-sm transition"
-        >
-          + New job
-        </Link>
+        <div className="flex items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".pdf,.docx,.doc,.txt"
+            className="hidden"
+            onChange={onJdFile}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={importing}
+            className="rounded-lg border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 px-4 py-2 text-sm font-semibold hover:bg-indigo-50 dark:hover:bg-indigo-950/30 disabled:opacity-50 transition"
+          >
+            {importing ? "Reading JD..." : "Import JD"}
+          </button>
+          <Link
+            href="/ats/employer/jobs/new"
+            className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold shadow-sm transition"
+          >
+            + New job
+          </Link>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2">

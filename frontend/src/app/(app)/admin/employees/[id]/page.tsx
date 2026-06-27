@@ -123,6 +123,21 @@ type EmployeeDoc = {
   inserted_at: string;
 };
 
+// The shared `Employee` type in @/lib/api doesn't yet declare these
+// six columns, but the backend stores them and the PATCH /employees/:id
+// changeset casts them. We read/write them here, so widen `Employee`
+// locally rather than touching the shared type. All optional + nullable
+// to match how the API returns unset values. (Added 2026-06-25 when
+// these became editable from this page.)
+type EmployeeFull = Employee & {
+  date_of_birth?: string | null;
+  gender?: string | null;
+  bank_account_last4?: string | null;
+  ifsc?: string | null;
+  aadhaar_last4?: string | null;
+  manager_id?: number | null;
+};
+
 // Friendly labels for every document.kind value the backend accepts.
 // Keep in sync with /documents/page.tsx KIND_LABELS so admin and
 // employee see the same words. Falls back to raw `kind` if a new
@@ -201,7 +216,7 @@ export default function EmployeeDetailPage({
   // Per Himanshu 2026-06-25.
   const canEditAttendance =
     me?.role === "owner" || me?.role === "admin" || me?.role === "hr";
-  const [emp, setEmp] = useState<Employee | null>(null);
+  const [emp, setEmp] = useState<EmployeeFull | null>(null);
   const [payslips, setPayslips] = useState<Payslip[]>([]);
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
   // Recent attendance filter — defaults to "This month" so the admin
@@ -251,6 +266,17 @@ export default function EmployeeDetailPage({
     emergency_contact_phone: string;
     emergency_contact_relation: string;
     probation_end_date: string;
+    // Added 2026-06-25 — were stored + accepted by the changeset but
+    // only editable in the DB until now. date_of_birth also powers the
+    // daily birthday-greeting cron. manager_id is the reporting manager
+    // (FK to another employee); "" in the form means "no manager" and
+    // serialises to null in the PATCH body.
+    date_of_birth: string;
+    gender: string;
+    bank_account_last4: string;
+    ifsc: string;
+    aadhaar_last4: string;
+    manager_id: string;
   }>({
     name: "",
     email: "",
@@ -265,7 +291,19 @@ export default function EmployeeDetailPage({
     emergency_contact_phone: "",
     emergency_contact_relation: "",
     probation_end_date: "",
+    date_of_birth: "",
+    gender: "",
+    bank_account_last4: "",
+    ifsc: "",
+    aadhaar_last4: "",
+    manager_id: "",
   });
+  // Other employees in the company — backs the "Reporting manager"
+  // dropdown in the edit form. Fetched once via api('/employees') (the
+  // same list endpoint the employees-list page uses); the current
+  // employee is filtered out of the options at render time so nobody
+  // can be set as their own manager.
+  const [allEmployees, setAllEmployees] = useState<EmployeeFull[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
   function normalizeIndianPhone(raw: string): string {
@@ -294,6 +332,14 @@ export default function EmployeeDetailPage({
       emergency_contact_phone: emp.emergency_contact_phone || "",
       emergency_contact_relation: emp.emergency_contact_relation || "",
       probation_end_date: emp.probation_end_date || "",
+      date_of_birth: emp.date_of_birth || "",
+      gender: emp.gender || "",
+      bank_account_last4: emp.bank_account_last4 || "",
+      ifsc: emp.ifsc || "",
+      aadhaar_last4: emp.aadhaar_last4 || "",
+      // manager_id is a number on the record; the <select> needs a
+      // string. "" when unset → serialised back to null on save.
+      manager_id: emp.manager_id != null ? String(emp.manager_id) : "",
     });
     setPersonalErr(null);
     setEditingPersonal(true);
@@ -319,8 +365,17 @@ export default function EmployeeDetailPage({
           : null,
         emergency_contact_relation: form.emergency_contact_relation.trim() || null,
         probation_end_date: form.probation_end_date || null,
+        // New editable fields (2026-06-25). Empty inputs send null so
+        // the backend clears the column rather than storing "".
+        date_of_birth: form.date_of_birth || null,
+        gender: form.gender || null,
+        bank_account_last4: form.bank_account_last4.trim() || null,
+        ifsc: form.ifsc.trim().toUpperCase() || null,
+        aadhaar_last4: form.aadhaar_last4.trim() || null,
+        // Reporting manager FK. "" (the "— none —" option) → null.
+        manager_id: form.manager_id || null,
       };
-      const r = await api<{ data: Employee }>(`/employees/${id}`, {
+      const r = await api<{ data: EmployeeFull }>(`/employees/${id}`, {
         method: "PATCH",
         body: payload,
       });
@@ -355,7 +410,7 @@ export default function EmployeeDetailPage({
   }
 
   useEffect(() => {
-    void api<{ data: Employee }>(`/employees/${id}`)
+    void api<{ data: EmployeeFull }>(`/employees/${id}`)
       .then((r) => setEmp(r.data))
       .catch((e: Error) => setErr(e.message || "Could not load employee"));
 
@@ -390,6 +445,13 @@ export default function EmployeeDetailPage({
     void api<{ data: EmployeeDoc[] }>(`/documents?employee_id=${id}`)
       .then((r) => setDocs(r.data))
       .catch(() => setDocs([]));
+
+    // Company roster — populates the "Reporting manager" dropdown in
+    // the edit form. Same list endpoint the employees-list page uses;
+    // the current employee is filtered out at render time.
+    void api<{ data: EmployeeFull[] }>(`/employees`)
+      .then((r) => setAllEmployees(r.data || []))
+      .catch(() => setAllEmployees([]));
 
     void loadSalary();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -878,6 +940,30 @@ export default function EmployeeDetailPage({
                 placeholder=""
                 hint="Leave empty if not on probation. 90 days from joining is typical."
               />
+              {/* Date of birth — also powers the daily birthday-greeting
+                  cron (SMS + in-app + push). */}
+              <EditField
+                label="Date of birth"
+                type="date"
+                value={form.date_of_birth}
+                onChange={(v) => setForm({ ...form, date_of_birth: v })}
+                hint="Used for birthday greetings."
+              />
+              <div>
+                <label className="text-xs font-medium text-slate-500">
+                  Gender
+                </label>
+                <select
+                  value={form.gender}
+                  onChange={(e) => setForm({ ...form, gender: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="">— Select —</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
               {/* PAN field removed 2026-06-03 — employees now upload
                   their PAN card as a Document instead. Keeps a single
                   source of truth and avoids the "is the typed PAN or
@@ -896,6 +982,35 @@ export default function EmployeeDetailPage({
                 placeholder="e.g. Chef, Server, Shift Head"
                 hint="Type any title — if new, it's created automatically"
               />
+              {/* Reporting manager — any OTHER employee in the company.
+                  The current employee is filtered out so nobody can be
+                  set as their own manager. "— none —" sends null. */}
+              <div>
+                <label className="text-xs font-medium text-slate-500">
+                  Reporting manager
+                </label>
+                <select
+                  value={form.manager_id}
+                  onChange={(e) => setForm({ ...form, manager_id: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="">— none —</option>
+                  {allEmployees
+                    .filter((m) => String(m.id) !== String(id))
+                    .map((m) => {
+                      const mName = m.user?.name || m.employee_code;
+                      const mLabel =
+                        m.user?.name && m.employee_code
+                          ? `${m.user.name} (${m.employee_code})`
+                          : mName;
+                      return (
+                        <option key={m.id} value={String(m.id)}>
+                          {mLabel}
+                        </option>
+                      );
+                    })}
+                </select>
+              </div>
               <div>
                 <label className="text-xs font-medium text-slate-500">
                   Status
@@ -910,6 +1025,80 @@ export default function EmployeeDetailPage({
                   <option value="resigned">Resigned</option>
                   <option value="terminated">Terminated</option>
                 </select>
+              </div>
+            </div>
+
+            {/* Bank & KYC sub-form — only the last 4 digits of the bank
+                account + Aadhaar are stored (schema keeps no more), plus
+                the IFSC. Same divider styling as the other sub-blocks.
+                IFSC auto-uppercases on save. */}
+            <div className="mt-6 border-t border-slate-200 dark:border-slate-800 pt-5">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Bank &amp; KYC
+              </h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="text-xs font-medium text-slate-500">
+                    Bank account (last 4)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={form.bank_account_last4}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        bank_account_last4: e.target.value
+                          .replace(/\D/g, "")
+                          .slice(0, 4),
+                      })
+                    }
+                    placeholder="1234"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <span className="mt-1 block text-xs text-slate-500">
+                    Last 4 digits only — that&apos;s all we store.
+                  </span>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-slate-500">
+                    IFSC
+                  </label>
+                  <input
+                    type="text"
+                    value={form.ifsc}
+                    onChange={(e) =>
+                      setForm({ ...form, ifsc: e.target.value.toUpperCase() })
+                    }
+                    placeholder="e.g. HDFC0001234"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] uppercase text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-slate-500">
+                    Aadhaar (last 4)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={form.aadhaar_last4}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        aadhaar_last4: e.target.value
+                          .replace(/\D/g, "")
+                          .slice(0, 4),
+                      })
+                    }
+                    placeholder="1234"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-[13px] text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <span className="mt-1 block text-xs text-slate-500">
+                    Last 4 digits only.
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -1106,7 +1295,7 @@ export default function EmployeeDetailPage({
               const next = exemptNow
                 ? [...excluded, kind]
                 : excluded.filter((k) => k !== kind);
-              const r = await api<{ data: Employee }>(`/employees/${id}`, {
+              const r = await api<{ data: EmployeeFull }>(`/employees/${id}`, {
                 method: "PATCH",
                 body: { excluded_doc_kinds: next },
               });
@@ -1458,11 +1647,16 @@ export default function EmployeeDetailPage({
       />
 
       <LeavesSection
+        employeeId={emp.id}
         leaves={leaves}
         usage={leaveUsage}
         onChanged={() => {
           void api<{ data: LeaveRequest[] }>(`/leave/requests?employee_id=${id}`)
             .then((r) => setLeaves(r.data))
+            .catch(() => {});
+          // Also refresh balances so a leave-balance adjustment shows at once.
+          void api<{ data: LeaveUsage[] }>(`/leave/usage/${id}`)
+            .then((r) => setLeaveUsage(r.data))
             .catch(() => {});
         }}
       />

@@ -375,7 +375,9 @@ function TalentPoolInner() {
                 <th className="px-4 py-2">Email</th>
                 <th className="px-4 py-2">Education</th>
                 <th className="px-4 py-2">Added</th>
-                <th className="px-4 py-2"></th>
+                <th className="px-4 py-2 text-right sticky right-0 z-10 bg-slate-50 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -420,7 +422,10 @@ function TalentPoolInner() {
                       year: "numeric",
                     })}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td
+                    className="px-4 py-3 text-right sticky right-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800/40 border-l border-slate-100 dark:border-slate-800"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <div className="flex items-center justify-end gap-2 whitespace-nowrap">
                       {/* Edit + Delete are now full-width text buttons
                           with the same footprint as the surrounding

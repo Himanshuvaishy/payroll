@@ -67,6 +67,12 @@ defmodule Payroll.Attendance.AttendanceLog do
     # his kitchen shift and forgot to mark on the shared kiosk.
     field :emergency_checkout_reason, :string
 
+    # Owner/admin marker: this work_date was a DOUBLE SHIFT (employee
+    # worked two shifts). Display-only record -- does NOT change worked-
+    # day counts or pay. Set via the attendance-preview per-day toggle
+    # (PATCH /admin/attendance/logs/:id). Per Himanshu 2026-06-26.
+    field :double_shift, :boolean, default: false
+
     belongs_to :employee, Payroll.HR.Employee
     belongs_to :reviewed_by, Payroll.Accounts.User, foreign_key: :reviewed_by_user_id
 

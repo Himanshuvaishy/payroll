@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, AlertTriangle } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatIndianDate } from "@/lib/dates";
 import { useDialog } from "@/components/ui/dialog";
@@ -117,7 +117,7 @@ function formatPendingMs(ms: number): string {
 
 export default function ApprovalsPage() {
   const { me } = useAuth();
-  const { alert, prompt } = useDialog();
+  const { alert, prompt, confirm } = useDialog();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
 
   const [items, setItems] = useState<Approval[]>([]);
@@ -184,6 +184,42 @@ export default function ApprovalsPage() {
     }
   }
 
+  // Force-approve a claim that has no bill/receipt attached. Admin-only
+  // override that skips the backend's bill_required check by sending
+  // { force: true }. Always behind an explicit confirm so it can't fire
+  // by accident — approving an unreceipted expense is a real decision.
+  // Shared by both the dedicated "Approve anyway" button and the
+  // recovery path after a normal Approve trips the bill_required 422.
+  async function forceApproveReimbursement(item: ReimbursementApproval) {
+    const ok = await confirm({
+      title: "Approve without a bill?",
+      body: `This claim from ${
+        item.employee.name || item.employee.employee_code
+      } has no receipt attached. Approving it skips the bill requirement. This can't be undone here.`,
+      confirmLabel: "Approve anyway",
+      cancelLabel: "Cancel",
+      tone: "danger",
+    });
+    if (!ok) return;
+    const key = `reimb-${item.id}`;
+    setBusyId(key);
+    try {
+      await api(`/reimbursements/${item.id}/approve`, {
+        method: "POST",
+        body: { force: true },
+      });
+      await load();
+    } catch (e) {
+      await alert({
+        title: "Action failed",
+        body: e instanceof Error ? e.message : undefined,
+        tone: "danger",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function actReimbursement(
     item: ReimbursementApproval,
     action: "approve" | "reject"
@@ -208,6 +244,10 @@ export default function ApprovalsPage() {
           body: { reason },
         });
       } else {
+        // Normal approve sends no force flag — the backend enforces the
+        // bill requirement and returns 422 { error: "bill_required" }
+        // when there's no receipt. We catch that one case below and
+        // offer the explicit override instead of a bare error.
         await api(`/reimbursements/${item.id}/approve`, {
           method: "POST",
           body: {},
@@ -215,6 +255,20 @@ export default function ApprovalsPage() {
       }
       await load();
     } catch (e) {
+      // Bill-required block on a normal approve → offer the override
+      // path right where the failure happened, rather than a dead-end
+      // error toast. forceApproveReimbursement runs its own confirm.
+      if (
+        action === "approve" &&
+        e instanceof ApiError &&
+        e.status === 422 &&
+        typeof e.body === "object" &&
+        (e.body as Record<string, unknown>).error === "bill_required"
+      ) {
+        setBusyId(null);
+        await forceApproveReimbursement(item);
+        return;
+      }
       await alert({
         title: "Action failed",
         body: e instanceof Error ? e.message : undefined,
@@ -533,6 +587,17 @@ export default function ApprovalsPage() {
                         >
                           Reject
                         </ActionButton>
+                        {/* Secondary override — lets an admin clear a claim
+                            that has no receipt. Deliberately quiet (slate,
+                            full-width on a wrapped row) so it never competes
+                            with the primary Approve. Confirms before firing. */}
+                        <ActionButton
+                          tone="slate"
+                          busy={busyId === `reimb-${c.id}`}
+                          onClick={() => forceApproveReimbursement(c)}
+                        >
+                          Approve anyway (no bill)
+                        </ActionButton>
                       </>
                     }
                   />
@@ -727,7 +792,7 @@ function ActionButton({
   onClick,
   children,
 }: {
-  tone: "emerald" | "amber" | "rose";
+  tone: "emerald" | "amber" | "rose" | "slate";
   busy: boolean;
   onClick: () => void;
   children: React.ReactNode;
@@ -736,6 +801,9 @@ function ActionButton({
     emerald: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60",
     amber: "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/60",
     rose: "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60",
+    // Quiet/secondary — used for the "Approve anyway (no bill)" override
+    // so it reads as subordinate to the primary emerald Approve.
+    slate: "border border-slate-200 dark:border-slate-700 bg-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800",
   }[tone];
   return (
     <button

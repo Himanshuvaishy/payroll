@@ -111,6 +111,18 @@ defmodule ThnWeb.JSONHelpers do
           %{"items" => items} when is_list(items) -> items
           _ -> []
         end,
+      # External Google Form + its responses-sheet links, stored in the
+      # attachments map (no schema change). Per Himanshu 2026-06-25.
+      google_form_url:
+        case Map.get(j, :attachments) do
+          %{"google_form_url" => u} -> u
+          _ -> nil
+        end,
+      responses_url:
+        case Map.get(j, :attachments) do
+          %{"responses_url" => u} -> u
+          _ -> nil
+        end,
       company: maybe_assoc(j, :company, &company/1),
       city: maybe_assoc(j, :city, &city/1),
       department: maybe_assoc(j, :department, &department/1),

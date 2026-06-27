@@ -1697,7 +1697,8 @@ function RowList({
                         <X className="h-3 w-3" strokeWidth={2} /> revert
                       </button>
                     )}
-                    {!readOnly && onClearMark && e.source === "log" && (
+                    {!readOnly && onClearMark && e.source === "log" &&
+                      e.shift !== "tech" && e.shift !== "ops" && (
                       <button
                         type="button"
                         onClick={() =>

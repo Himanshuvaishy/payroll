@@ -134,51 +134,75 @@ defmodule PayrollWeb.ReimbursementController do
   /reject, /pay endpoints — never through PATCH.
   """
   def update(%{assigns: %{scope: scope, current_user: user}} = conn, %{"id" => id} = params) do
-    case HR.get_employee_for_user(scope, user.id) do
-      nil ->
-        conn |> put_status(:unprocessable_entity) |> json(%{error: "no_employee_record"})
+    attrs =
+      %{
+        "reimbursement_type_id" => parse_int(params["reimbursement_type_id"]),
+        "category" => params["category"],
+        "amount" => params["amount"],
+        "description" => params["description"],
+        "expense_date" => params["expense_date"],
+        "details" => parse_details(params["details"])
+      }
+      # Strip nils so we don't blank out fields the client didn't send.
+      |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+      |> Map.new()
 
-      emp ->
-        attrs = %{
-          "reimbursement_type_id" => parse_int(params["reimbursement_type_id"]),
-          "category" => params["category"],
-          "amount" => params["amount"],
-          "description" => params["description"],
-          "expense_date" => params["expense_date"],
-          "details" => parse_details(params["details"])
-        }
-        # Strip nils so we don't blank out fields the client didn't send.
-        attrs = attrs |> Enum.reject(fn {_k, v} -> is_nil(v) end) |> Map.new()
+    if Scope.admin?(scope) do
+      # Admin can correct a claim even after it's approved (wrong amount /
+      # category) — but not once it's been paid. Per Himanshu 2026-06-25.
+      case Reimbursements.admin_update_claim(scope, id, attrs) do
+        {:ok, claim} ->
+          json(conn, %{data: render_claim(claim)})
 
-        case Reimbursements.update_pending_claim(scope, id, emp.id, attrs) do
-          {:ok, claim} ->
-            json(conn, %{data: render_claim(claim)})
+        {:error, :not_found} ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
 
-          {:error, :not_found} ->
-            conn |> put_status(:not_found) |> json(%{error: "not_found"})
+        {:error, {:already_paid, _}} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{error: "already_paid", message: "Paid claims can't be edited."})
 
-          {:error, :forbidden} ->
-            conn
-            |> put_status(:forbidden)
-            |> json(%{error: "not_your_claim"})
+        {:error, cs} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+      end
+    else
+      case HR.get_employee_for_user(scope, user.id) do
+        nil ->
+          conn |> put_status(:unprocessable_entity) |> json(%{error: "no_employee_record"})
 
-          {:error, {:already_actioned, status}} ->
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{error: "already_actioned", status: status})
+        emp ->
+          case Reimbursements.update_pending_claim(scope, id, emp.id, attrs) do
+            {:ok, claim} ->
+              json(conn, %{data: render_claim(claim)})
 
-          {:error, cs} ->
-            conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
-        end
+            {:error, :not_found} ->
+              conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+            {:error, :forbidden} ->
+              conn |> put_status(:forbidden) |> json(%{error: "not_your_claim"})
+
+            {:error, {:already_actioned, status}} ->
+              conn
+              |> put_status(:unprocessable_entity)
+              |> json(%{error: "already_actioned", status: status})
+
+            {:error, cs} ->
+              conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+          end
+      end
     end
   end
 
-  def approve(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+  def approve(%{assigns: %{scope: scope}} = conn, %{"id" => id} = params) do
+    # Admin can override the bill requirement with ?force=true (e.g. an
+    # internal expense whose receipt comes later). Per Himanshu 2026-06-25.
+    force? = params["force"] in [true, "true", "1"]
+
     cond do
       not Scope.admin?(scope) ->
         conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
 
-      not claim_has_attachment?(scope, id) ->
+      not force? and not claim_has_attachment?(scope, id) ->
         conn
         |> put_status(:unprocessable_entity)
         |> json(%{

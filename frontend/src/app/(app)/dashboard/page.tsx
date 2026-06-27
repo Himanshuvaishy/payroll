@@ -511,7 +511,7 @@ export default function DashboardPage() {
               isn't useful to them; who's on leave is what an owner
               actually wants at a glance. Routes to /attendance where
               the Ongoing/Upcoming leave filter lives. */}
-          <Link href="/attendance" className="block">
+          <Link href="/attendance?leave=upcoming" className="block">
             <StatTile
               label="Upcoming leave"
               value="—"

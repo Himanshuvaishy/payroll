@@ -94,6 +94,69 @@ defmodule PayrollWeb.PayrollController do
     end)
   end
 
+  # POST /payslips/:payslip_id/adjustments — add a one-off bonus/deduction to a
+  # single employee's payslip in a draft run.
+  def add_adjustment(%{assigns: %{scope: scope}} = conn, %{"payslip_id" => pid} = params) do
+    require_admin(conn, scope, fn ->
+      case Payroll.add_payslip_adjustment(scope, pid, params) do
+        {:ok, _} ->
+          json(conn, %{ok: true})
+
+        {:error, :run_not_draft} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{error: "run_not_draft", message: "Only draft pay runs can be edited."})
+
+        {:error, :forbidden} ->
+          conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+
+        {:error, :not_found} ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+        {:error, %Ecto.Changeset{}} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{error: "invalid", message: "Enter a label and a numeric amount."})
+
+        _ ->
+          conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_add"})
+      end
+    end)
+  end
+
+  # DELETE /payslip-items/:id — remove a manual line (draft runs only).
+  def delete_payslip_item(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    require_admin(conn, scope, fn ->
+      case Payroll.delete_payslip_item(scope, id) do
+        {:ok, _} ->
+          json(conn, %{ok: true})
+
+        {:error, :run_not_draft} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{error: "run_not_draft", message: "Only draft pay runs can be edited."})
+
+        {:error, :not_found} ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+
+        _ ->
+          conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_delete"})
+      end
+    end)
+  end
+
+  # DELETE /pay-runs/:id — delete a draft run + its payslips (locked/paid kept).
+  def delete_run(%{assigns: %{scope: scope}} = conn, %{"id" => id}) do
+    require_admin(conn, scope, fn ->
+      run = Payroll.get_pay_run!(scope, id)
+
+      case Payroll.delete_pay_run(scope, run) do
+        {:ok, _} ->
+          json(conn, %{ok: true})
+
+        {:error, :run_not_draft} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{error: "run_not_draft", message: "Only draft runs can be deleted; locked/paid runs are kept for the record."})
+
+        _ ->
+          conn |> put_status(:unprocessable_entity) |> json(%{error: "could_not_delete"})
+      end
+    end)
+  end
+
   defp maybe_add(opts, _, nil), do: opts
   defp maybe_add(opts, _, ""), do: opts
   defp maybe_add(opts, key, val), do: Keyword.put(opts, key, val)

@@ -376,4 +376,130 @@ defmodule Payroll.Payroll do
       end
     end)
   end
+
+  # ----- Pay-run adjustments + deletion (owner self-service) -----
+
+  @doc """
+  Add a one-off manual line (bonus / deduction) to a payslip in a DRAFT run,
+  then recompute gross/deductions/net from all its items. Locked/paid runs are
+  refused. Per Himanshu 2026-06-25.
+  """
+  def add_payslip_adjustment(%Scope{} = scope, payslip_id, attrs) do
+    with {:ok, payslip, %PayRun{status: "draft"}} <- load_scoped_payslip(scope, payslip_id) do
+      kind = if attrs["kind"] == "deduction", do: "deduction", else: "earning"
+
+      item_attrs = %{
+        "payslip_id" => payslip.id,
+        "code" => (attrs["code"] || "ADJ") |> to_string(),
+        "label" => (attrs["label"] || "Adjustment") |> to_string(),
+        "kind" => kind,
+        "amount" => attrs["amount"]
+      }
+
+      Repo.transaction(fn ->
+        case %PayslipItem{} |> PayslipItem.changeset(item_attrs) |> Repo.insert() do
+          {:ok, _item} -> recompute_payslip!(payslip)
+          {:error, cs} -> Repo.rollback(cs)
+        end
+      end)
+    else
+      {:ok, _payslip, _run} -> {:error, :run_not_draft}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc "Remove a payslip line item (only while its run is draft) + recompute."
+  def delete_payslip_item(%Scope{} = scope, item_id) do
+    case Repo.get(PayslipItem, item_id) do
+      nil ->
+        {:error, :not_found}
+
+      item ->
+        with {:ok, payslip, %PayRun{status: "draft"}} <- load_scoped_payslip(scope, item.payslip_id) do
+          Repo.transaction(fn ->
+            Repo.delete!(item)
+            recompute_payslip!(payslip)
+          end)
+        else
+          {:ok, _payslip, _run} -> {:error, :run_not_draft}
+          {:error, reason} -> {:error, reason}
+        end
+    end
+  end
+
+  @doc "Delete a DRAFT pay run plus all its payslips + items. Locked/paid runs are kept."
+  def delete_pay_run(%Scope{} = scope, %PayRun{} = run) do
+    cond do
+      run.company_id != Scope.company_id(scope) ->
+        {:error, :forbidden}
+
+      run.status != "draft" ->
+        {:error, :run_not_draft}
+
+      true ->
+        Repo.transaction(fn ->
+          slip_ids =
+            from(p in Payslip, where: p.pay_run_id == ^run.id, select: p.id) |> Repo.all()
+
+          if slip_ids != [] do
+            from(i in PayslipItem, where: i.payslip_id in ^slip_ids) |> Repo.delete_all()
+          end
+
+          from(p in Payslip, where: p.pay_run_id == ^run.id) |> Repo.delete_all()
+          Repo.delete!(run)
+          :ok
+        end)
+    end
+  end
+
+  # {:ok, payslip, run} scoped to the company, else {:error, :not_found | :forbidden}.
+  defp load_scoped_payslip(%Scope{} = scope, payslip_id) do
+    case Repo.get(Payslip, payslip_id) do
+      nil ->
+        {:error, :not_found}
+
+      payslip ->
+        case Repo.get(PayRun, payslip.pay_run_id) do
+          nil ->
+            {:error, :not_found}
+
+          run ->
+            if run.company_id == Scope.company_id(scope),
+              do: {:ok, payslip, run},
+              else: {:error, :forbidden}
+        end
+    end
+  end
+
+  # Recompute gross/deductions/net from the payslip's current items and refresh
+  # snapshot["components"] so the snapshot/PDF stays in sync with the items.
+  defp recompute_payslip!(%Payslip{} = payslip) do
+    items =
+      from(i in PayslipItem, where: i.payslip_id == ^payslip.id, order_by: i.id) |> Repo.all()
+
+    {gross, deductions} =
+      Enum.reduce(items, {Decimal.new(0), Decimal.new(0)}, fn it, {g, d} ->
+        amt = it.amount || Decimal.new(0)
+
+        case it.kind do
+          "earning" -> {Decimal.add(g, amt), d}
+          "deduction" -> {g, Decimal.add(d, amt)}
+          _ -> {g, d}
+        end
+      end)
+
+    components =
+      Enum.map(items, fn it -> %{code: it.code, label: it.label, kind: it.kind, amount: it.amount} end)
+
+    snapshot = Map.put(payslip.snapshot || %{}, "components", components)
+
+    payslip
+    |> Payslip.changeset(%{
+      gross: gross,
+      deductions: deductions,
+      net: Decimal.sub(gross, deductions),
+      snapshot: snapshot
+    })
+    |> Repo.update!()
+  end
 end

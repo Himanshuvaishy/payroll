@@ -38,6 +38,16 @@ export function LeaveRequestsTable({
   // "Pending late check-ins" cards on /admin/attendance; this table
   // is meant for browsing history.
   const [range, setRange] = useState<DateRange>(rangeForPreset("month"));
+  // Opened from the dashboard "Upcoming leave" tile (/attendance?leave=upcoming)?
+  // Start on the Upcoming filter instead of This month. Per Himanshu 2026-06-25.
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("leave") === "upcoming"
+    ) {
+      setRange(rangeForPreset("upcoming"));
+    }
+  }, []);
 
   // Filter the "fetched" leaves by date range. Multi-day leaves are
   // included if any part of them overlaps the window.

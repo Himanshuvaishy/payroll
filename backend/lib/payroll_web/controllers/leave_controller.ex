@@ -104,10 +104,13 @@ defmodule PayrollWeb.LeaveController do
       |> Repo.all()
       |> Map.new(fn {id, total} -> {id, total || Decimal.new(0)} end)
 
+    adj_by_type = Attendance.leave_balance_adjustment_sum(employee_id)
+
     Enum.map(types, fn t ->
       used = Map.get(used_by_type, t.id, Decimal.new(0))
       quota = t.annual_quota || Decimal.new(0)
-      remaining = Decimal.sub(quota, used)
+      adj = Map.get(adj_by_type, t.id, Decimal.new(0))
+      remaining = Decimal.add(Decimal.sub(quota, used), adj)
 
       %{
         leave_type_id: t.id,
@@ -115,6 +118,7 @@ defmodule PayrollWeb.LeaveController do
         name: t.name,
         annual_quota: quota,
         used: used,
+        adjustment: adj,
         remaining: remaining
       }
     end)
@@ -255,6 +259,65 @@ defmodule PayrollWeb.LeaveController do
             %{} = _emp ->
               json(conn, %{data: Attendance.monthly_usage(emp_id)})
           end
+
+        :error ->
+          conn |> put_status(:bad_request) |> json(%{error: "invalid_id"})
+      end
+    end
+  end
+
+  @doc "POST /leave/balance-adjustments — admin grants (+) or deducts (-) leave-balance days for an employee."
+  def adjust_balance(%{assigns: %{scope: scope, current_user: user}} = conn, params) do
+    if not Scope.admin?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "admin_only"})
+    else
+      with {emp_id, _} <- Integer.parse(to_string(params["employee_id"])),
+           %{} = _emp <- HR.get_employee!(scope, emp_id),
+           {:ok, adj} <-
+             Attendance.adjust_leave_balance(%{
+               "employee_id" => emp_id,
+               "leave_type_id" => params["leave_type_id"],
+               "days" => params["days"],
+               "reason" => params["reason"],
+               "created_by_user_id" => user.id
+             }) do
+        conn
+        |> put_status(:created)
+        |> json(%{data: %{id: adj.id, leave_type_id: adj.leave_type_id, days: adj.days}})
+      else
+        :error ->
+          conn |> put_status(:bad_request) |> json(%{error: "invalid_employee_id"})
+
+        {:error, %Ecto.Changeset{} = cs} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{errors: errors(cs)})
+
+        _ ->
+          conn |> put_status(:not_found) |> json(%{error: "not_found"})
+      end
+    end
+  end
+
+  @doc "GET /leave/balance-adjustments/:employee_id — list adjustments (viewer)."
+  def list_balance_adjustments(%{assigns: %{scope: scope}} = conn, %{"employee_id" => id}) do
+    if not Scope.viewer?(scope) do
+      conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+    else
+      case Integer.parse(to_string(id)) do
+        {emp_id, _} ->
+          adjs = Attendance.list_leave_balance_adjustments(emp_id)
+
+          json(conn, %{
+            data:
+              Enum.map(adjs, fn a ->
+                %{
+                  id: a.id,
+                  leave_type_id: a.leave_type_id,
+                  days: a.days,
+                  reason: a.reason,
+                  inserted_at: a.inserted_at
+                }
+              end)
+          })
 
         :error ->
           conn |> put_status(:bad_request) |> json(%{error: "invalid_id"})

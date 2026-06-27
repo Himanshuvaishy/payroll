@@ -17,6 +17,16 @@ defmodule Thn.Institutes do
     |> Repo.all()
   end
 
+  @doc "Distinct categories present in the directory (for the picklist + tabs)."
+  def categories do
+    Institute
+    |> where([i], not is_nil(i.category) and i.category != "")
+    |> distinct(true)
+    |> select([i], i.category)
+    |> order_by([i], asc: i.category)
+    |> Repo.all()
+  end
+
   def get(id), do: Repo.get(Institute, id)
 
   @doc """

@@ -598,6 +598,26 @@ function PipelineInner() {
                       : ""}
                   </span>
                 </div>
+                {!["rejected", "rejected_post_trial", "withdrawn", "no_show_for_trial"].includes(a.status) && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => changeStatus(a.id, "rejected")}
+                      disabled={updating === a.id}
+                      className="flex-1 rounded-md border border-rose-300 dark:border-rose-700 px-2 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-900/20 disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => changeStatus(a.id, "withdrawn")}
+                      disabled={updating === a.id}
+                      className="flex-1 rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      Withdraw
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1148,6 +1168,13 @@ function StageCell({
   onChange: (s: string) => void;
   disabled: boolean;
 }) {
+  // Already-closed candidates don't need Reject/Withdraw shortcuts.
+  const terminal = [
+    "rejected",
+    "rejected_post_trial",
+    "withdrawn",
+    "no_show_for_trial",
+  ].includes(status);
   return (
     // Pill + Move select sit side-by-side (wrap on narrow tables)
     // instead of stacked — stacking made every pipeline row twice as
@@ -1168,6 +1195,34 @@ function StageCell({
           </option>
         ))}
       </select>
+      {/* Explicit one-click terminal actions so HR doesn't have to hunt
+          for them in the Move dropdown. Per ATS CRUD audit 2026-06-25. */}
+      {!terminal && (
+        <>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange("rejected");
+            }}
+            disabled={disabled}
+            className="rounded-md border border-rose-300 dark:border-rose-700 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-900/20 disabled:opacity-50"
+          >
+            Reject
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange("withdrawn");
+            }}
+            disabled={disabled}
+            className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            Withdraw
+          </button>
+        </>
+      )}
     </div>
   );
 }

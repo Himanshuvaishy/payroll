@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { api } from "@/lib/api";
+import { parseJdFile, type JdFields } from "@/lib/parse-jd";
 
 type City = { id: string; name: string; slug?: string; state?: string };
 type Department = { id: string; name: string; slug?: string };
@@ -51,6 +52,21 @@ const SALARY_PERIODS = [
   { value: "hourly", label: "Per hour" },
 ];
 
+// JD parser returns hiring_type in internship|full_time|part_time|freelance;
+// the form's role/hiring selects use 'contract' instead of 'freelance'.
+function mapHiringType(v?: string | null): string | null {
+  switch (v) {
+    case "internship":
+    case "full_time":
+    case "part_time":
+      return v;
+    case "freelance":
+      return "contract";
+    default:
+      return null;
+  }
+}
+
 export default function NewJobPage() {
   const router = useRouter();
 
@@ -76,6 +92,9 @@ export default function NewJobPage() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [submitting, setSubmitting] = useState<"draft" | "publish" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     api<{ data: City[] }>("/ats/cities")
@@ -85,6 +104,54 @@ export default function NewJobPage() {
       .then((r) => setDepartments(r.data || []))
       .catch(() => setDepartments([]));
   }, []);
+
+  const applyParsed = useCallback((f: JdFields) => {
+    if (f.title) setTitle(f.title);
+    const ht = mapHiringType(f.hiring_type);
+    if (ht) {
+      setRoleType(ht);
+      setHiringType(ht);
+    }
+    if (f.description) setDescription(f.description);
+    if (f.requirements) setRequirements(f.requirements);
+    if (f.experience_text) setExperienceText(f.experience_text);
+    if (f.salary_min != null) setSalaryMin(String(f.salary_min));
+    if (f.salary_max != null) setSalaryMax(String(f.salary_max));
+    if (f.openings != null) setOpenings(String(f.openings));
+    const loc = f.location_text || f.city_name;
+    if (loc) setLocationText(loc);
+  }, []);
+
+  // Prefill from a JD uploaded on the jobs list (stashed before navigating).
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("jd_prefill");
+      if (raw) {
+        sessionStorage.removeItem("jd_prefill");
+        applyParsed(JSON.parse(raw) as JdFields);
+        setImportMsg({ ok: true, text: "JD imported - review the fields below, then Save." });
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [applyParsed]);
+
+  async function onJdFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImporting(true);
+    setImportMsg(null);
+    try {
+      const fields = await parseJdFile(file);
+      applyParsed(fields);
+      setImportMsg({ ok: true, text: `Imported "${file.name}" - review the fields below, then Save.` });
+    } catch (err) {
+      setImportMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setImporting(false);
+    }
+  }
 
   function buildPayload(): JobPayload {
     const toInt = (s: string): number | null =>
@@ -175,6 +242,39 @@ export default function NewJobPage() {
         </p>
       </div>
 
+      <div className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/20 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-sm text-slate-700 dark:text-slate-300">
+          <span className="font-semibold">Have a JD file?</span> Upload a PDF or Word doc and the form below auto-fills.
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".pdf,.docx,.doc,.txt"
+          className="hidden"
+          onChange={onJdFile}
+        />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={importing}
+          className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold shadow-sm disabled:opacity-50 transition"
+        >
+          {importing ? "Reading JD..." : "Import JD"}
+        </button>
+      </div>
+
+      {importMsg && (
+        <div
+          className={`rounded-lg border p-3 text-sm ${
+            importMsg.ok
+              ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200"
+              : "border-rose-300 bg-rose-50 text-rose-800 dark:bg-rose-900/20 dark:text-rose-200"
+          }`}
+        >
+          {importMsg.text}
+        </div>
+      )}
+
       {error && (
         <div className="rounded-lg border border-rose-300 bg-rose-50 dark:bg-rose-900/20 p-4 text-sm text-rose-800 dark:text-rose-200">
           {error}
@@ -204,19 +304,17 @@ export default function NewJobPage() {
           />
         </div>
 
-        <FieldTextarea
-          label="Description (HTML allowed)"
+        <RichText
+          label="Description"
           value={description}
           onChange={setDescription}
-          rows={6}
           placeholder="What does the role involve?"
         />
 
-        <FieldTextarea
+        <RichText
           label="Requirements"
           value={requirements}
           onChange={setRequirements}
-          rows={4}
           placeholder="Skills, experience, must-haves…"
         />
 
@@ -417,6 +515,90 @@ function FieldTextarea({
         rows={rows}
         className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none font-mono"
       />
+    </label>
+  );
+}
+
+function RichText({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (html: string) => void;
+  placeholder?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Push an externally-set value (e.g. a JD import) into the DOM, but only
+  // when it differs from what's there -- re-setting innerHTML while the user
+  // types would jump the caret to the start. During typing value already
+  // equals innerHTML (emitted onInput), so this no-ops.
+  useEffect(() => {
+    const el = ref.current;
+    if (el && el.innerHTML !== (value || "")) {
+      el.innerHTML = value || "";
+    }
+  }, [value]);
+
+  function exec(cmd: string) {
+    document.execCommand(cmd, false);
+    if (ref.current) onChange(ref.current.innerHTML);
+    ref.current?.focus();
+  }
+
+  return (
+    <label className="block">
+      <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        {label}
+      </span>
+      <div className="mt-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus-within:border-indigo-500">
+        <div className="flex items-center gap-1 border-b border-slate-200 dark:border-slate-700 px-2 py-1">
+          <button
+            type="button"
+            title="Bold"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              exec("bold");
+            }}
+            className="rounded px-2 py-0.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+          >
+            B
+          </button>
+          <button
+            type="button"
+            title="Bullet list"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              exec("insertUnorderedList");
+            }}
+            className="rounded px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+          >
+            • List
+          </button>
+          <button
+            type="button"
+            title="Clear formatting"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              exec("removeFormat");
+            }}
+            className="rounded px-2 py-0.5 text-xs font-medium text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700"
+          >
+            Clear
+          </button>
+        </div>
+        <div
+          ref={ref}
+          contentEditable
+          suppressContentEditableWarning
+          aria-label={placeholder || label}
+          onInput={(e) => onChange(e.currentTarget.innerHTML)}
+          className="min-h-[140px] px-3 py-2 text-sm leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1.5 [&_strong]:font-semibold"
+        />
+      </div>
     </label>
   );
 }

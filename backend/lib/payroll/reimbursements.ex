@@ -347,6 +347,39 @@ defmodule Payroll.Reimbursements do
     end
   end
 
+  @doc """
+  Admin correction of a claim — allows editing an already-approved claim
+  (wrong amount / category) but NOT one that's already paid. Scope-bound via
+  get_claim. Per Himanshu 2026-06-25.
+  """
+  def admin_update_claim(%Scope{} = scope, claim_id, attrs) do
+    case get_claim(scope, claim_id) do
+      nil ->
+        {:error, :not_found}
+
+      %Claim{status: "paid"} = claim ->
+        {:error, {:already_paid, claim.status}}
+
+      %Claim{} = claim ->
+        safe_attrs =
+          attrs
+          |> stringify()
+          |> Map.take([
+            "amount",
+            "description",
+            "expense_date",
+            "reimbursement_type_id",
+            "details",
+            "category"
+          ])
+          |> then(&resolve_category_from_type(scope, &1))
+
+        with {:ok, updated} <- claim |> Claim.changeset(safe_attrs) |> Repo.update() do
+          {:ok, Repo.preload(updated, [[employee: :user], :reimbursement_type, :attachments])}
+        end
+    end
+  end
+
   defp resolve_category_from_type(scope, %{"reimbursement_type_id" => type_id} = attrs)
        when not is_nil(type_id) and type_id != "" do
     case get_type(scope, type_id) do

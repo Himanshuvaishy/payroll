@@ -38,6 +38,11 @@ type Job = {
   city_id?: number | null;
   department_id?: number | null;
   applicants_count?: number;
+  // Stored inside the job's attachments map (no schema change); the API
+  // serializer surfaces them as these top-level fields.
+  attachments?: unknown[] | null;
+  google_form_url?: string | null;
+  responses_url?: string | null;
 };
 
 const STATUS_BADGE: Record<string, string> = {
@@ -68,6 +73,147 @@ const SALARY_PERIODS = [
 function publicUrl(slug: string | null | undefined): string | null {
   if (!slug) return null;
   return `https://payroll.amigo.gg/ats/jobs/${slug}`;
+}
+
+// A job's external Google Form link + its responses-sheet link. Shows an
+// in-app editor (no browser prompt) to paste/edit, opens the link in a new
+// tab, and supports Remove. Implements the manager's "Form + Responses"
+// (Google Forms) idea so applications collected in the sheet are reachable
+// straight from the job. Per Himanshu 2026-06-25.
+function JobLinkButton({
+  label,
+  url,
+  busy,
+  onSet,
+}: {
+  label: string;
+  url?: string | null;
+  busy: boolean;
+  onSet: (url: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+
+  function openEditor() {
+    setValue(url || "");
+    setErr(null);
+    setOpen(true);
+  }
+
+  function save() {
+    const t = value.trim();
+    if (t && !t.startsWith("http")) {
+      setErr("Please paste a full link starting with https://");
+      return;
+    }
+    onSet(t); // empty string clears the link
+    setOpen(false);
+  }
+
+  return (
+    <>
+      {url ? (
+        <span className="inline-flex items-center overflow-hidden rounded-lg border border-emerald-300 dark:border-emerald-700">
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-1.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 hover:bg-emerald-100 dark:hover:bg-emerald-900/40"
+          >
+            {label} &#8599;
+          </a>
+          <button
+            type="button"
+            onClick={openEditor}
+            disabled={busy}
+            title={`Edit or remove the ${label} link`}
+            className="border-l border-emerald-300 dark:border-emerald-700 px-2 py-1.5 text-sm text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 disabled:opacity-50"
+          >
+            &#9998;
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={openEditor}
+          disabled={busy}
+          className="rounded-lg border border-dashed border-slate-400 dark:border-slate-600 px-3 py-1.5 text-sm font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50"
+        >
+          + {label}
+        </button>
+      )}
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {label} link
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Paste the {label} URL. Anyone on the team can then open it from this
+              job; the responses collect in your linked sheet.
+            </p>
+            <input
+              type="url"
+              value={value}
+              autoFocus
+              onChange={(e) => {
+                setValue(e.target.value);
+                setErr(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") save();
+              }}
+              placeholder="https://docs.google.com/..."
+              className="mt-3 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+            {err && (
+              <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">{err}</p>
+            )}
+            <div className="mt-4 flex items-center gap-2">
+              {url && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSet("");
+                    setOpen(false);
+                  }}
+                  disabled={busy}
+                  className="rounded-lg border border-rose-300 dark:border-rose-800 px-3 py-2 text-sm font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-900/20 disabled:opacity-50"
+                >
+                  Remove
+                </button>
+              )}
+              <div className="ml-auto flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={save}
+                  disabled={busy}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-60"
+                >
+                  {busy ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 export default function JobDetailPage() {
@@ -155,6 +301,36 @@ export default function JobDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.id]);
 
+  // Attach / change the job's Google Form link or responses-sheet link.
+  // Stored in the attachments map (items preserved) so no migration is
+  // needed; the serializer returns google_form_url / responses_url.
+  async function saveLinks(
+    key: "google_form_url" | "responses_url",
+    value: string,
+  ) {
+    if (!job) return;
+    setBusy("links");
+    setActionError(null);
+    try {
+      const attachments = {
+        items: Array.isArray(job.attachments) ? job.attachments : [],
+        google_form_url:
+          key === "google_form_url" ? value || null : job.google_form_url ?? null,
+        responses_url:
+          key === "responses_url" ? value || null : job.responses_url ?? null,
+      };
+      await api(`/ats/employer/jobs/${job.id}`, {
+        method: "PUT",
+        body: { attachments },
+      });
+      await reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Couldn't save the link");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function save() {
     if (!job) return;
     setActionError(null);
@@ -217,11 +393,16 @@ export default function JobDetailPage() {
 
   async function del() {
     if (!job) return;
-    if (
-      !window.confirm(
-        `Delete "${job.title}"? This cannot be undone. If applications exist the backend may refuse.`
-      )
-    ) {
+    // Job delete cascades to all applications + their interviews (FK
+    // on_delete). Warn honestly with the count instead of the old (false)
+    // "the backend may refuse". Per ATS CRUD audit 2026-06-25.
+    const n =
+      typeof job.applicants_count === "number" ? job.applicants_count : 0;
+    const warn =
+      n > 0
+        ? `Delete "${job.title}"? This permanently deletes the job AND its ${n} application${n === 1 ? "" : "s"} (plus any scheduled interviews). This cannot be undone.`
+        : `Delete "${job.title}"? This permanently deletes the job. This cannot be undone.`;
+    if (!window.confirm(warn)) {
       return;
     }
     setActionError(null);
@@ -369,6 +550,18 @@ export default function JobDetailPage() {
               {copied ? "Copied ✓" : "Copy public link"}
             </button>
           )}
+          <JobLinkButton
+            label="Google Form"
+            url={job.google_form_url}
+            busy={busy === "links"}
+            onSet={(u) => saveLinks("google_form_url", u)}
+          />
+          <JobLinkButton
+            label="Responses"
+            url={job.responses_url}
+            busy={busy === "links"}
+            onSet={(u) => saveLinks("responses_url", u)}
+          />
           <div className="flex-1" />
           <button
             onClick={del}

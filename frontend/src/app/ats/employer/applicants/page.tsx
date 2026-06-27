@@ -169,6 +169,12 @@ function ApplicantsPageInner() {
             All candidates across your job posts.
           </p>
         </div>
+        <Link
+          href="/ats/employer/import"
+          className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-sm font-semibold shadow-sm transition"
+        >
+          + Add candidate
+        </Link>
       </div>
 
       {urlJobId && (

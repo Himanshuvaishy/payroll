@@ -208,6 +208,7 @@ defmodule ThnWeb.Router do
     resources "/wa-templates", WaTemplateController, only: [:index, :create, :update, :delete]
 
     resources "/interviews", InterviewController, only: [:index, :create, :update, :delete]
+    resources "/career-levels", CareerLevelController, only: [:index, :create, :update, :delete]
   end
 
   # ------ Admin-only ------

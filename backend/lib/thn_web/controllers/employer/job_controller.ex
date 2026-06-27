@@ -24,8 +24,14 @@ defmodule ThnWeb.Employer.JobController do
 
   def show(conn, %{"id" => id}) do
     case Jobs.get_job(id) do
-      nil -> conn |> put_status(404) |> json(%{error: "not_found"})
-      job -> guard(conn, job, fn -> json(conn, %{data: JSONHelpers.job(job)}) end)
+      nil ->
+        conn |> put_status(404) |> json(%{error: "not_found"})
+
+      job ->
+        guard(conn, job, fn ->
+          count = Applications.count_for_job(job.id)
+          json(conn, %{data: JSONHelpers.job(job) |> Map.put(:applicants_count, count)})
+        end)
     end
   end
 
@@ -97,8 +103,13 @@ defmodule ThnWeb.Employer.JobController do
 
       job ->
         guard(conn, job, fn ->
+          # Deleting a job cascades (FK on_delete: :delete_all) to its
+          # applications + screening questions + their answers/interviews.
+          # Surface the count so the UI can warn before nuking candidates.
+          # Per ATS CRUD audit 2026-06-25.
+          count = Applications.count_for_job(job.id)
           {:ok, _} = Jobs.delete_job(job)
-          json(conn, %{ok: true})
+          json(conn, %{ok: true, deleted_applications: count})
         end)
     end
   end

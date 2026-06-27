@@ -280,6 +280,9 @@ defmodule PayrollWeb.Router do
 
     get "/payslips", PayrollController, :list_payslips
     get "/payslips/me", PayrollController, :my_payslips
+    post "/payslips/:payslip_id/adjustments", PayrollController, :add_adjustment
+    delete "/payslip-items/:id", PayrollController, :delete_payslip_item
+    delete "/pay-runs/:id", PayrollController, :delete_run
 
     get "/employees/:employee_id/salary", SalaryController, :show
     put "/employees/:employee_id/salary", SalaryController, :upsert
@@ -302,6 +305,8 @@ defmodule PayrollWeb.Router do
     delete "/leave/types/:id", LeaveController, :delete_type
     get "/leave/usage/me", LeaveController, :my_usage
     get "/leave/usage/:employee_id", LeaveController, :usage_for
+    post "/leave/balance-adjustments", LeaveController, :adjust_balance
+    get "/leave/balance-adjustments/:employee_id", LeaveController, :list_balance_adjustments
     get "/leave/holidays", LeaveController, :list_holidays
     # Admin-only holiday CRUD. Adding a holiday makes that date behave
     # the same as a Sunday — check-in/out disabled, excluded from leave

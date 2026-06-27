@@ -78,6 +78,26 @@ export default function InterviewsPage() {
   // from the prompt's naive datetime string failing backend parsing.
   const [editing, setEditing] = useState<Interview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Interviews list view — default to Upcoming so the dashboard's
+  // "Upcoming interviews" link doesn't dump you into completed ones.
+  // Per Himanshu 2026-06-25.
+  const [view, setView] = useState<"upcoming" | "past" | "all">("upcoming");
+
+  function isUpcomingInterview(i: Interview) {
+    if (!i.scheduled_at) return false;
+    const live = i.status === "scheduled" || i.status === "rescheduled";
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    return live && new Date(i.scheduled_at) >= startOfToday;
+  }
+
+  const filtered = list.filter((i) =>
+    view === "all"
+      ? true
+      : view === "upcoming"
+        ? isUpcomingInterview(i)
+        : !isUpcomingInterview(i),
+  );
 
   async function reload() {
     setLoading(true);
@@ -110,15 +130,35 @@ export default function InterviewsPage() {
     }
   }
 
-  async function cancel(id: string) {
-    if (!window.confirm("Cancel this interview?")) return;
+  // Soft-cancel: keep the row in history, just mark it cancelled. The old
+  // behaviour hard-deleted on "Cancel" which lost the audit trail. Per ATS
+  // CRUD audit 2026-06-25.
+  async function cancelInterview(id: string) {
+    if (
+      !window.confirm(
+        "Cancel this interview? It will be marked cancelled and kept in your history."
+      )
+    )
+      return;
+    await update(id, { status: "cancelled" });
+  }
+
+  // Hard-delete: actually remove the row (mistakes / test data). This is the
+  // only path that calls DELETE now.
+  async function removeInterview(id: string) {
+    if (
+      !window.confirm(
+        "Permanently delete this interview? It will be removed from history and cannot be undone."
+      )
+    )
+      return;
     setBusy(id);
     try {
       await api(`/ats/employer/interviews/${id}`, { method: "DELETE" });
       await reload();
     } catch (e: unknown) {
       const err = e as { body?: { error?: string }; message?: string };
-      setError(err?.body?.error || err?.message || "Cancel failed");
+      setError(err?.body?.error || err?.message || "Delete failed");
     } finally {
       setBusy(null);
     }
@@ -172,6 +212,23 @@ export default function InterviewsPage() {
         </div>
       ) : (
         <>
+          {/* Upcoming / Past / All filter — defaults to Upcoming. */}
+          <div className="mb-4 flex flex-wrap gap-2">
+            {(["upcoming", "past", "all"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setView(v)}
+                className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
+                  view === v
+                    ? "bg-indigo-600 text-white"
+                    : "border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                }`}
+              >
+                {v === "upcoming" ? "Upcoming" : v === "past" ? "Past" : "All"}
+              </button>
+            ))}
+          </div>
           {/* Desktop table */}
           <div className="hidden md:block rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
             <table className="w-full text-sm">
@@ -188,7 +245,16 @@ export default function InterviewsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                {list.map((i) => {
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={8}
+                      className="px-4 py-10 text-center text-sm text-slate-500"
+                    >
+                      No {view === "all" ? "" : `${view} `}interviews.
+                    </td>
+                  </tr>
+                ) : filtered.map((i) => {
                   const c = candidateOf(i);
                   const j = jobOf(i);
                   return (
@@ -237,7 +303,8 @@ export default function InterviewsPage() {
                             update(i.id, { status: "completed" })
                           }
                           onReschedule={() => setEditing(i)}
-                          onCancel={() => cancel(i.id)}
+                          onCancel={() => cancelInterview(i.id)}
+                          onDelete={() => removeInterview(i.id)}
                         />
                       </td>
                     </tr>
@@ -249,7 +316,11 @@ export default function InterviewsPage() {
 
           {/* Mobile cards */}
           <div className="md:hidden space-y-3">
-            {list.map((i) => {
+            {filtered.length === 0 ? (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 text-center text-sm text-slate-500">
+                No {view === "all" ? "" : `${view} `}interviews.
+              </div>
+            ) : filtered.map((i) => {
               const c = candidateOf(i);
               const j = jobOf(i);
               return (
@@ -292,7 +363,8 @@ export default function InterviewsPage() {
                       busy={busy === i.id}
                       onComplete={() => update(i.id, { status: "completed" })}
                       onReschedule={() => setEditing(i)}
-                      onCancel={() => cancel(i.id)}
+                      onCancel={() => cancelInterview(i.id)}
+                      onDelete={() => removeInterview(i.id)}
                     />
                   </div>
                 </div>
@@ -343,12 +415,14 @@ function RowActions({
   onComplete,
   onReschedule,
   onCancel,
+  onDelete,
 }: {
   status: string;
   busy: boolean;
   onComplete: () => void;
   onReschedule: () => void;
   onCancel: () => void;
+  onDelete: () => void;
 }) {
   const live = status === "scheduled" || status === "rescheduled";
   return (
@@ -362,24 +436,30 @@ function RowActions({
           Complete
         </button>
       )}
-      {live && (
-        <button
-          onClick={onReschedule}
-          disabled={busy}
-          className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
-        >
-          Reschedule
-        </button>
-      )}
+      <button
+        onClick={onReschedule}
+        disabled={busy}
+        className="rounded-md border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+      >
+        {live ? "Reschedule" : "Edit"}
+      </button>
       {live && (
         <button
           onClick={onCancel}
           disabled={busy}
-          className="rounded-md border border-rose-300 dark:border-rose-700 px-2 py-1 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-900/20 disabled:opacity-50"
+          className="rounded-md border border-amber-300 dark:border-amber-700 px-2 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/20 disabled:opacity-50"
         >
           Cancel
         </button>
       )}
+      <button
+        onClick={onDelete}
+        disabled={busy}
+        title="Delete permanently"
+        className="rounded-md border border-rose-300 dark:border-rose-700 px-2 py-1 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-900/20 disabled:opacity-50"
+      >
+        Delete
+      </button>
     </div>
   );
 }
@@ -415,6 +495,9 @@ function ScheduleModal({
   const [applicationId, setApplicationId] = useState(
     editing?.application_id || ""
   );
+  // Searchable applicant picker (the list can be long). Per Himanshu 2026-06-25.
+  const [applicantQuery, setApplicantQuery] = useState("");
+  const [applicantOpen, setApplicantOpen] = useState(false);
   const [scheduledAt, setScheduledAt] = useState(initialScheduledAt);
   const [durationMin, setDurationMin] = useState(
     editing?.duration_min ? String(editing.duration_min) : "30"
@@ -513,6 +596,18 @@ function ScheduleModal({
   }
 
   // For the read-only applicant chip in edit mode.
+  // Filter the applicant list as the user types (name / phone / job).
+  const applicantMatches = applicantQuery.trim()
+    ? applicants.filter((a) => {
+        const q = applicantQuery.trim().toLowerCase();
+        return (
+          (a.candidate?.name || "").toLowerCase().includes(q) ||
+          (a.candidate?.phone || "").toLowerCase().includes(q) ||
+          (a.job?.title || "").toLowerCase().includes(q)
+        );
+      })
+    : applicants;
+
   const editingCandidate = editing
     ? candidateOf(editing).name || "—"
     : null;
@@ -551,19 +646,63 @@ function ScheduleModal({
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Applicant
               </span>
-              <select
-                value={applicationId}
-                onChange={(e) => setApplicationId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="">— pick one —</option>
-                {applicants.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.candidate?.name || "—"}
-                    {a.job?.title ? ` (${a.job.title})` : ""}
-                  </option>
-                ))}
-              </select>
+              <div className="relative mt-1">
+                <input
+                  type="text"
+                  value={applicantQuery}
+                  onChange={(e) => {
+                    setApplicantQuery(e.target.value);
+                    setApplicationId("");
+                    setApplicantOpen(true);
+                  }}
+                  onFocus={(e) => {
+                    setApplicantOpen(true);
+                    e.target.select();
+                  }}
+                  onBlur={() => setTimeout(() => setApplicantOpen(false), 150)}
+                  placeholder="Search by name, phone, or job..."
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                />
+                {applicantOpen && (
+                  <div className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-lg">
+                    {applicantMatches.length === 0 ? (
+                      <div className="px-3 py-2 text-sm text-slate-500">
+                        No matching applicants
+                      </div>
+                    ) : (
+                      applicantMatches.map((a) => (
+                        <button
+                          type="button"
+                          key={a.id}
+                          onMouseDown={(e) => {
+                            // Select on mousedown + preventDefault so the input
+                            // does not blur-close the list before the pick lands.
+                            e.preventDefault();
+                            setApplicationId(a.id);
+                            setApplicantQuery(
+                              `${a.candidate?.name || "Unnamed"}${a.job?.title ? ` (${a.job.title})` : ""}`
+                            );
+                            setApplicantOpen(false);
+                          }}
+                          className={`block w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 dark:hover:bg-indigo-950/40 ${
+                            a.id === applicationId
+                              ? "bg-indigo-50 dark:bg-indigo-950/40 font-semibold text-slate-900 dark:text-slate-100"
+                              : "text-slate-700 dark:text-slate-200"
+                          }`}
+                        >
+                          {a.candidate?.name || "Unnamed"}
+                          {a.job?.title ? ` (${a.job.title})` : ""}
+                          {a.candidate?.phone ? (
+                            <span className="text-xs text-slate-400">
+                              {" "}&middot; {a.candidate.phone}
+                            </span>
+                          ) : null}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
             </label>
           )}
 

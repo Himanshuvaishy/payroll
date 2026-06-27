@@ -7,7 +7,7 @@ defmodule Payroll.Attendance do
   alias Payroll.Repo
   alias Payroll.Scope
   alias Payroll.HR.Employee
-  alias Payroll.Attendance.{LeaveType, LeaveRequest, Holiday, AttendanceLog}
+  alias Payroll.Attendance.{LeaveType, LeaveRequest, Holiday, AttendanceLog, LeaveBalanceAdjustment}
 
   # Threshold (minutes past shift start) above which a late check-in
   # auto-marks as half day with no admin review. 180 = 3 hours.
@@ -683,6 +683,7 @@ defmodule Payroll.Attendance do
       )
 
     types = Repo.all(types_query)
+    adj = leave_balance_adjustment_sum(employee_id)
 
     used_month =
       from(r in LeaveRequest,
@@ -718,9 +719,39 @@ defmodule Payroll.Attendance do
         annual_quota: t.annual_quota,
         monthly_quota: t.monthly_quota,
         used_this_month: Map.get(used_month, t.id, Decimal.new(0)),
-        used_this_year: Map.get(used_year, t.id, Decimal.new(0))
+        used_this_year: Map.get(used_year, t.id, Decimal.new(0)),
+        adjustment: Map.get(adj, t.id, Decimal.new(0))
       }
     end)
+  end
+
+  # ----- Leave-balance adjustments (owner self-service) -----
+
+  @doc "Sum of manual balance adjustments per leave_type for an employee."
+  def leave_balance_adjustment_sum(employee_id) do
+    from(a in LeaveBalanceAdjustment,
+      where: a.employee_id == ^employee_id,
+      group_by: a.leave_type_id,
+      select: {a.leave_type_id, coalesce(sum(a.days), 0)}
+    )
+    |> Repo.all()
+    |> Map.new(fn {id, total} -> {id, ensure_decimal(total)} end)
+  end
+
+  @doc "Insert a signed leave-balance adjustment (positive grants, negative deducts)."
+  def adjust_leave_balance(attrs) do
+    %LeaveBalanceAdjustment{}
+    |> LeaveBalanceAdjustment.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  @doc "List an employee's leave-balance adjustments, newest first."
+  def list_leave_balance_adjustments(employee_id) do
+    from(a in LeaveBalanceAdjustment,
+      where: a.employee_id == ^employee_id,
+      order_by: [desc: a.inserted_at]
+    )
+    |> Repo.all()
   end
 
   def update_leave_status(request_id, status, approver_id) when status in ~w(approved rejected) do
@@ -815,7 +846,7 @@ defmodule Payroll.Attendance do
 
         if emp && emp.company_id == Scope.company_id(scope) do
           log
-          |> Ecto.Changeset.cast(attrs, [:check_in_at, :check_out_at])
+          |> Ecto.Changeset.cast(attrs, [:check_in_at, :check_out_at, :double_shift])
           |> validate_checkout_after_checkin()
           |> Repo.update()
         else
@@ -2810,7 +2841,20 @@ defmodule Payroll.Attendance do
           |> Decimal.round(2)
           |> Decimal.normalize()
           |> Decimal.to_string(:normal),
+        total_absent:
+          Decimal.new(lifetime_absences)
+          |> Decimal.round(2)
+          |> Decimal.normalize()
+          |> Decimal.to_string(:normal),
         days_worked: days_worked,
+        # Effective worked days = full days + half-days × 0.5 (a half day is
+        # 0.5 worked). The PDF already shows this; preview + CSV now use this
+        # too so "Worked" matches everywhere. Per Himanshu 2026-06-09/26.
+        worked_effective:
+          if(half_days == 0,
+            do: to_string(days_worked),
+            else: :erlang.float_to_binary(days_worked + half_days * 0.5, decimals: 1)
+          ),
         half_days: half_days,
         absences: absences,
         # round to 2dp + normalize so we don't render "2.0000…000" on

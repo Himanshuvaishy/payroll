@@ -25,6 +25,7 @@ import {
 import { PageHeader } from "@/components/page-header";
 import {
   api,
+  ApiError,
   type Claim,
   type ClaimSummary,
   type EmployeeRollup,
@@ -417,7 +418,7 @@ function formatDate(d?: string | null) {
 
 export default function ReimbursementsPage() {
   const { me } = useAuth();
-  const { alert } = useDialog();
+  const { alert, confirm } = useDialog();
   const isAdmin = me?.role === "admin" || me?.role === "owner";
 
   const [items, setItems] = useState<Claim[]>([]);
@@ -559,7 +560,48 @@ export default function ReimbursementsPage() {
       await api(`/reimbursements/${id}/${action}`, { method: "POST", body: {} });
       await refresh();
     } catch (e) {
+      // A normal approve on a claim with no receipt comes back as
+      // 422 { error: "bill_required" }. Offer the explicit override
+      // instead of a dead-end error.
+      if (
+        action === "approve" &&
+        e instanceof ApiError &&
+        e.status === 422 &&
+        typeof e.body === "object" &&
+        (e.body as Record<string, unknown>).error === "bill_required"
+      ) {
+        setBusyId(null);
+        await doForceApprove(id);
+        return;
+      }
       await alert(e instanceof Error ? e.message : "Action failed");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  // Admin override: approve a claim that has no bill/receipt by sending
+  // { force: true }, which skips the backend's bill_required check.
+  // Always gated behind a confirm — clearing an unreceipted expense is
+  // a deliberate call, not a one-click action.
+  async function doForceApprove(id: number) {
+    const ok = await confirm({
+      title: "Approve without a bill?",
+      body: "This claim has no receipt attached. Approving it skips the bill requirement. This can't be undone here.",
+      confirmLabel: "Approve anyway",
+      cancelLabel: "Cancel",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setBusyId(id);
+    try {
+      await api(`/reimbursements/${id}/approve`, {
+        method: "POST",
+        body: { force: true },
+      });
+      await refresh();
+    } catch (e) {
+      await alert(e instanceof Error ? e.message : "Could not approve");
     } finally {
       setBusyId(null);
     }
@@ -600,6 +642,23 @@ export default function ReimbursementsPage() {
       setEditingId(null);
       await refresh();
     } catch (e) {
+      // Backend freezes paid claims: 422 { error: "already_paid" }.
+      // Surface a plain-language message and close the editor — there's
+      // nothing the admin can change to make this PATCH succeed. Refresh
+      // so the row reflects its real (paid) status.
+      if (
+        e instanceof ApiError &&
+        e.status === 422 &&
+        typeof e.body === "object" &&
+        (e.body as Record<string, unknown>).error === "already_paid"
+      ) {
+        setEditingId(null);
+        await alert(
+          "This claim has already been paid, so it can no longer be edited.",
+        );
+        await refresh();
+        return;
+      }
       await alert(e instanceof Error ? e.message : "Could not save changes");
     } finally {
       setBusyId(null);
@@ -700,11 +759,17 @@ export default function ReimbursementsPage() {
           onToggle={toggleEmployee}
           busyId={busyId}
           rejectingId={rejectingId}
+          editingId={editingId}
+          types={types}
           onApprove={(id) => doAction(id, "approve")}
+          onForceApprove={doForceApprove}
           onPay={(id) => doAction(id, "pay")}
           onStartReject={(id) => setRejectingId(id)}
           onCancelReject={() => setRejectingId(null)}
           onReject={doReject}
+          onStartEdit={(id) => setEditingId(id)}
+          onCancelEdit={() => setEditingId(null)}
+          onSaveEdit={doEdit}
         />
       ) : (
         <ClaimsTable
@@ -835,11 +900,17 @@ function EmployeeRollupTable({
   onToggle,
   busyId,
   rejectingId,
+  editingId,
+  types,
   onApprove,
+  onForceApprove,
   onPay,
   onStartReject,
   onCancelReject,
   onReject,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
 }: {
   id?: string;
   rollups: EmployeeRollup[];
@@ -847,11 +918,26 @@ function EmployeeRollupTable({
   onToggle: (employeeId: number) => void;
   busyId: number | null;
   rejectingId: number | null;
+  editingId?: number | null;
+  types?: ReimbursementType[];
   onApprove: (id: number) => void;
+  onForceApprove: (id: number) => void;
   onPay: (id: number) => void;
   onStartReject: (id: number) => void;
   onCancelReject: () => void;
   onReject: (id: number, reason: string) => void;
+  onStartEdit?: (id: number) => void;
+  onCancelEdit?: () => void;
+  onSaveEdit?: (
+    id: number,
+    patch: {
+      reimbursement_type_id: number | string;
+      amount: string;
+      expense_date: string;
+      description: string;
+      details: Record<string, unknown>;
+    },
+  ) => void;
 }) {
   // Admin-side filters. Status narrows both the employee rows (hide
   // anyone with 0 claims in that bucket) and the expanded claim lists;
@@ -1042,11 +1128,17 @@ function EmployeeRollupTable({
                                   claims={claims}
                                   busyId={busyId}
                                   rejectingId={rejectingId}
+                                  editingId={editingId}
+                                  types={types}
                                   onApprove={onApprove}
+                                  onForceApprove={onForceApprove}
                                   onPay={onPay}
                                   onStartReject={onStartReject}
                                   onCancelReject={onCancelReject}
                                   onReject={onReject}
+                                  onStartEdit={onStartEdit}
+                                  onCancelEdit={onCancelEdit}
+                                  onSaveEdit={onSaveEdit}
                                 />
                               )}
                             </div>
@@ -1128,11 +1220,17 @@ function EmployeeRollupTable({
                           claims={claims}
                           busyId={busyId}
                           rejectingId={rejectingId}
+                          editingId={editingId}
+                          types={types}
                           onApprove={onApprove}
+                          onForceApprove={onForceApprove}
                           onPay={onPay}
                           onStartReject={onStartReject}
                           onCancelReject={onCancelReject}
                           onReject={onReject}
+                          onStartEdit={onStartEdit}
+                          onCancelEdit={onCancelEdit}
+                          onSaveEdit={onSaveEdit}
                         />
                       )}
                     </div>
@@ -1184,76 +1282,127 @@ function ExpandedClaimsList({
   claims,
   busyId,
   rejectingId,
+  editingId,
+  types,
   onApprove,
+  onForceApprove,
   onPay,
   onStartReject,
   onCancelReject,
   onReject,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
 }: {
   claims: Claim[];
   busyId: number | null;
   rejectingId: number | null;
+  editingId?: number | null;
+  types?: ReimbursementType[];
   onApprove: (id: number) => void;
+  onForceApprove: (id: number) => void;
   onPay: (id: number) => void;
   onStartReject: (id: number) => void;
   onCancelReject: () => void;
   onReject: (id: number, reason: string) => void;
+  onStartEdit?: (id: number) => void;
+  onCancelEdit?: () => void;
+  onSaveEdit?: (
+    id: number,
+    patch: {
+      reimbursement_type_id: number | string;
+      amount: string;
+      expense_date: string;
+      description: string;
+      details: Record<string, unknown>;
+    },
+  ) => void;
 }) {
   return (
     <ul className="space-y-2">
-      {claims.map((c) => (
-        <li
-          key={c.id}
-          className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                  {c.reimbursement_type?.name || c.category || "—"}
-                </span>
-                <StatusPill status={c.status} />
-                <span className="text-xs text-slate-500">
-                  {formatDate(c.expense_date || c.inserted_at)}
-                </span>
-              </div>
-              {c.description && (
-                <div className="mt-1 text-xs text-slate-500">{c.description}</div>
-              )}
-              {renderDetailsInline(c.details, c.reimbursement_type?.code)}
-              {c.status === "rejected" && c.reject_reason && (
-                <div className="mt-1 text-xs text-rose-600 dark:text-rose-400">
-                  Rejected: {c.reject_reason}
+      {claims.map((c) => {
+        // Admins can edit a claim until it's paid. The inline editor
+        // reuses the employee one (InlineEditClaim) and PATCHes via
+        // onSaveEdit; the backend still guards paid claims, but we hide
+        // the affordance for them so the path is obvious.
+        const isEditing = editingId === c.id;
+        const canEdit =
+          c.status !== "paid" && c.status !== "rejected" && !!onStartEdit;
+
+        if (isEditing && types && onSaveEdit && onCancelEdit) {
+          return (
+            <li
+              key={c.id}
+              className="rounded-lg border border-indigo-300 dark:border-indigo-800 bg-white dark:bg-slate-900 p-3"
+            >
+              <InlineEditClaim
+                claim={c}
+                types={types}
+                busy={busyId === c.id}
+                onCancel={onCancelEdit}
+                onSubmit={(patch) => onSaveEdit(c.id, patch)}
+              />
+            </li>
+          );
+        }
+
+        return (
+          <li
+            key={c.id}
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-slate-900 dark:text-slate-100">
+                    {c.reimbursement_type?.name || c.category || "—"}
+                  </span>
+                  <StatusPill status={c.status} />
+                  <span className="text-xs text-slate-500">
+                    {formatDate(c.expense_date || c.inserted_at)}
+                  </span>
                 </div>
-              )}
-              <ForwardedToFinanceStamp claim={c} />
-              <div className="mt-2">
-                <AttachmentChips atts={c.attachments} />
-              </div>
-            </div>
-            <div className="text-right">
-              <div className="text-[13px] font-semibold tabular-nums">₹{inr(c.amount)}</div>
-              <div className="mt-2 whitespace-nowrap">
-                {rejectingId === c.id ? (
-                  <InlineReject
-                    busy={busyId === c.id}
-                    onCancel={onCancelReject}
-                    onSubmit={(reason) => onReject(c.id, reason)}
-                  />
-                ) : (
-                  <ActionButtons
-                    claim={c}
-                    busy={busyId === c.id}
-                    onApprove={() => onApprove(c.id)}
-                    onReject={() => onStartReject(c.id)}
-                    onPay={() => onPay(c.id)}
-                  />
+                {c.description && (
+                  <div className="mt-1 text-xs text-slate-500">{c.description}</div>
                 )}
+                {renderDetailsInline(c.details, c.reimbursement_type?.code)}
+                {c.status === "rejected" && c.reject_reason && (
+                  <div className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                    Rejected: {c.reject_reason}
+                  </div>
+                )}
+                <ForwardedToFinanceStamp claim={c} />
+                <div className="mt-2">
+                  <AttachmentChips atts={c.attachments} />
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[13px] font-semibold tabular-nums">₹{inr(c.amount)}</div>
+                <div className="mt-2 whitespace-nowrap">
+                  {rejectingId === c.id ? (
+                    <InlineReject
+                      busy={busyId === c.id}
+                      onCancel={onCancelReject}
+                      onSubmit={(reason) => onReject(c.id, reason)}
+                    />
+                  ) : (
+                    <ActionButtons
+                      claim={c}
+                      busy={busyId === c.id}
+                      hasBill={(c.attachments?.length ?? 0) > 0}
+                      onApprove={() => onApprove(c.id)}
+                      onForceApprove={() => onForceApprove(c.id)}
+                      onReject={() => onStartReject(c.id)}
+                      onPay={() => onPay(c.id)}
+                      onEdit={canEdit ? () => onStartEdit?.(c.id) : undefined}
+                    />
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -1559,23 +1708,34 @@ function ClaimsTable({
 function ActionButtons({
   claim,
   busy,
+  hasBill = true,
   onApprove,
+  onForceApprove,
   onReject,
   onPay,
+  onEdit,
 }: {
   claim: Claim;
   busy: boolean;
+  // Whether the claim has at least one receipt. When false on a pending
+  // claim, the admin gets the quiet "Approve anyway (no bill)" override.
+  // Defaults true so the employee-side caller (no override) is unaffected.
+  hasBill?: boolean;
   onApprove: () => void;
+  // Admin-only override paths. Optional so the employee ClaimsTable can
+  // keep passing just approve/reject/pay.
+  onForceApprove?: () => void;
   onReject: () => void;
   onPay: () => void;
+  onEdit?: () => void;
 }) {
   if (claim.status === "pending") {
     return (
-      <>
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
         <button
           disabled={busy}
           onClick={onApprove}
-          className="mr-3 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 disabled:opacity-50"
+          className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 disabled:opacity-50"
         >
           Approve
         </button>
@@ -1586,18 +1746,53 @@ function ActionButtons({
         >
           Reject
         </button>
-      </>
+        {onEdit && (
+          <button
+            disabled={busy}
+            onClick={onEdit}
+            className="text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 disabled:opacity-50"
+            title="Edit this claim"
+          >
+            Edit
+          </button>
+        )}
+        {/* Secondary override — only when there's no receipt to approve
+            against. Deliberately quiet so it never competes with the
+            primary Approve; confirms before firing. */}
+        {onForceApprove && !hasBill && (
+          <button
+            disabled={busy}
+            onClick={onForceApprove}
+            className="text-xs font-medium text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 underline decoration-dotted underline-offset-2 disabled:opacity-50"
+            title="Approve without a bill — admin override"
+          >
+            Approve anyway (no bill)
+          </button>
+        )}
+      </div>
     );
   }
   if (claim.status === "approved") {
     return (
-      <button
-        disabled={busy}
-        onClick={onPay}
-        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 disabled:opacity-50"
-      >
-        Mark paid
-      </button>
+      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+        <button
+          disabled={busy}
+          onClick={onPay}
+          className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 disabled:opacity-50"
+        >
+          Mark paid
+        </button>
+        {onEdit && (
+          <button
+            disabled={busy}
+            onClick={onEdit}
+            className="text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 disabled:opacity-50"
+            title="Edit this approved claim"
+          >
+            Edit
+          </button>
+        )}
+      </div>
     );
   }
   return <span className="text-xs text-slate-400">—</span>;
@@ -1860,7 +2055,9 @@ function InlineEditClaim({
           Editing claim #{claim.id}
         </div>
         <div className="text-xs text-slate-500">
-          Locked once admin acts on it.
+          {claim.status === "approved"
+            ? "Approved claim — edits allowed until it's paid."
+            : "Locked once it's paid."}
         </div>
       </div>
 

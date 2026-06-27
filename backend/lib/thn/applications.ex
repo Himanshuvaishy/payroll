@@ -183,6 +183,12 @@ defmodule Thn.Applications do
     |> Repo.update()
   end
 
+  @doc "Count applications attached to a job. Used by the job delete-confirm warning so HR sees how many candidates a delete will remove (delete cascades). Per ATS CRUD audit 2026-06-25."
+  def count_for_job(job_id) do
+    from(app in Application, where: app.job_id == ^job_id)
+    |> Repo.aggregate(:count, :id)
+  end
+
   @doc """
   Hard-delete an application + its dependents (answers, interviews).
   No audit trail remains — the row vanishes from "Previous applications

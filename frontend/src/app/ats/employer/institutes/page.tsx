@@ -172,7 +172,14 @@ export default function InstitutesPage() {
   const [stateFilter, setStateFilter] = useState("");
   // Active directory tab → institutes.category. The list re-fetches and the
   // Add dialog scopes new entries to this category.
-  const [category, setCategory] = useState<"culinary" | "engineering">("culinary");
+  const [category, setCategory] = useState<string>("culinary");
+  // All categories present in the directory (from the API) + the two
+  // built-ins, so the tabs + Add picklist always offer them and any new
+  // category appears automatically. Per Himanshu 2026-06-25.
+  const [allCategories, setAllCategories] = useState<string[]>([
+    "culinary",
+    "engineering",
+  ]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const [dialog, setDialog] = useState<null | "add">(null);
@@ -185,8 +192,12 @@ export default function InstitutesPage() {
         `/employer/institutes?category=${category}`,
       )) as {
         data: Institute[];
+        categories?: string[];
       };
       setItems(body.data || []);
+      setAllCategories(
+        Array.from(new Set(["culinary", "engineering", ...(body.categories || [])])),
+      );
     } catch (e) {
       setLoadErr(e instanceof Error ? e.message : "Could not load institutes");
     } finally {
@@ -269,12 +280,7 @@ export default function InstitutesPage() {
       {/* Category tabs — each maps to institutes.category. Switching tabs
           re-fetches that category and scopes new adds to it. */}
       <div className="mb-5 flex flex-wrap gap-2">
-        {(
-          [
-            ["culinary", "Culinary Colleges"],
-            ["engineering", "Engineering Colleges"],
-          ] as const
-        ).map(([value, label]) => (
+        {allCategories.map((value) => (
           <button
             key={value}
             type="button"
@@ -285,7 +291,7 @@ export default function InstitutesPage() {
                 : "rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             }
           >
-            {label}
+            {categoryLabel(value)}
           </button>
         ))}
       </div>
@@ -352,10 +358,11 @@ export default function InstitutesPage() {
                   key={i.id}
                   className="border-b border-slate-100 dark:border-slate-800/60 last:border-0"
                 >
+                  <div className="flex items-center">
                   <button
                     type="button"
                     onClick={() => setExpandedId(open ? null : i.id)}
-                    className="grid w-full grid-cols-[1fr_auto_auto_28px] items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                    className="grid flex-1 grid-cols-[1fr_auto_auto_28px] items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
                   >
                     <span className="font-medium text-slate-900 dark:text-slate-100">
                       {i.name}
@@ -368,6 +375,16 @@ export default function InstitutesPage() {
                     </span>
                     <span className="text-slate-400">{open ? "▲" : "▼"}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => remove(i)}
+                    title={`Delete ${i.name}`}
+                    aria-label={`Delete ${i.name}`}
+                    className="shrink-0 px-3 py-3 text-base text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-900/20 dark:hover:text-rose-400"
+                  >
+                    &#128465;
+                  </button>
+                  </div>
 
                   {open && (
                     <div className="space-y-2 px-4 pb-4 pt-1 text-sm">
@@ -444,6 +461,7 @@ export default function InstitutesPage() {
       {dialog === "add" && (
         <AddDialog
           category={category}
+          categories={allCategories}
           onClose={() => setDialog(null)}
           onDone={async () => {
             setDialog(null);
@@ -557,15 +575,25 @@ function NoteEditor({
 
 /* ---------------- Single add / edit form ---------------- */
 
+const CATEGORY_LABELS: Record<string, string> = {
+  culinary: "Culinary Colleges",
+  engineering: "Engineering Colleges",
+};
+function categoryLabel(c: string): string {
+  return CATEGORY_LABELS[c] || c.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 function SingleForm({
   initial,
   category,
+  categories,
   onClose,
   onDone,
   onSwitchToBulk,
 }: {
   initial?: Institute;
   category?: string;
+  categories?: string[];
   onClose: () => void;
   onDone: () => Promise<void> | void;
   onSwitchToBulk?: () => void;
@@ -577,12 +605,19 @@ function SingleForm({
   const [phones, setPhones] = useState((initial?.phones || []).join(", "));
   const [emails, setEmails] = useState((initial?.emails || []).join(", "));
   const [comments, setComments] = useState(initial?.comments || "");
+  const NEW_CATEGORY = "__new__";
+  const [cat, setCat] = useState<string>(category || "culinary");
+  const [newCat, setNewCat] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function save() {
     if (!name.trim()) {
       setErr("Name is required.");
+      return;
+    }
+    if (cat === NEW_CATEGORY && !newCat.trim()) {
+      setErr("Enter a name for the new category.");
       return;
     }
     setSaving(true);
@@ -595,8 +630,8 @@ function SingleForm({
       phones: splitList(phones),
       emails: splitList(emails),
       comments: comments.trim() || null,
-      // New entries land in the active tab's category; edits keep theirs.
-      ...(!initial && category ? { category } : {}),
+      // Category from the picker (or the new one being created).
+      category: cat === NEW_CATEGORY ? newCat.trim().toLowerCase() : cat,
     };
     try {
       if (initial) {
@@ -643,6 +678,32 @@ function SingleForm({
             placeholder="e.g. IHM Pusa"
             autoFocus
           />
+        </Field>
+        <Field label="Category">
+          <select
+            value={cat}
+            onChange={(e) => setCat(e.target.value)}
+            className={inputCls}
+          >
+            {(categories && categories.length
+              ? categories
+              : ["culinary", "engineering"]
+            ).map((c) => (
+              <option key={c} value={c}>
+                {categoryLabel(c)}
+              </option>
+            ))}
+            <option value={NEW_CATEGORY}>+ New category&#8230;</option>
+          </select>
+          {cat === NEW_CATEGORY && (
+            <input
+              value={newCat}
+              onChange={(e) => setNewCat(e.target.value)}
+              className={`${inputCls} mt-2`}
+              placeholder="New category, e.g. Management Colleges"
+              autoFocus
+            />
+          )}
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="City">
@@ -723,10 +784,12 @@ function SingleForm({
 
 function AddDialog({
   category,
+  categories,
   onClose,
   onDone,
 }: {
   category: string;
+  categories: string[];
   onClose: () => void;
   onDone: () => Promise<void> | void;
 }) {
@@ -736,6 +799,7 @@ function AddDialog({
     return (
       <SingleForm
         category={category}
+        categories={categories}
         onClose={onClose}
         onDone={onDone}
         onSwitchToBulk={() => setMode("bulk")}

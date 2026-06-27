@@ -670,62 +670,15 @@ defmodule Payroll.Dashboard do
       # tile then read "20 / 23 worked · 3 leaves" instead of the
       # internally-consistent "21 / 23 worked · 2 leaves" — and
       # Anubhav's lifetime card on 2026-05-22 made this visible.
-      future_leaves =
-        from(r in LeaveRequest,
-          where:
-            r.employee_id == ^employee.id and r.status == "approved" and
-              r.start_date <= ^today and r.end_date >= ^joining,
-          select: %{start_date: r.start_date, end_date: r.end_date, days: r.days}
-        )
-        |> Repo.all()
-
+      # De-duped, half-day-aware leave count for [joining, today] using the SAME
+      # shared logic the attendance report uses (Attendance.employee_leave_days ->
+      # build_leave_coverage), so this tile and the report can't diverge. The old
+      # hand-rolled prorating reduce DOUBLE-COUNTED overlapping leaves (Manav read
+      # 14.5 here vs the report's de-duped 12.5). employee_leave_days already folds
+      # half-day attendance as 0.5, so the separate half-day subtraction below is
+      # removed. Per Himanshu 2026-06-26.
       leaves_taken_dec =
-        Enum.reduce(future_leaves, Decimal.new(0), fn r, acc ->
-          # Overlap of [r.start_date, r.end_date] with [joining, today]
-          ov_start =
-            if Date.compare(r.start_date, joining) == :lt, do: joining, else: r.start_date
-
-          ov_end =
-            if Date.compare(r.end_date, today) == :gt, do: today, else: r.end_date
-
-          cond do
-            Date.compare(ov_start, ov_end) == :gt ->
-              acc
-
-            true ->
-              # Use WORKING-day units on both sides of the ratio (was
-              # calendar days, which mismatched r.days's working-day
-              # semantics and produced fractional counts for in-progress
-              # leaves spanning Sundays — see Arbaz's leave 116 on
-              # 2026-05-26: 11 working days × (2 calendar / 12 calendar)
-              # = 1.833 instead of the correct 2.0).
-              #
-              # Now: total_working covers the full leave span, and
-              # overlap_working covers only the past + today portion.
-              # For non-half-day leaves the math collapses to
-              # overlap_working exactly. Half-day leaves (r.days = 0.5)
-              # still prorate cleanly because the ratio stays well-
-              # defined.
-              total_working =
-                Attendance.working_days_between(company_id, r.start_date, r.end_date)
-
-              overlap_working =
-                Attendance.working_days_between(company_id, ov_start, ov_end)
-
-              cond do
-                Decimal.compare(total_working, Decimal.new(0)) == :eq ->
-                  acc
-
-                Decimal.compare(overlap_working, Decimal.new(0)) == :eq ->
-                  acc
-
-                true ->
-                  full_days = to_decimal(r.days)
-                  fraction = Decimal.div(overlap_working, total_working)
-                  Decimal.add(acc, Decimal.mult(full_days, fraction))
-              end
-          end
-        end)
+        Attendance.employee_leave_days(company_id, employee.id, joining, today)
 
       # default-to-worked: working_days minus leaves minus admin-marked
       # absences. If neither leave nor absent record exists, the day
@@ -738,29 +691,27 @@ defmodule Payroll.Dashboard do
       # on his own dashboard, which read like "you've completed today"
       # before he even arrived. Past gap days still default to worked
       # (the original rule for forgot-to-tap days).
-      raw_days_worked_dec =
-        Decimal.new(working_days)
-        |> Decimal.sub(leaves_taken_dec)
-        |> Decimal.sub(Decimal.new(days_absent))
-        # Half-days contribute 0.5 to days_worked, so subtract the
-        # OTHER 0.5 from working_days here (each half_day_count
-        # represents one calendar working day that's only worth half
-        # a day's work).
-        |> Decimal.sub(Decimal.mult(Decimal.new(half_days_count), Decimal.from_float(0.5)))
-        |> Decimal.max(Decimal.new(0))
+      # Option 1 (Himanshu 2026-06-26): when today is still PENDING (a working
+      # day with no check-in and no leave -- e.g. an evening-shift person viewed
+      # mid-day), hold today OUT OF THE TOTAL too, not just out of days_worked, so
+      # the tile always reconciles (worked + leaves + absent == working_days) with
+      # no transient 1-day gap. The day rejoins the total the moment they check in
+      # or the night job settles it. A new joiner whose only working day is today
+      # now reads 0/0 (was 1/1).
+      today_pending = today_counts_as_pending?(employee.id, today, holidays, weekly_off)
+
+      effective_working_days =
+        if today_pending, do: max(working_days - 1, 0), else: working_days
 
       days_worked_dec =
-        if today_counts_as_pending?(employee.id, today, holidays, weekly_off) do
-          # Today is a working day, employee has no check-in and no
-          # leave covering it → don't include it in days_worked yet.
-          Decimal.max(Decimal.sub(raw_days_worked_dec, Decimal.new(1)), Decimal.new(0))
-        else
-          raw_days_worked_dec
-        end
+        Decimal.new(effective_working_days)
+        |> Decimal.sub(leaves_taken_dec)
+        |> Decimal.sub(Decimal.new(days_absent))
+        |> Decimal.max(Decimal.new(0))
 
       %{
         joining_date: joining,
-        working_days: working_days,
+        working_days: effective_working_days,
         # Both fields surfaced as number-able values; the frontend
         # picks a sensible display. days_worked may be fractional
         # if half-day leaves are in play.

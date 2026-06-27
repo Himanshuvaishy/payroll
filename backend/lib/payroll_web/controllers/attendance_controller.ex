@@ -619,6 +619,8 @@ defmodule PayrollWeb.AttendanceController do
       header =
         [
           "Employee Code",
+          "DOJ",
+          "Working Duration",
           "Name",
           "Team",
           "Days Worked",
@@ -630,7 +632,11 @@ defmodule PayrollWeb.AttendanceController do
           "Total Hours",
           "Avg Check-in",
           "Working Days",
-          "Attendance %"
+          "Attendance %",
+          "Net %",
+          "Total Leaves",
+          "Total Absent",
+          "Total L + A"
         ]
         |> Enum.join(",")
 
@@ -659,9 +665,14 @@ defmodule PayrollWeb.AttendanceController do
   defp summary_row_to_csv(r) do
     [
       r.employee_code,
+      # DOJ as an Excel TEXT cell (="..") so Excel doesn't auto-parse it as a
+      # date and show "########" in a narrow column. Per Himanshu 2026-06-26.
+      (r.date_of_joining &&
+         csv_escape("=\"" <> Calendar.strftime(r.date_of_joining, "%d-%b-%Y") <> "\"")) || "",
+      csv_escape(r.working_duration || ""),
       csv_escape(r.name || ""),
       shift_label(r.shift),
-      r.days_worked,
+      r.worked_effective,
       r.half_days,
       r.absences,
       r.approved_leaves,
@@ -670,7 +681,11 @@ defmodule PayrollWeb.AttendanceController do
       r.total_hours,
       r.avg_check_in_ist || "",
       r.working_days,
-      r.attendance_pct
+      r.attendance_pct,
+      r.net_pct,
+      r.total_leaves,
+      r.total_absent,
+      r.leave_plus_absent
     ]
     |> Enum.map(&to_string/1)
     |> Enum.join(",")
@@ -796,6 +811,7 @@ defmodule PayrollWeb.AttendanceController do
                 <th>Att %</th>
                 <th>Net %</th>
                 <th>Total Leaves</th>
+                <th>Total Absent</th>
                 <th>Total L + A</th>
                 <th>Remark</th>
               </tr>
@@ -1330,6 +1346,7 @@ defmodule PayrollWeb.AttendanceController do
         <td class="num #{att_class}">#{att}#{if att != "—", do: "%", else: ""}</td>
         <td class="num #{net_class}">#{net}#{if net != "—", do: "%", else: ""}</td>
         <td class="num">#{r.total_leaves}</td>
+        <td class="num">#{r.total_absent}</td>
         <td class="num">#{r.leave_plus_absent}</td>
         <td class="remark">#{remark_html}</td>
       </tr>
@@ -1367,6 +1384,7 @@ defmodule PayrollWeb.AttendanceController do
               <th>Att %</th>
               <th>Net %</th>
               <th>Total Leaves</th>
+              <th>Total Absent</th>
                 <th>Total L + A</th>
               <th>Remark</th>
             </tr>
@@ -1614,7 +1632,7 @@ defmodule PayrollWeb.AttendanceController do
       conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     else
       with log_id when not is_nil(log_id) <- parse_int(id) do
-        attrs = Map.take(params, ["check_in_at", "check_out_at"])
+        attrs = Map.take(params, ["check_in_at", "check_out_at", "double_shift"])
 
         case Attendance.update_attendance_log(scope, log_id, attrs) do
           {:ok, _log} ->
@@ -2132,6 +2150,7 @@ defmodule PayrollWeb.AttendanceController do
   defp render_log(l) do
     %{
       id: l.id,
+      double_shift: l.double_shift,
       check_in_at: l.check_in_at,
       check_out_at: l.check_out_at,
       work_date: l.work_date,
